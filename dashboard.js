@@ -75,6 +75,35 @@ function readLegacyLayout() {
     return null;
 }
 
+function tileLinkUrl(address) {
+    if (!/^https?:\/\//i.test(address)) return null;
+    try {
+        return new URL(address).href;
+    } catch {
+        return null;
+    }
+}
+
+function findTileLinks(text) {
+    const pattern = /\[((?:\\[\\[\]]|[^\]\\\r\n])+)\]\((?:<([^<>\s]+)>|([^\s()<>]+))\)|\b(https?:\/\/[^\s<>"']+)/gi;
+    const links = [];
+    for (const match of text.matchAll(pattern)) {
+        const [, label, wrappedAddress, plainAddress, bareAddress] = match;
+        const address = wrappedAddress ?? plainAddress ?? bareAddress.replace(/[.,!?;:]+$/, '');
+        const url = tileLinkUrl(address);
+        if (!url) continue;
+
+        links.push({
+            start: match.index,
+            end: match.index + (label === undefined ? address.length : match[0].length),
+            label: label?.replace(/\\([\\[\]])/g, '$1'),
+            address,
+            url,
+        });
+    }
+    return links;
+}
+
 function renderTileText(element, text) {
     if (isEditing) {
         element.textContent = text;
@@ -82,27 +111,110 @@ function renderTileText(element, text) {
     }
 
     let offset = 0;
-    for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)) {
-        const address = match[0].replace(/[.,!?;:]+$/, '');
-        let url;
-        try {
-            url = new URL(address);
-        } catch {
-            continue;
-        }
-
+    for (const entry of findTileLinks(text)) {
         const link = document.createElement('a');
-        link.href = url.href;
-        link.textContent = address;
+        link.href = entry.url;
+        link.textContent = entry.label ?? entry.address;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.className = 'text-blue-300 underline break-all';
-        element.append(text.slice(offset, match.index), link);
-        offset = match.index + address.length;
+        element.append(text.slice(offset, entry.start), link);
+        offset = entry.end;
     }
 
     element.append(text.slice(offset));
 }
+
+const linkDialog = document.createElement('dialog');
+linkDialog.setAttribute('aria-labelledby', 'tileLinkTitle');
+linkDialog.style.cssText = 'width:min(24rem,calc(100% - 2rem));background:#18181b;color:#ededed;border:1px solid #3f3f46;border-radius:1rem;padding:1.25rem';
+linkDialog.innerHTML = `
+    <form class="space-y-4">
+        <h2 id="tileLinkTitle" class="text-lg font-semibold">Tile link</h2>
+        <label class="block text-sm">
+            Choose a link
+            <select name="existing" class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2"></select>
+        </label>
+        <label class="block text-sm">
+            Display text
+            <input name="label" type="text" required autofocus placeholder="Instagram"
+                class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+        </label>
+        <label class="block text-sm">
+            Web address
+            <input name="address" type="url" required placeholder="https://"
+                class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+        </label>
+        <div class="flex justify-end gap-3">
+            <button type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply link</button>
+        </div>
+    </form>
+`;
+document.body.append(linkDialog);
+
+const linkForm = linkDialog.querySelector('form');
+const linkChoice = linkForm.elements.existing;
+const linkLabel = linkForm.elements.label;
+const linkAddress = linkForm.elements.address;
+let linkTile;
+let editableLinks = [];
+
+function updateLinkFields() {
+    const entry = editableLinks[linkChoice.value];
+    linkLabel.value = entry?.label ?? '';
+    linkAddress.value = entry?.address ?? '';
+    linkLabel.setCustomValidity('');
+    linkAddress.setCustomValidity('');
+}
+
+function openLinkEditor(tile) {
+    linkTile = tile;
+    editableLinks = ['title', 'content'].flatMap(field =>
+        findTileLinks(tile[field]).map(entry => ({ ...entry, field }))
+    );
+    linkChoice.replaceChildren(
+        new Option('Add a new link', ''),
+        ...editableLinks.map((entry, index) => new Option(entry.label ?? entry.address, index)),
+    );
+    linkChoice.parentElement.hidden = editableLinks.length === 0;
+    linkChoice.value = editableLinks.length === 1 ? '0' : '';
+    updateLinkFields();
+    linkDialog.showModal();
+}
+
+linkChoice.addEventListener('change', updateLinkFields);
+linkLabel.addEventListener('input', () => linkLabel.setCustomValidity(''));
+linkAddress.addEventListener('input', () => linkAddress.setCustomValidity(''));
+linkForm.querySelector('button[type="button"]').addEventListener('click', () => linkDialog.close());
+
+linkForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const label = linkLabel.value.trim();
+    const url = tileLinkUrl(linkAddress.value.trim());
+    if (!label) {
+        linkLabel.setCustomValidity('Enter the text people will see.');
+        linkLabel.reportValidity();
+        return;
+    }
+    if (!url) {
+        linkAddress.setCustomValidity('Enter a web address starting with https:// or http://.');
+        linkAddress.reportValidity();
+        return;
+    }
+
+    const escapedLabel = label.replace(/[\\[\]]/g, '\\$&');
+    const formatted = `[${escapedLabel}](<${url}>)`;
+    const entry = editableLinks[linkChoice.value];
+    if (entry) {
+        const text = linkTile[entry.field];
+        linkTile[entry.field] = text.slice(0, entry.start) + formatted + text.slice(entry.end);
+    } else {
+        linkTile.content = [linkTile.content, formatted].filter(Boolean).join('\n');
+    }
+    linkDialog.close();
+    renderTiles();
+});
 
 function renderTiles() {
     grid.replaceChildren();
@@ -126,6 +238,13 @@ function renderTiles() {
             content.contentEditable = 'plaintext-only';
             title.addEventListener('input', () => { tile.title = title.innerText; });
             content.addEventListener('input', () => { tile.content = content.innerText; });
+
+            const linkButton = document.createElement('button');
+            linkButton.type = 'button';
+            linkButton.className = 'absolute bottom-2 left-4 text-xs text-blue-300 underline';
+            linkButton.textContent = 'Link';
+            linkButton.addEventListener('click', () => openLinkEditor(tile));
+            card.append(linkButton);
 
             const resizeHandle = document.createElement('div');
             resizeHandle.className = 'resizer';
