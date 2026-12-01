@@ -3,16 +3,45 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 const maxLayoutBytes = 2 * 1024 * 1024;
 const maxImageDataLength = 96 * 1024;
 const maxBackgroundDataLength = 192 * 1024;
+const maxBackgroundBytes = 3 * 1024 * 1024;
+const stagingSeconds = 86400;
+const assetIdPattern = /^[a-f0-9]{64}$/;
+const defaultAppearance = {
+    title: 'Cyrus L Coulter',
+    subtitle: 'Personal Dashboard',
+    tileOpacity: 100,
+    backgroundDimming: 72,
+};
 const allowedColors = new Set([
     'text-emerald-400', 'text-blue-400', 'text-orange-400', 'text-zinc-400',
 ]);
 const compareAndSave = `
     local current = redis.call('GET', KEYS[1])
-    local revision = current and cjson.decode(current).revision or ''
+    local previous = current and cjson.decode(current) or {}
+    local revision = previous.revision or ''
     if revision == ARGV[2] then return 1 end
     if revision ~= ARGV[1] then return 0 end
+
+    local kept = {}
+    for i = 2, #KEYS do
+        if redis.call('EXISTS', KEYS[i]) == 0 then return -1 end
+        kept[KEYS[i]] = true
+    end
+    for i = 2, #KEYS do
+        redis.call('PERSIST', KEYS[i])
+    end
     redis.call('SET', KEYS[1], ARGV[3])
+    for _, image in ipairs(previous.backgrounds or {}) do
+        if image.assetId then
+            local key = ARGV[4] .. image.assetId
+            if not kept[key] then redis.call('EXPIRE', key, tonumber(ARGV[5])) end
+        end
+    end
     return 1
+`;
+const readPublishedAsset = `
+    if redis.call('TTL', KEYS[1]) ~= -1 then return false end
+    return redis.call('GET', KEYS[1])
 `;
 
 function reply(data, status = 200) {
@@ -40,6 +69,14 @@ function verifyOwner(request) {
 
 function redisKey() {
     return `dashboard:layout:v1:${process.env.VERCEL_ENV || 'development'}`;
+}
+
+function backgroundPrefix() {
+    return `${redisKey()}:background:`;
+}
+
+function backgroundKey(id) {
+    return backgroundPrefix() + id;
 }
 
 async function redis(command) {
@@ -86,6 +123,35 @@ function normalizeImages(images, maxCount, maxLength) {
     return images.map(({ dataUrl, alt }) => ({ dataUrl, alt }));
 }
 
+function normalizeBackgrounds(backgrounds) {
+    if (!Array.isArray(backgrounds) || backgrounds.length > 4) return null;
+    const normalized = [];
+    for (const image of backgrounds) {
+        if (
+            image && typeof image.assetId === 'string' && assetIdPattern.test(image.assetId) &&
+            typeof image.alt === 'string' && image.alt.length <= 160
+        ) {
+            normalized.push({ assetId: image.assetId, alt: image.alt });
+        } else if (isLayoutImage(image, maxBackgroundDataLength)) {
+            normalized.push({ dataUrl: image.dataUrl, alt: image.alt });
+        } else {
+            return null;
+        }
+    }
+    return normalized;
+}
+
+function normalizeAppearance(appearance) {
+    if (!appearance || typeof appearance !== 'object') return null;
+    const { title, subtitle, tileOpacity, backgroundDimming } = appearance;
+    if (
+        typeof title !== 'string' || title.length > 100 ||
+        typeof subtitle !== 'string' || subtitle.length > 160 ||
+        ![tileOpacity, backgroundDimming].every(value => Number.isInteger(value) && value >= 0 && value <= 100)
+    ) return null;
+    return { title, subtitle, tileOpacity, backgroundDimming };
+}
+
 function normalizeTiles(tiles) {
     if (!Array.isArray(tiles)) return null;
     const ids = new Set();
@@ -115,8 +181,45 @@ function normalizeTiles(tiles) {
     return normalized;
 }
 
-export async function GET() {
+async function serveBackground(id) {
+    if (!assetIdPattern.test(id)) return reply({ error: 'Image not found.' }, 404);
+
+    const stored = await redis(['EVAL', readPublishedAsset, 1, backgroundKey(id)]);
+    if (!stored) return reply({ error: 'Image not found.' }, 404);
+    const divider = stored.indexOf(',');
+    return new Response(Buffer.from(stored.slice(divider + 1), 'base64'), {
+        headers: {
+            'Content-Type': stored.slice(0, divider),
+            'Cache-Control': 'public, max-age=3600',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    });
+}
+
+async function stageBackground(request) {
+    const mime = request.headers.get('Content-Type');
+    if (mime !== 'image/webp' && mime !== 'image/jpeg') {
+        return reply({ error: 'Choose a supported background image.' }, 400);
+    }
+
+    const bytes = Buffer.from(await request.arrayBuffer());
+    if (bytes.length > maxBackgroundBytes) {
+        return reply({ error: 'The background image exceeds 3 MB after compression.' }, 413);
+    }
+    const valid = mime === 'image/webp'
+        ? bytes.length > 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+        : bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!valid) return reply({ error: 'The background image could not be read.' }, 400);
+
+    const assetId = hash(bytes).toString('hex');
+    await redis(['SET', backgroundKey(assetId), `${mime},${bytes.toString('base64')}`, 'EX', stagingSeconds, 'NX']);
+    return reply({ assetId });
+}
+
+export async function GET(request) {
+    const asset = request && new URL(request.url).searchParams.get('background');
     try {
+        if (asset !== null && asset !== undefined) return await serveBackground(asset);
         const saved = await redis(['GET', redisKey()]);
         return reply(saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved));
     } catch {
@@ -125,7 +228,15 @@ export async function GET() {
 }
 
 export async function POST(request) {
-    return verifyOwner(request) || await GET();
+    const denied = verifyOwner(request);
+    if (denied) return denied;
+    if (new URL(request.url).searchParams.get('upload') !== 'background') return GET();
+
+    try {
+        return await stageBackground(request);
+    } catch {
+        return reply({ error: 'The background could not be uploaded. Try Finish & Save again.' }, 503);
+    }
 }
 
 export async function PUT(request) {
@@ -149,25 +260,29 @@ export async function PUT(request) {
         return reply({ error: 'The layout contains an invalid tile or revision.' }, 400);
     }
 
-    const submittedBackgrounds = edit.backgrounds === undefined
-        ? undefined
-        : normalizeImages(edit.backgrounds, 4, maxBackgroundDataLength);
-    if (submittedBackgrounds === null) {
-        return reply({ error: 'The background contains an invalid image.' }, 400);
+    const submittedBackgrounds = edit.backgrounds === undefined ? undefined : normalizeBackgrounds(edit.backgrounds);
+    const submittedAppearance = edit.appearance === undefined ? undefined : normalizeAppearance(edit.appearance);
+    if (submittedBackgrounds === null || submittedAppearance === null) {
+        return reply({ error: 'The background or appearance settings could not be saved.' }, 400);
     }
 
     try {
-        let backgrounds = submittedBackgrounds;
-        if (backgrounds === undefined) {
-            // Keep backgrounds when an older editor submits only tiles.
-            const previous = expected === null ? null : await redis(['GET', redisKey()]);
-            backgrounds = previous === null ? [] : JSON.parse(previous).backgrounds ?? [];
-        }
+        const missingSettings = submittedBackgrounds === undefined || submittedAppearance === undefined;
+        const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
+        const previous = record === null ? {} : JSON.parse(record);
+        const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
+        const appearance = submittedAppearance ?? previous.appearance ?? defaultAppearance;
+        const keys = [redisKey(), ...new Set(backgrounds.filter(image => image.assetId).map(image => backgroundKey(image.assetId)))];
 
-        // Include the previous revision so retries cannot overwrite a newer edit.
-        const revision = hash(JSON.stringify([expected, tiles, backgrounds])).toString('hex');
-        const next = { tiles, backgrounds, revision };
-        const saved = await redis(['EVAL', compareAndSave, 1, redisKey(), expected ?? '', revision, JSON.stringify(next)]);
+        const revision = hash(JSON.stringify([expected, tiles, backgrounds, appearance])).toString('hex');
+        const next = { tiles, backgrounds, appearance, revision };
+        const saved = await redis([
+            'EVAL', compareAndSave, keys.length, ...keys,
+            expected ?? '', revision, JSON.stringify(next), backgroundPrefix(), stagingSeconds,
+        ]);
+        if (saved === -1) {
+            return reply({ error: 'A background upload expired. Open Background and add the image again.' }, 409);
+        }
         return saved === 1
             ? reply(next)
             : reply({ error: 'The shared layout changed while you were editing. Your draft is still here. Revert and reopen the editor to load the newer layout.' }, 409);
