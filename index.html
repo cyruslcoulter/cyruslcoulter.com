@@ -29,13 +29,25 @@
             width: 15px; height: 15px;
             background: #60a5fa;
             position: absolute; right: 10px; bottom: 10px;
-            cursor: nwse-resize; border-radius: 2px; display: none;
+            cursor: nwse-resize; touch-action: none; border-radius: 2px; display: none;
         }
         .tile-edit-mode .resizer { display: block; }
         .edit-controls {
             position: fixed; bottom: 2rem; left: 2rem;
-            display: flex; gap: 0.75rem; align-items: center; z-index: 50;
+            right: 2rem; z-index: 50;
+            display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem;
         }
+        #layoutStatus:not([hidden]) {
+            background: #18181b; border: 1px solid #3f3f46; border-radius: 0.75rem;
+            padding: 0.5rem 0.75rem;
+        }
+        #ownerDialog {
+            width: min(24rem, calc(100% - 2rem)); background: #18181b; color: #ededed;
+            border: 1px solid #3f3f46; border-radius: 1rem; padding: 1.25rem;
+        }
+        #ownerDialog::backdrop { background: #000a; }
+        button:disabled { opacity: 0.6; cursor: wait; }
+        [contenteditable="plaintext-only"] { white-space: pre-wrap; }
         [contenteditable]:focus { outline: none; border-bottom: 1px solid #60a5fa; }
     </style>
 </head>
@@ -49,143 +61,37 @@
     <div id="grid" class="max-w-6xl mx-auto grid-container"></div>
 
     <div class="edit-controls">
-        <button onclick="handleEditClick()" id="editBtn" class="bg-zinc-800 hover:bg-zinc-700 px-6 py-3 rounded-full text-zinc-400 text-sm font-medium transition shadow-lg">
-            Edit Layout
-        </button>
-        <button onclick="addTile()" id="addBtn" class="hidden bg-blue-600 hover:bg-blue-500 px-5 py-3 rounded-full text-white text-sm font-medium transition shadow-lg">
-            + Tile
-        </button>
-        <button onclick="revertChanges()" id="revertBtn" class="hidden bg-red-900/50 hover:bg-red-800 px-5 py-3 rounded-full text-red-200 text-sm font-medium transition shadow-lg border border-red-500/50">
-            Revert
-        </button>
+        <p id="layoutStatus" role="status" class="text-sm text-zinc-300" hidden></p>
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" id="editBtn" class="bg-zinc-800 hover:bg-zinc-700 px-6 py-3 rounded-full text-zinc-400 text-sm font-medium transition shadow-lg">
+                Edit Layout
+            </button>
+            <button type="button" id="addBtn" class="bg-blue-600 hover:bg-blue-500 px-5 py-3 rounded-full text-white text-sm font-medium transition shadow-lg" hidden>
+                + Tile
+            </button>
+            <button type="button" id="importBtn" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-3 rounded-full text-white text-sm font-medium" hidden>
+                Import browser layout
+            </button>
+            <button type="button" id="revertBtn" class="bg-red-900/50 hover:bg-red-800 px-5 py-3 rounded-full text-red-200 text-sm font-medium transition shadow-lg border border-red-500/50" hidden>
+                Revert
+            </button>
+        </div>
     </div>
 
-    <script>
-        const PASSWORD = "140788";
-        let isEditing = false;
-        let isAuthenticated = false;
-        
-        // This holds the "working copy"
-        let tiles = [];
-        // This holds the "last saved" version for reverting
-        let backupTiles = [];
+    <dialog id="ownerDialog" aria-labelledby="ownerTitle">
+        <form id="ownerForm">
+            <h2 id="ownerTitle" class="text-lg font-semibold">Edit Layout</h2>
+            <label for="ownerPassword" class="mt-4 block text-sm">Publishing password</label>
+            <input id="ownerPassword" type="password" autocomplete="current-password" required autofocus
+                class="mt-2 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2 text-white">
+            <p id="ownerError" role="alert" class="mt-2 text-sm text-red-300" hidden></p>
+            <div class="mt-4 flex justify-end gap-3">
+                <button type="button" id="cancelOwner" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+                <button type="submit" id="unlockBtn" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Unlock</button>
+            </div>
+        </form>
+    </dialog>
 
-        // Initial Load
-        window.onload = () => {
-            const saved = localStorage.getItem('cyrus_tiles');
-            if (saved) {
-                tiles = JSON.parse(saved);
-            } else {
-                tiles = [
-                    { id: 1, title: 'Banking', content: 'Financial Center Consultant II', w: 1, h: 1, color: 'text-emerald-400' },
-                    { id: 2, title: 'System Specs', content: 'i7-14700K | RTX 4070 Ti Super', w: 2, h: 1, color: 'text-blue-400' },
-                    { id: 3, title: 'Current Focus', content: 'Optimizing Minecraft 1.21.11 and Baritone.', w: 3, h: 1, color: 'text-orange-400' }
-                ];
-            }
-            renderTiles();
-        };
-
-        function renderTiles() {
-            const grid = document.getElementById('grid');
-            grid.innerHTML = '';
-            tiles.forEach(tile => {
-                const el = document.createElement('div');
-                el.className = `tile ${isEditing ? 'tile-edit-mode' : ''}`;
-                el.style.gridColumn = `span ${tile.w}`;
-                el.style.gridRow = `span ${tile.h}`;
-                
-                el.innerHTML = `
-                    <h2 class="text-lg font-semibold ${tile.color} mb-1" 
-                        contenteditable="${isEditing}" oninput="updateTile(${tile.id}, 'title', this.innerText)">${tile.title}</h2>
-                    <p class="text-zinc-400 text-sm overflow-hidden" 
-                        contenteditable="${isEditing}" oninput="updateTile(${tile.id}, 'content', this.innerText)">${tile.content}</p>
-                    <div class="resizer" onmousedown="initResize(event, ${tile.id})"></div>
-                    ${isEditing ? `<button onclick="deleteTile(${tile.id})" class="absolute top-2 right-2 text-zinc-600 hover:text-red-500 text-xs">✕</button>` : ''}
-                `;
-                grid.appendChild(el);
-            });
-        }
-
-        function handleEditClick() {
-            if (!isEditing) {
-                if (isAuthenticated || prompt("Enter password:") === PASSWORD) {
-                    isAuthenticated = true;
-                    // Create a deep copy backup before editing
-                    backupTiles = JSON.parse(JSON.stringify(tiles));
-                    
-                    isEditing = true;
-                    updateUI(true);
-                    renderTiles();
-                } else { alert("Wrong password."); }
-            } else {
-                // Save finalized state
-                isEditing = false;
-                localStorage.setItem('cyrus_tiles', JSON.stringify(tiles));
-                updateUI(false);
-                renderTiles();
-            }
-        }
-
-        function revertChanges() {
-            if (confirm("Discard all unsaved changes?")) {
-                tiles = JSON.parse(JSON.stringify(backupTiles));
-                isEditing = false;
-                updateUI(false);
-                renderTiles();
-            }
-        }
-
-        function updateUI(editMode) {
-            const btn = document.getElementById('editBtn');
-            btn.innerText = editMode ? "Finish & Save" : "Edit Layout";
-            btn.className = editMode ? 
-                "bg-emerald-600 hover:bg-emerald-500 px-6 py-3 rounded-full text-white text-sm font-medium transition shadow-lg" : 
-                "bg-zinc-800 hover:bg-zinc-700 px-6 py-3 rounded-full text-zinc-400 text-sm font-medium transition shadow-lg";
-            
-            document.getElementById('addBtn').classList.toggle('hidden', !editMode);
-            document.getElementById('revertBtn').classList.toggle('hidden', !editMode);
-        }
-
-        function updateTile(id, field, value) {
-            const tile = tiles.find(t => t.id === id);
-            if (tile) tile[field] = value;
-        }
-
-        function addTile() {
-            const newId = Date.now();
-            tiles.push({ id: newId, title: 'New Tile', content: 'New Content', w: 1, h: 1, color: 'text-zinc-400' });
-            renderTiles();
-        }
-
-        function deleteTile(id) {
-            tiles = tiles.filter(t => t.id !== id);
-            renderTiles();
-        }
-
-        function initResize(e, id) {
-            e.preventDefault();
-            const tile = tiles.find(t => t.id === id);
-            const startX = e.clientX;
-            const startY = e.clientY;
-            const startW = tile.w;
-            const startH = tile.h;
-
-            function doResize(moveEvent) {
-                const diffX = moveEvent.clientX - startX;
-                const diffY = moveEvent.clientY - startY;
-                tile.w = Math.max(1, startW + Math.round(diffX / 160));
-                tile.h = Math.max(1, startH + Math.round(diffY / 160));
-                renderTiles();
-            }
-
-            function stopResize() {
-                window.removeEventListener('mousemove', doResize);
-                window.removeEventListener('mouseup', stopResize);
-            }
-
-            window.addEventListener('mousemove', doResize);
-            window.addEventListener('mouseup', stopResize);
-        }
-    </script>
+    <script src="/dashboard.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,262 @@
+'use strict';
+
+const defaultTiles = [
+    { id: 1, title: 'Banking', content: 'Financial Center Consultant II', w: 1, h: 1, color: 'text-emerald-400' },
+    { id: 2, title: 'System Specs', content: 'i7-14700K | RTX 4070 Ti Super', w: 2, h: 1, color: 'text-blue-400' },
+    { id: 3, title: 'Current Focus', content: 'Optimizing Minecraft 1.21.11 and Baritone.', w: 3, h: 1, color: 'text-orange-400' },
+];
+
+const grid = document.getElementById('grid');
+const editButton = document.getElementById('editBtn');
+const addButton = document.getElementById('addBtn');
+const importButton = document.getElementById('importBtn');
+const revertButton = document.getElementById('revertBtn');
+const status = document.getElementById('layoutStatus');
+const dialog = document.getElementById('ownerDialog');
+const ownerForm = document.getElementById('ownerForm');
+const passwordInput = document.getElementById('ownerPassword');
+const ownerError = document.getElementById('ownerError');
+const unlockButton = document.getElementById('unlockBtn');
+const cancelButton = document.getElementById('cancelOwner');
+
+let shared = { tiles: null, revision: null };
+let tiles = structuredClone(defaultTiles);
+let ownerPassword = '';
+let legacyTiles = null;
+let isEditing = false;
+
+function showMessage(element, message = '') {
+    element.textContent = message;
+    element.hidden = !message;
+}
+
+async function layoutRequest(method = 'GET', password = '', body) {
+    const headers = {};
+    if (password) headers.Authorization = `Bearer ${password}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+    let response;
+    try {
+        response = await fetch('/api/layout', {
+            method, headers, body: JSON.stringify(body), cache: 'no-store',
+            signal: AbortSignal.timeout(10000),
+        });
+    } catch {
+        throw new Error('The layout server could not be reached. Try again.');
+    }
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+        const error = new Error(data?.error || 'The layout server is temporarily unavailable.');
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
+function applySharedLayout(layout) {
+    shared = layout;
+    tiles = structuredClone(shared.tiles ?? defaultTiles);
+}
+
+function readLegacyLayout() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('cyrus_tiles'));
+        if (Array.isArray(saved) && saved.every(tile =>
+            tile && typeof tile.title === 'string' && typeof tile.content === 'string' &&
+            Number.isSafeInteger(tile.id) && Number.isSafeInteger(tile.w) &&
+            Number.isSafeInteger(tile.h) && typeof tile.color === 'string'
+        )) {
+            return saved;
+        }
+    } catch {
+        // The shared layout is also available when browser storage is disabled.
+    }
+    return null;
+}
+
+function renderTiles() {
+    grid.replaceChildren();
+    for (const tile of tiles) {
+        const card = document.createElement('div');
+        card.className = isEditing ? 'tile tile-edit-mode' : 'tile';
+        card.style.gridColumn = `span ${tile.w}`;
+        card.style.gridRow = `span ${tile.h}`;
+
+        const title = document.createElement('h2');
+        title.className = `text-lg font-semibold mb-1 ${tile.color}`;
+        title.textContent = tile.title;
+
+        const content = document.createElement('p');
+        content.className = 'text-zinc-400 text-sm overflow-hidden whitespace-pre-wrap';
+        content.textContent = tile.content;
+        card.append(title, content);
+
+        if (isEditing) {
+            title.contentEditable = 'plaintext-only';
+            content.contentEditable = 'plaintext-only';
+            title.addEventListener('input', () => { tile.title = title.innerText; });
+            content.addEventListener('input', () => { tile.content = content.innerText; });
+
+            const resizeHandle = document.createElement('div');
+            resizeHandle.className = 'resizer';
+            resizeHandle.addEventListener('pointerdown', event => resizeTile(event, tile, card));
+            card.append(resizeHandle);
+
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.className = 'absolute top-2 right-2 text-zinc-600 hover:text-red-500 text-xs';
+            removeButton.textContent = '✕';
+            removeButton.setAttribute('aria-label', `Remove ${tile.title || 'tile'}`);
+            removeButton.addEventListener('click', () => {
+                tiles = tiles.filter(item => item.id !== tile.id);
+                renderTiles();
+            });
+            card.append(removeButton);
+        }
+
+        grid.append(card);
+    }
+}
+
+function resizeTile(event, tile, card) {
+    if (event.button !== 0) return;
+
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const { clientX: startX, clientY: startY } = event;
+    const { w: startWidth, h: startHeight } = tile;
+    handle.setPointerCapture(event.pointerId);
+
+    function resize(move) {
+        tile.w = Math.max(1, startWidth + Math.round((move.clientX - startX) / 160));
+        tile.h = Math.max(1, startHeight + Math.round((move.clientY - startY) / 160));
+        card.style.gridColumn = `span ${tile.w}`;
+        card.style.gridRow = `span ${tile.h}`;
+    }
+
+    handle.addEventListener('pointermove', resize);
+    handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', resize), { once: true });
+}
+
+function setEditing(editing) {
+    isEditing = editing;
+    if (!editing) ownerPassword = '';
+
+    editButton.textContent = editing ? 'Finish & Save' : 'Edit Layout';
+    editButton.classList.toggle('bg-emerald-600', editing);
+    editButton.classList.toggle('hover:bg-emerald-500', editing);
+    editButton.classList.toggle('text-white', editing);
+    editButton.classList.toggle('bg-zinc-800', !editing);
+    editButton.classList.toggle('hover:bg-zinc-700', !editing);
+    editButton.classList.toggle('text-zinc-400', !editing);
+    addButton.hidden = !editing;
+    importButton.hidden = !editing || legacyTiles === null;
+    revertButton.hidden = !editing;
+    renderTiles();
+}
+
+function openOwnerDialog() {
+    showMessage(ownerError);
+    dialog.showModal();
+}
+
+ownerForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const password = passwordInput.value;
+    if (!/^[\x21-\x7e]{32,256}$/.test(password)) {
+        showMessage(ownerError, 'Enter your publishing password.');
+        return;
+    }
+
+    passwordInput.disabled = true;
+    unlockButton.disabled = true;
+    cancelButton.disabled = true;
+    showMessage(ownerError);
+    try {
+        const layout = await layoutRequest('POST', password);
+        ownerPassword = password;
+        if (!isEditing) {
+            legacyTiles = readLegacyLayout();
+            applySharedLayout(layout);
+            setEditing(true);
+        }
+        showMessage(status);
+        dialog.close();
+    } catch (error) {
+        showMessage(ownerError, error.message);
+    } finally {
+        passwordInput.disabled = false;
+        unlockButton.disabled = false;
+        cancelButton.disabled = false;
+        if (dialog.open) passwordInput.focus();
+    }
+});
+
+dialog.addEventListener('cancel', event => {
+    if (unlockButton.disabled) event.preventDefault();
+});
+dialog.addEventListener('close', () => { passwordInput.value = ''; });
+cancelButton.addEventListener('click', () => dialog.close());
+
+editButton.addEventListener('click', async () => {
+    if (!isEditing) {
+        openOwnerDialog();
+        return;
+    }
+
+    editButton.disabled = true;
+    addButton.disabled = true;
+    importButton.disabled = true;
+    revertButton.disabled = true;
+    grid.inert = true;
+    showMessage(status, 'Publishing layout…');
+    try {
+        const layout = await layoutRequest('PUT', ownerPassword, { tiles, revision: shared.revision });
+        applySharedLayout(layout);
+        setEditing(false);
+        showMessage(status, 'Layout published. Everyone will see it.');
+    } catch (error) {
+        showMessage(status, error.message);
+        if (error.status === 401) openOwnerDialog();
+    } finally {
+        editButton.disabled = false;
+        addButton.disabled = false;
+        importButton.disabled = false;
+        revertButton.disabled = false;
+        grid.inert = false;
+    }
+});
+
+addButton.addEventListener('click', () => {
+    let id = Date.now();
+    while (tiles.some(tile => tile.id === id)) id++;
+    tiles.push({ id, title: 'New Tile', content: 'New Content', w: 1, h: 1, color: 'text-zinc-400' });
+    renderTiles();
+});
+
+importButton.addEventListener('click', () => {
+    if (legacyTiles !== null && confirm('Replace this editing draft with the layout saved in this browser?')) {
+        tiles = structuredClone(legacyTiles);
+        renderTiles();
+        showMessage(status, 'Browser layout loaded. Select Finish & Save to publish it for everyone.');
+    }
+});
+
+revertButton.addEventListener('click', () => {
+    if (confirm('Discard all unsaved changes?')) {
+        tiles = structuredClone(shared.tiles ?? defaultTiles);
+        setEditing(false);
+        showMessage(status);
+    }
+});
+
+renderTiles();
+editButton.disabled = true;
+layoutRequest()
+    .then(layout => {
+        applySharedLayout(layout);
+        renderTiles();
+    })
+    .catch(() => showMessage(status, 'The shared layout is temporarily unavailable. Showing the default layout.'))
+    .finally(() => { editButton.disabled = false; });
