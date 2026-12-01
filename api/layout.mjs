@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-const maxLayoutBytes = 768 * 1024;
+const maxLayoutBytes = 2 * 1024 * 1024;
 const maxImageDataLength = 96 * 1024;
+const maxBackgroundDataLength = 192 * 1024;
 const allowedColors = new Set([
     'text-emerald-400', 'text-blue-400', 'text-orange-400', 'text-zinc-400',
 ]);
@@ -61,9 +62,9 @@ async function redis(command) {
     return data.result;
 }
 
-function isTileImage(image) {
+function isLayoutImage(image, maxLength) {
     if (
-        !image || typeof image.dataUrl !== 'string' || image.dataUrl.length > maxImageDataLength ||
+        !image || typeof image.dataUrl !== 'string' || image.dataUrl.length > maxLength ||
         typeof image.alt !== 'string' || image.alt.length > 160
     ) return false;
 
@@ -76,23 +77,39 @@ function isTileImage(image) {
         : bytes.length > 24 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
 }
 
+function normalizeImages(images, maxCount, maxLength) {
+    if (
+        !Array.isArray(images) || images.length > maxCount ||
+        !images.every(image => isLayoutImage(image, maxLength))
+    ) return null;
+
+    return images.map(({ dataUrl, alt }) => ({ dataUrl, alt }));
+}
+
 function normalizeTiles(tiles) {
     if (!Array.isArray(tiles)) return null;
     const ids = new Set();
     const normalized = [];
     for (const tile of tiles) {
         if (!tile || typeof tile !== 'object') return null;
-        const { id, title, content, w, h, color, image } = tile;
+        const { id, title, content, w, h, color, image, gallery } = tile;
         if (
             !Number.isSafeInteger(id) || id < 1 || ids.has(id) ||
             typeof title !== 'string' || typeof content !== 'string' ||
             !Number.isSafeInteger(w) || w < 1 || !Number.isSafeInteger(h) || h < 1 ||
-            !allowedColors.has(color) || (image !== undefined && !isTileImage(image))
+            !allowedColors.has(color) || (image !== undefined && !isLayoutImage(image, maxImageDataLength))
         ) return null;
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
         if (image) entry.image = { dataUrl: image.dataUrl, alt: image.alt };
+        if (gallery !== undefined) {
+            if (!gallery || !['manual', 'auto'].includes(gallery.mode)) return null;
+            const photos = normalizeImages(gallery.photos, 8, maxImageDataLength);
+            if (!photos?.length) return null;
+            entry.gallery = { mode: gallery.mode, photos };
+            delete entry.image;
+        }
         normalized.push(entry);
     }
     return normalized;
@@ -101,7 +118,7 @@ function normalizeTiles(tiles) {
 export async function GET() {
     try {
         const saved = await redis(['GET', redisKey()]);
-        return reply(saved === null ? { tiles: null, revision: null } : JSON.parse(saved));
+        return reply(saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved));
     } catch {
         return reply({ error: 'The shared layout is temporarily unavailable.' }, 503);
     }
@@ -132,11 +149,24 @@ export async function PUT(request) {
         return reply({ error: 'The layout contains an invalid tile or revision.' }, 400);
     }
 
-    // Derive the revision from both the old revision and the submitted data so a
-    // retry after a dropped response can succeed without overwriting a newer edit.
-    const revision = hash(JSON.stringify([expected, tiles])).toString('hex');
-    const next = { tiles, revision };
+    const submittedBackgrounds = edit.backgrounds === undefined
+        ? undefined
+        : normalizeImages(edit.backgrounds, 4, maxBackgroundDataLength);
+    if (submittedBackgrounds === null) {
+        return reply({ error: 'The background contains an invalid image.' }, 400);
+    }
+
     try {
+        let backgrounds = submittedBackgrounds;
+        if (backgrounds === undefined) {
+            // Keep backgrounds when an older editor submits only tiles.
+            const previous = expected === null ? null : await redis(['GET', redisKey()]);
+            backgrounds = previous === null ? [] : JSON.parse(previous).backgrounds ?? [];
+        }
+
+        // Include the previous revision so retries cannot overwrite a newer edit.
+        const revision = hash(JSON.stringify([expected, tiles, backgrounds])).toString('hex');
+        const next = { tiles, backgrounds, revision };
         const saved = await redis(['EVAL', compareAndSave, 1, redisKey(), expected ?? '', revision, JSON.stringify(next)]);
         return saved === 1
             ? reply(next)
