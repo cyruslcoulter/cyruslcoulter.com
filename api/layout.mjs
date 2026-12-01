@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-const maxLayoutBytes = 256 * 1024;
+const maxLayoutBytes = 768 * 1024;
+const maxImageDataLength = 96 * 1024;
 const allowedColors = new Set([
     'text-emerald-400', 'text-blue-400', 'text-orange-400', 'text-zinc-400',
 ]);
@@ -60,22 +61,39 @@ async function redis(command) {
     return data.result;
 }
 
+function isTileImage(image) {
+    if (
+        !image || typeof image.dataUrl !== 'string' || image.dataUrl.length > maxImageDataLength ||
+        typeof image.alt !== 'string' || image.alt.length > 160
+    ) return false;
+
+    const match = /^data:image\/(webp|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image.dataUrl);
+    if (!match || match[2].length % 4 !== 0) return false;
+
+    const bytes = Buffer.from(match[2], 'base64');
+    return match[1] === 'webp'
+        ? bytes.length > 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
+        : bytes.length > 24 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+}
+
 function normalizeTiles(tiles) {
     if (!Array.isArray(tiles)) return null;
     const ids = new Set();
     const normalized = [];
     for (const tile of tiles) {
         if (!tile || typeof tile !== 'object') return null;
-        const { id, title, content, w, h, color } = tile;
+        const { id, title, content, w, h, color, image } = tile;
         if (
             !Number.isSafeInteger(id) || id < 1 || ids.has(id) ||
             typeof title !== 'string' || typeof content !== 'string' ||
             !Number.isSafeInteger(w) || w < 1 || !Number.isSafeInteger(h) || h < 1 ||
-            !allowedColors.has(color)
+            !allowedColors.has(color) || (image !== undefined && !isTileImage(image))
         ) return null;
 
         ids.add(id);
-        normalized.push({ id, title, content, w, h, color });
+        const entry = { id, title, content, w, h, color };
+        if (image) entry.image = { dataUrl: image.dataUrl, alt: image.alt };
+        normalized.push(entry);
     }
     return normalized;
 }
@@ -101,7 +119,7 @@ export async function PUT(request) {
     try {
         const body = await request.text();
         if (Buffer.byteLength(body) > maxLayoutBytes) {
-            return reply({ error: 'The layout is too large. Shorten the tile text or remove a tile.' }, 413);
+            return reply({ error: 'The layout is too large. Remove an image or shorten the tile text.' }, 413);
         }
         edit = JSON.parse(body);
     } catch {
