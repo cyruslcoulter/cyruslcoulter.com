@@ -137,7 +137,7 @@ linkDialog.innerHTML = `
         </label>
         <label class="block text-sm">
             Display text
-            <input name="label" type="text" required autofocus
+            <input name="label" type="text" required autofocus placeholder="Instagram"
                 class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
         </label>
         <label class="block text-sm">
