@@ -58,6 +58,7 @@ function applySharedLayout(layout) {
     shared = layout;
     tiles = structuredClone(shared.tiles ?? defaultTiles);
     backgrounds = structuredClone(shared.backgrounds ?? []);
+    appearance = { ...defaultAppearance, ...shared.appearance };
 }
 
 function readLegacyLayout() {
@@ -219,7 +220,7 @@ linkForm.addEventListener('submit', event => {
 
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const tilePhotoLimits = { count: 8, edge: 960, bytes: 96 * 1024 };
-const backgroundPhotoLimits = { count: 4, edge: 1600, bytes: 192 * 1024 };
+const maxBackgroundPhotos = 4;
 const photoIntervals = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let backgrounds = [];
@@ -253,6 +254,80 @@ async function resizePhoto(file, limits) {
     } finally {
         bitmap.close();
     }
+}
+
+async function prepareBackground(file) {
+    if (!allowedImageTypes.includes(file.type)) throw new Error('Choose JPG, PNG, or WebP images.');
+    if (file.size > 25 * 1024 * 1024) throw new Error('Each image must be smaller than 25 MB.');
+    const bitmap = await createImageBitmap(file).catch(() => {
+        throw new Error('An image could not be opened. Try a different file.');
+    });
+
+    try {
+        const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('This browser could not prepare the image.');
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+        const encode = (type, quality) => new Promise(resolve => canvas.toBlob(resolve, type, quality));
+        const webp = await encode('image/webp', 0.92);
+        const type = webp?.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+        let blob = webp?.type === type ? webp : await encode(type, 0.92);
+        for (const quality of [0.85, 0.76, 0.65, 0.54]) {
+            if (blob && blob.size <= 3 * 1024 * 1024) break;
+            blob = await encode(type, quality);
+        }
+        if (!blob || blob.size > 3 * 1024 * 1024) {
+            throw new Error('This image is too large at full resolution. Try a different background.');
+        }
+
+        const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('The background preview could not be prepared.'));
+            reader.readAsDataURL(blob);
+        });
+        return { blob, dataUrl, alt: '' };
+    } finally {
+        bitmap.close();
+    }
+}
+
+function photoSource(photo) {
+    return photo.assetId ? `/api/layout?background=${encodeURIComponent(photo.assetId)}` : photo.dataUrl;
+}
+
+async function uploadBackgrounds() {
+    const published = [];
+    for (const photo of backgrounds) {
+        if (!photo.blob) {
+            published.push(photo);
+            continue;
+        }
+
+        let response;
+        try {
+            response = await fetch('/api/layout?upload=background', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${ownerPassword}`, 'Content-Type': photo.blob.type },
+                body: photo.blob,
+                signal: AbortSignal.timeout(20000),
+            });
+        } catch {
+            throw new Error('The background could not be uploaded. Try Finish & Save again.');
+        }
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data?.assetId) {
+            const error = new Error(data?.error || 'The background could not be uploaded. Try Finish & Save again.');
+            error.status = response.status;
+            throw error;
+        }
+        published.push({ assetId: data.assetId, alt: photo.alt });
+    }
+    return published;
 }
 
 function tilePhotos(tile) {
@@ -327,7 +402,7 @@ function renderBackground() {
     const body = document.body;
     const show = image => {
         body.style.backgroundImage = image
-            ? `linear-gradient(#0a0a0ab8, #0a0a0ab8), url("${image.dataUrl}")`
+            ? `linear-gradient(rgba(10, 10, 10, ${appearance.backgroundDimming / 100}), rgba(10, 10, 10, ${appearance.backgroundDimming / 100})), url("${photoSource(image)}")`
             : '';
     };
     body.style.backgroundSize = 'cover';
@@ -387,7 +462,7 @@ function renderPhotoList() {
         const row = document.createElement('li');
         row.className = 'flex items-center gap-2';
         const preview = document.createElement('img');
-        preview.src = photo.dataUrl;
+        preview.src = photoSource(photo);
         preview.alt = '';
         preview.className = 'h-10 w-10 shrink-0 rounded object-cover';
         const description = document.createElement('input');
@@ -432,10 +507,10 @@ function openPhotoEditor(tile = null) {
 photoFiles.addEventListener('change', async () => {
     const files = Array.from(photoFiles.files);
     if (!files.length) return;
-    const limits = photoTile ? tilePhotoLimits : backgroundPhotoLimits;
+    const maxCount = photoTile ? tilePhotoLimits.count : maxBackgroundPhotos;
     photoFiles.value = '';
-    if (photoDraft.length + files.length > limits.count) {
-        showMessage(photoError, `You can use up to ${limits.count} photos here.`);
+    if (photoDraft.length + files.length > maxCount) {
+        showMessage(photoError, `You can use up to ${maxCount} photos here.`);
         return;
     }
 
@@ -443,7 +518,10 @@ photoFiles.addEventListener('change', async () => {
     photoFields.disabled = true;
     try {
         const added = [];
-        for (const file of files) added.push({ dataUrl: await resizePhoto(file, limits), alt: '' });
+        for (const file of files) {
+            const photo = photoTile ? { dataUrl: await resizePhoto(file, tilePhotoLimits), alt: '' } : await prepareBackground(file);
+            added.push(photo);
+        }
         photoDraft.push(...added);
         renderPhotoList();
     } catch (error) {
@@ -482,13 +560,105 @@ const backgroundButton = galleryButton(
 backgroundButton.hidden = true;
 addButton.after(backgroundButton);
 
+const defaultAppearance = {
+    title: 'Cyrus L Coulter',
+    subtitle: 'Personal Dashboard',
+    tileOpacity: 100,
+    backgroundDimming: 72,
+};
+let appearance = { ...defaultAppearance };
+const pageHeading = document.querySelector('header h1');
+const pageSubtitle = document.querySelector('header p');
+
+function renderAppearance() {
+    pageHeading.textContent = appearance.title;
+    pageHeading.hidden = !appearance.title;
+    pageSubtitle.textContent = appearance.subtitle;
+    pageSubtitle.hidden = !appearance.subtitle;
+    document.title = appearance.title ? `${appearance.title} | Dashboard` : 'Dashboard';
+}
+
+const appearanceDialog = document.createElement('dialog');
+appearanceDialog.setAttribute('aria-labelledby', 'appearanceTitle');
+appearanceDialog.style.cssText = linkDialog.style.cssText;
+appearanceDialog.innerHTML = `
+    <form class="space-y-4">
+        <h2 id="appearanceTitle" class="text-lg font-semibold">Appearance</h2>
+        <label class="block text-sm">
+            Name
+            <input name="title" maxlength="100" type="text"
+                class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+        </label>
+        <label class="block text-sm">
+            Subtitle
+            <input name="subtitle" maxlength="160" type="text"
+                class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+        </label>
+        <div class="space-y-1">
+            <div class="flex justify-between text-sm">
+                <label for="tileOpacity">Tile opacity</label>
+                <output for="tileOpacity"></output>
+            </div>
+            <input id="tileOpacity" name="tileOpacity" type="range" min="0" max="100" class="w-full">
+        </div>
+        <div class="space-y-1">
+            <div class="flex justify-between text-sm">
+                <label for="backgroundDimming">Background dimming</label>
+                <output for="backgroundDimming"></output>
+            </div>
+            <input id="backgroundDimming" name="backgroundDimming" type="range" min="0" max="100" class="w-full">
+        </div>
+        <div class="flex justify-end gap-2">
+            <button type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply appearance</button>
+        </div>
+    </form>
+`;
+document.body.append(appearanceDialog);
+
+const appearanceForm = appearanceDialog.querySelector('form');
+
+function updateAppearanceSliders() {
+    for (const output of appearanceForm.querySelectorAll('output')) {
+        output.value = `${appearanceForm.elements[output.htmlFor[0]].value}%`;
+    }
+}
+
+appearanceForm.addEventListener('input', updateAppearanceSliders);
+appearanceForm.querySelector('button[type="button"]').addEventListener('click', () => appearanceDialog.close());
+appearanceForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const fields = appearanceForm.elements;
+    appearance = {
+        title: fields.title.value.trim(),
+        subtitle: fields.subtitle.value.trim(),
+        tileOpacity: fields.tileOpacity.valueAsNumber,
+        backgroundDimming: fields.backgroundDimming.valueAsNumber,
+    };
+    appearanceDialog.close();
+    renderTiles();
+});
+
+const appearanceButton = galleryButton(
+    'Appearance', 'Appearance', backgroundButton.className,
+    () => {
+        for (const [field, value] of Object.entries(appearance)) appearanceForm.elements[field].value = value;
+        updateAppearanceSliders();
+        appearanceDialog.showModal();
+    },
+);
+appearanceButton.hidden = true;
+backgroundButton.after(appearanceButton);
+
 function renderTiles() {
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
+    renderAppearance();
     renderBackground();
     grid.replaceChildren();
     for (const tile of tiles) {
         const card = document.createElement('div');
         card.className = isEditing ? 'tile tile-edit-mode' : 'tile';
+        card.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
         card.style.gridColumn = `span ${tile.w}`;
         card.style.gridRow = `span ${tile.h}`;
 
@@ -578,6 +748,7 @@ function setEditing(editing) {
     editButton.classList.toggle('text-zinc-400', !editing);
     addButton.hidden = !editing;
     backgroundButton.hidden = !editing;
+    appearanceButton.hidden = !editing;
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     renderTiles();
@@ -635,12 +806,16 @@ editButton.addEventListener('click', async () => {
     editButton.disabled = true;
     addButton.disabled = true;
     backgroundButton.disabled = true;
+    appearanceButton.disabled = true;
     importButton.disabled = true;
     revertButton.disabled = true;
     grid.inert = true;
     showMessage(status, 'Publishing layout…');
     try {
-        const layout = await layoutRequest('PUT', ownerPassword, { tiles, backgrounds, revision: shared.revision });
+        const publishedBackgrounds = await uploadBackgrounds();
+        const layout = await layoutRequest('PUT', ownerPassword, {
+            tiles, backgrounds: publishedBackgrounds, appearance, revision: shared.revision,
+        });
         applySharedLayout(layout);
         setEditing(false);
         showMessage(status, 'Layout published. Everyone will see it.');
@@ -651,6 +826,7 @@ editButton.addEventListener('click', async () => {
         editButton.disabled = false;
         addButton.disabled = false;
         backgroundButton.disabled = false;
+        appearanceButton.disabled = false;
         importButton.disabled = false;
         revertButton.disabled = false;
         grid.inert = false;
@@ -676,7 +852,6 @@ revertButton.addEventListener('click', () => {
     if (confirm('Discard all unsaved changes?')) {
         applySharedLayout(shared);
         setEditing(false);
-        showMessage(status);
     }
 });
 
