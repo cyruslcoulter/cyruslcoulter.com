@@ -137,7 +137,7 @@ linkDialog.innerHTML = `
         </label>
         <label class="block text-sm">
             Display text
-            <input name="label" type="text" required autofocus placeholder="Instagram"
+            <input name="label" type="text" required autofocus
                 class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
         </label>
         <label class="block text-sm">
@@ -216,6 +216,114 @@ linkForm.addEventListener('submit', event => {
     renderTiles();
 });
 
+const maxImageDataLength = 96 * 1024;
+const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+async function resizeTileImage(file) {
+    if (!allowedImageTypes.includes(file.type)) {
+        throw new Error('Choose a JPG, PNG, or WebP image.');
+    }
+    if (file.size > 25 * 1024 * 1024) {
+        throw new Error('Choose an image smaller than 25 MB.');
+    }
+
+    const bitmap = await createImageBitmap(file).catch(() => {
+        throw new Error('This image could not be opened. Try a different file.');
+    });
+    try {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('This browser could not prepare the image.');
+
+        const longestEdge = Math.max(bitmap.width, bitmap.height);
+        for (const edge of [960, 720, 540, 405, 300, 224, 160]) {
+            const scale = Math.min(1, edge / longestEdge);
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/webp', 0.82);
+            if (dataUrl.startsWith('data:image/') && dataUrl.length <= maxImageDataLength) return dataUrl;
+        }
+        throw new Error('This image could not be compressed enough. Try a smaller image.');
+    } finally {
+        bitmap.close();
+    }
+}
+
+const imageDialog = document.createElement('dialog');
+imageDialog.setAttribute('aria-labelledby', 'tileImageTitle');
+imageDialog.style.cssText = linkDialog.style.cssText;
+imageDialog.innerHTML = `
+    <form>
+        <fieldset class="space-y-4">
+            <h2 id="tileImageTitle" class="text-lg font-semibold">Tile image</h2>
+            <label class="block text-sm">
+                Image file
+                <input name="file" type="file" accept="image/jpeg,image/png,image/webp"
+                    class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+            </label>
+            <label class="block text-sm">
+                Image description (optional)
+                <input name="description" maxlength="160" type="text"
+                    class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+            </label>
+            <p role="alert" class="text-sm text-red-300" hidden></p>
+            <div class="flex flex-wrap justify-end gap-2">
+                <button name="remove" type="button" class="rounded-lg px-3 py-2 text-red-300">Remove image</button>
+                <button name="cancel" type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+                <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply image</button>
+            </div>
+        </fieldset>
+    </form>
+`;
+document.body.append(imageDialog);
+
+const imageForm = imageDialog.querySelector('form');
+const imageFields = imageForm.querySelector('fieldset');
+const imageFile = imageForm.elements.file;
+const imageDescription = imageForm.elements.description;
+const removeImageButton = imageForm.elements.remove;
+const imageError = imageForm.querySelector('[role="alert"]');
+let imageTile;
+
+function openImageEditor(tile) {
+    imageTile = tile;
+    imageForm.reset();
+    imageFile.required = !tile.image;
+    imageDescription.value = tile.image?.alt ?? '';
+    removeImageButton.hidden = !tile.image;
+    showMessage(imageError);
+    imageDialog.showModal();
+}
+
+imageForm.elements.cancel.addEventListener('click', () => imageDialog.close());
+imageDialog.addEventListener('cancel', event => {
+    if (imageFields.disabled) event.preventDefault();
+});
+removeImageButton.addEventListener('click', () => {
+    delete imageTile.image;
+    imageDialog.close();
+    renderTiles();
+});
+
+imageForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const file = imageFile.files[0];
+    const alt = imageDescription.value.trim();
+    imageFields.disabled = true;
+    showMessage(imageError);
+    try {
+        const dataUrl = file ? await resizeTileImage(file) : imageTile.image.dataUrl;
+        imageTile.image = { dataUrl, alt };
+        imageDialog.close();
+        renderTiles();
+    } catch (error) {
+        showMessage(imageError, error.message || 'This image could not be added.');
+    } finally {
+        imageFields.disabled = false;
+    }
+});
+
 function renderTiles() {
     grid.replaceChildren();
     for (const tile of tiles) {
@@ -232,6 +340,13 @@ function renderTiles() {
         content.className = 'text-zinc-400 text-sm overflow-hidden whitespace-pre-wrap';
         renderTileText(content, tile.content);
         card.append(title, content);
+        if (tile.image) {
+            const image = document.createElement('img');
+            image.src = tile.image.dataUrl;
+            image.alt = tile.image.alt;
+            image.className = 'min-h-0 w-full flex-1 rounded-lg object-contain';
+            card.append(image);
+        }
 
         if (isEditing) {
             title.contentEditable = 'plaintext-only';
@@ -241,10 +356,19 @@ function renderTiles() {
 
             const linkButton = document.createElement('button');
             linkButton.type = 'button';
-            linkButton.className = 'absolute bottom-2 left-4 text-xs text-blue-300 underline';
+            linkButton.className = 'text-xs text-blue-300 underline';
             linkButton.textContent = 'Link';
             linkButton.addEventListener('click', () => openLinkEditor(tile));
-            card.append(linkButton);
+            const imageButton = document.createElement('button');
+            imageButton.type = 'button';
+            imageButton.className = linkButton.className;
+            imageButton.textContent = 'Image';
+            imageButton.addEventListener('click', () => openImageEditor(tile));
+
+            const tileActions = document.createElement('div');
+            tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
+            tileActions.append(linkButton, imageButton);
+            card.append(tileActions);
 
             const resizeHandle = document.createElement('div');
             resizeHandle.className = 'resizer';
