@@ -57,6 +57,7 @@ async function layoutRequest(method = 'GET', password = '', body) {
 function applySharedLayout(layout) {
     shared = layout;
     tiles = structuredClone(shared.tiles ?? defaultTiles);
+    backgrounds = structuredClone(shared.backgrounds ?? []);
 }
 
 function readLegacyLayout() {
@@ -216,19 +217,23 @@ linkForm.addEventListener('submit', event => {
     renderTiles();
 });
 
-const maxImageDataLength = 96 * 1024;
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const tilePhotoLimits = { count: 8, edge: 960, bytes: 96 * 1024 };
+const backgroundPhotoLimits = { count: 4, edge: 1600, bytes: 192 * 1024 };
+const photoIntervals = [];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let backgrounds = [];
 
-async function resizeTileImage(file) {
+async function resizePhoto(file, limits) {
     if (!allowedImageTypes.includes(file.type)) {
-        throw new Error('Choose a JPG, PNG, or WebP image.');
+        throw new Error('Choose JPG, PNG, or WebP images.');
     }
     if (file.size > 25 * 1024 * 1024) {
-        throw new Error('Choose an image smaller than 25 MB.');
+        throw new Error('Each image must be smaller than 25 MB.');
     }
 
     const bitmap = await createImageBitmap(file).catch(() => {
-        throw new Error('This image could not be opened. Try a different file.');
+        throw new Error('An image could not be opened. Try a different file.');
     });
     try {
         const canvas = document.createElement('canvas');
@@ -236,95 +241,250 @@ async function resizeTileImage(file) {
         if (!context) throw new Error('This browser could not prepare the image.');
 
         const longestEdge = Math.max(bitmap.width, bitmap.height);
-        for (const edge of [960, 720, 540, 405, 300, 224, 160]) {
-            const scale = Math.min(1, edge / longestEdge);
+        for (const size of [1, 0.75, 0.55, 0.4, 0.3, 0.2]) {
+            const scale = Math.min(1, limits.edge * size / longestEdge);
             canvas.width = Math.max(1, Math.round(bitmap.width * scale));
             canvas.height = Math.max(1, Math.round(bitmap.height * scale));
             context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             const dataUrl = canvas.toDataURL('image/webp', 0.82);
-            if (dataUrl.startsWith('data:image/') && dataUrl.length <= maxImageDataLength) return dataUrl;
+            if (dataUrl.startsWith('data:image/') && dataUrl.length <= limits.bytes) return dataUrl;
         }
-        throw new Error('This image could not be compressed enough. Try a smaller image.');
+        throw new Error('An image could not be compressed enough. Try a smaller file.');
     } finally {
         bitmap.close();
     }
 }
 
-const imageDialog = document.createElement('dialog');
-imageDialog.setAttribute('aria-labelledby', 'tileImageTitle');
-imageDialog.style.cssText = linkDialog.style.cssText;
-imageDialog.innerHTML = `
+function tilePhotos(tile) {
+    return tile.gallery?.photos ?? (tile.image ? [tile.image] : []);
+}
+
+function galleryButton(label, text, classes, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.textContent = text;
+    button.className = classes;
+    button.addEventListener('click', action);
+    return button;
+}
+
+function renderGallery(tile, card) {
+    const photos = tilePhotos(tile);
+    if (!photos.length) return;
+
+    const frame = document.createElement('div');
+    frame.className = 'relative min-h-0 w-full flex-1 overflow-hidden rounded-lg';
+    const image = document.createElement('img');
+    image.className = 'h-full w-full object-contain';
+    image.draggable = false;
+    frame.append(image);
+    card.append(frame);
+
+    let index = 0;
+    function showPhoto(step = 0) {
+        index = (index + step + photos.length) % photos.length;
+        image.src = photos[index].dataUrl;
+        image.alt = photos[index].alt;
+    }
+    showPhoto();
+    if (isEditing || photos.length === 1) return;
+
+    if (tile.gallery?.mode === 'auto' && !reducedMotion.matches) {
+        const timer = setInterval(() => showPhoto(1), 5000);
+        photoIntervals.push(timer);
+        return;
+    }
+
+    const arrow = 'absolute top-1/2 -translate-y-1/2 rounded-full bg-black/70 px-2 py-1 text-sm text-white';
+    const previous = galleryButton('Previous photo', '‹', arrow + ' left-1', () => showPhoto(-1));
+    const next = galleryButton('Next photo', '›', arrow + ' right-1', () => showPhoto(1));
+    frame.append(previous, next);
+    frame.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        showPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+    });
+
+    frame.style.touchAction = 'pan-y';
+    let swipe;
+    frame.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button')) return;
+        swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        frame.setPointerCapture(event.pointerId);
+    });
+    frame.addEventListener('pointerup', event => {
+        if (swipe?.id !== event.pointerId) return;
+        const dx = event.clientX - swipe.x;
+        const dy = event.clientY - swipe.y;
+        swipe = undefined;
+        if (Math.abs(dx) >= 35 && Math.abs(dx) > Math.abs(dy)) showPhoto(dx < 0 ? 1 : -1);
+    });
+    frame.addEventListener('lostpointercapture', () => { swipe = undefined; });
+}
+
+function renderBackground() {
+    const body = document.body;
+    const show = image => {
+        body.style.backgroundImage = image
+            ? `linear-gradient(#0a0a0ab8, #0a0a0ab8), url("${image.dataUrl}")`
+            : '';
+    };
+    body.style.backgroundSize = 'cover';
+    body.style.backgroundPosition = 'center';
+    body.style.backgroundAttachment = 'fixed';
+    show(backgrounds[0]);
+    if (isEditing || reducedMotion.matches || backgrounds.length < 2) return;
+
+    let index = 0;
+    photoIntervals.push(setInterval(() => {
+        index = (index + 1) % backgrounds.length;
+        show(backgrounds[index]);
+    }, 12000));
+}
+
+const photoDialog = document.createElement('dialog');
+photoDialog.setAttribute('aria-labelledby', 'photoDialogTitle');
+photoDialog.style.cssText = linkDialog.style.cssText;
+photoDialog.innerHTML = `
     <form>
         <fieldset class="space-y-4">
-            <h2 id="tileImageTitle" class="text-lg font-semibold">Tile image</h2>
-            <label class="block text-sm">
-                Image file
-                <input name="file" type="file" accept="image/jpeg,image/png,image/webp"
-                    class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+            <h2 id="photoDialogTitle" class="text-lg font-semibold"></h2>
+            <label class="block text-sm" id="galleryModeField">
+                Playback
+                <select name="mode" class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+                    <option value="manual">Arrows and swipe</option>
+                    <option value="auto">Rotate every 5 seconds</option>
+                </select>
             </label>
             <label class="block text-sm">
-                Image description (optional)
-                <input name="description" maxlength="160" type="text"
+                Add photos
+                <input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp"
                     class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
             </label>
+            <ol class="space-y-3"></ol>
             <p role="alert" class="text-sm text-red-300" hidden></p>
-            <div class="flex flex-wrap justify-end gap-2">
-                <button name="remove" type="button" class="rounded-lg px-3 py-2 text-red-300">Remove image</button>
+            <div class="flex justify-end gap-2">
                 <button name="cancel" type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
-                <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply image</button>
+                <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply photos</button>
             </div>
         </fieldset>
     </form>
 `;
-document.body.append(imageDialog);
+document.body.append(photoDialog);
 
-const imageForm = imageDialog.querySelector('form');
-const imageFields = imageForm.querySelector('fieldset');
-const imageFile = imageForm.elements.file;
-const imageDescription = imageForm.elements.description;
-const removeImageButton = imageForm.elements.remove;
-const imageError = imageForm.querySelector('[role="alert"]');
-let imageTile;
+const photoForm = photoDialog.querySelector('form');
+const photoFields = photoForm.querySelector('fieldset');
+const photoList = photoForm.querySelector('ol');
+const photoFiles = photoForm.elements.files;
+const photoError = photoForm.querySelector('[role="alert"]');
+let photoDraft = [];
+let photoTile;
 
-function openImageEditor(tile) {
-    imageTile = tile;
-    imageForm.reset();
-    imageFile.required = !tile.image;
-    imageDescription.value = tile.image?.alt ?? '';
-    removeImageButton.hidden = !tile.image;
-    showMessage(imageError);
-    imageDialog.showModal();
+function renderPhotoList() {
+    photoList.replaceChildren();
+    photoDraft.forEach((photo, index) => {
+        const row = document.createElement('li');
+        row.className = 'flex items-center gap-2';
+        const preview = document.createElement('img');
+        preview.src = photo.dataUrl;
+        preview.alt = '';
+        preview.className = 'h-10 w-10 shrink-0 rounded object-cover';
+        const description = document.createElement('input');
+        description.maxLength = 160;
+        description.placeholder = 'Description';
+        description.setAttribute('aria-label', `Photo ${index + 1} description`);
+        description.value = photo.alt;
+        description.className = 'min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-900 p-1 text-sm';
+        description.addEventListener('input', () => { photo.alt = description.value; });
+
+        const controls = 'shrink-0 px-1 text-sm';
+        const move = direction => {
+            const target = index + direction;
+            [photoDraft[index], photoDraft[target]] = [photoDraft[target], photoDraft[index]];
+            renderPhotoList();
+        };
+        const up = galleryButton(`Move photo ${index + 1} up`, '↑', controls, () => move(-1));
+        const down = galleryButton(`Move photo ${index + 1} down`, '↓', controls, () => move(1));
+        const remove = galleryButton(`Remove photo ${index + 1}`, '×', controls, () => {
+            photoDraft.splice(index, 1);
+            renderPhotoList();
+        });
+        up.disabled = index === 0;
+        down.disabled = index === photoDraft.length - 1;
+        row.append(preview, description, up, down, remove);
+        photoList.append(row);
+    });
 }
 
-imageForm.elements.cancel.addEventListener('click', () => imageDialog.close());
-imageDialog.addEventListener('cancel', event => {
-    if (imageFields.disabled) event.preventDefault();
-});
-removeImageButton.addEventListener('click', () => {
-    delete imageTile.image;
-    imageDialog.close();
-    renderTiles();
-});
+function openPhotoEditor(tile = null) {
+    photoTile = tile;
+    photoDraft = structuredClone(tile ? tilePhotos(tile) : backgrounds);
+    photoForm.reset();
+    photoForm.elements.mode.value = tile?.gallery?.mode ?? 'manual';
+    photoDialog.querySelector('#photoDialogTitle').textContent = tile ? 'Tile photos' : 'Site background';
+    photoDialog.querySelector('#galleryModeField').style.display = tile ? '' : 'none';
+    showMessage(photoError);
+    renderPhotoList();
+    photoDialog.showModal();
+}
 
-imageForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    const file = imageFile.files[0];
-    const alt = imageDescription.value.trim();
-    imageFields.disabled = true;
-    showMessage(imageError);
+photoFiles.addEventListener('change', async () => {
+    const files = Array.from(photoFiles.files);
+    if (!files.length) return;
+    const limits = photoTile ? tilePhotoLimits : backgroundPhotoLimits;
+    photoFiles.value = '';
+    if (photoDraft.length + files.length > limits.count) {
+        showMessage(photoError, `You can use up to ${limits.count} photos here.`);
+        return;
+    }
+
+    showMessage(photoError);
+    photoFields.disabled = true;
     try {
-        const dataUrl = file ? await resizeTileImage(file) : imageTile.image.dataUrl;
-        imageTile.image = { dataUrl, alt };
-        imageDialog.close();
-        renderTiles();
+        const added = [];
+        for (const file of files) added.push({ dataUrl: await resizePhoto(file, limits), alt: '' });
+        photoDraft.push(...added);
+        renderPhotoList();
     } catch (error) {
-        showMessage(imageError, error.message || 'This image could not be added.');
+        showMessage(photoError, error.message || 'The photos could not be added.');
     } finally {
-        imageFields.disabled = false;
+        photoFields.disabled = false;
     }
 });
 
+photoForm.elements.cancel.addEventListener('click', () => photoDialog.close());
+photoDialog.addEventListener('cancel', event => {
+    if (photoFields.disabled) event.preventDefault();
+});
+photoForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (photoFields.disabled) return;
+    if (photoTile) {
+        delete photoTile.image;
+        if (photoDraft.length) {
+            photoTile.gallery = { mode: photoForm.elements.mode.value, photos: photoDraft };
+        } else {
+            delete photoTile.gallery;
+        }
+    } else {
+        backgrounds = photoDraft;
+    }
+    photoDialog.close();
+    renderTiles();
+});
+
+const backgroundButton = galleryButton(
+    'Background', 'Background',
+    'bg-zinc-800 hover:bg-zinc-700 px-5 py-3 rounded-full text-white text-sm font-medium',
+    () => openPhotoEditor(),
+);
+backgroundButton.hidden = true;
+addButton.after(backgroundButton);
+
 function renderTiles() {
+    for (const timer of photoIntervals.splice(0)) clearInterval(timer);
+    renderBackground();
     grid.replaceChildren();
     for (const tile of tiles) {
         const card = document.createElement('div');
@@ -340,13 +500,7 @@ function renderTiles() {
         content.className = 'text-zinc-400 text-sm overflow-hidden whitespace-pre-wrap';
         renderTileText(content, tile.content);
         card.append(title, content);
-        if (tile.image) {
-            const image = document.createElement('img');
-            image.src = tile.image.dataUrl;
-            image.alt = tile.image.alt;
-            image.className = 'min-h-0 w-full flex-1 rounded-lg object-contain';
-            card.append(image);
-        }
+        renderGallery(tile, card);
 
         if (isEditing) {
             title.contentEditable = 'plaintext-only';
@@ -362,8 +516,8 @@ function renderTiles() {
             const imageButton = document.createElement('button');
             imageButton.type = 'button';
             imageButton.className = linkButton.className;
-            imageButton.textContent = 'Image';
-            imageButton.addEventListener('click', () => openImageEditor(tile));
+            imageButton.textContent = 'Photos';
+            imageButton.addEventListener('click', () => openPhotoEditor(tile));
 
             const tileActions = document.createElement('div');
             tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
@@ -423,6 +577,7 @@ function setEditing(editing) {
     editButton.classList.toggle('hover:bg-zinc-700', !editing);
     editButton.classList.toggle('text-zinc-400', !editing);
     addButton.hidden = !editing;
+    backgroundButton.hidden = !editing;
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     renderTiles();
@@ -479,12 +634,13 @@ editButton.addEventListener('click', async () => {
 
     editButton.disabled = true;
     addButton.disabled = true;
+    backgroundButton.disabled = true;
     importButton.disabled = true;
     revertButton.disabled = true;
     grid.inert = true;
     showMessage(status, 'Publishing layout…');
     try {
-        const layout = await layoutRequest('PUT', ownerPassword, { tiles, revision: shared.revision });
+        const layout = await layoutRequest('PUT', ownerPassword, { tiles, backgrounds, revision: shared.revision });
         applySharedLayout(layout);
         setEditing(false);
         showMessage(status, 'Layout published. Everyone will see it.');
@@ -494,6 +650,7 @@ editButton.addEventListener('click', async () => {
     } finally {
         editButton.disabled = false;
         addButton.disabled = false;
+        backgroundButton.disabled = false;
         importButton.disabled = false;
         revertButton.disabled = false;
         grid.inert = false;
@@ -517,7 +674,7 @@ importButton.addEventListener('click', () => {
 
 revertButton.addEventListener('click', () => {
     if (confirm('Discard all unsaved changes?')) {
-        tiles = structuredClone(shared.tiles ?? defaultTiles);
+        applySharedLayout(shared);
         setEditing(false);
         showMessage(status);
     }
