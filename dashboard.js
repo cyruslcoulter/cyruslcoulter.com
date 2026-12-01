@@ -251,12 +251,11 @@ revertButton.addEventListener('click', () => {
     }
 });
 
-renderTiles();
 editButton.disabled = true;
 layoutRequest()
-    .then(layout => {
-        applySharedLayout(layout);
-        renderTiles();
-    })
+    .then(applySharedLayout)
     .catch(() => showMessage(status, 'The shared layout is temporarily unavailable. Showing the default layout.'))
-    .finally(() => { editButton.disabled = false; });
+    .finally(() => {
+        renderTiles();
+        editButton.disabled = false;
+    });
