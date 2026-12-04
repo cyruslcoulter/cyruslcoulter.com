@@ -106,8 +106,8 @@ function findTileLinks(text) {
     return links;
 }
 
-function renderTileText(element, text) {
-    if (isEditing) {
+function renderTileText(element, text, editing = isEditing) {
+    if (editing) {
         element.textContent = text;
         return;
     }
@@ -650,6 +650,160 @@ const appearanceButton = galleryButton(
 appearanceButton.hidden = true;
 backgroundButton.after(appearanceButton);
 
+const tileFonts = new Map([
+    ['inter', ['Inter', 'sans-serif']],
+    ['dm-sans', ['DM Sans', 'sans-serif']],
+    ['playfair-display', ['Playfair Display', 'serif']],
+    ['ibm-plex-mono', ['IBM Plex Mono', 'monospace']],
+]);
+const loadedTileFonts = new Set();
+const legacyTitleColors = {
+    'text-emerald-400': '#34d399',
+    'text-blue-400': '#60a5fa',
+    'text-orange-400': '#fb923c',
+    'text-zinc-400': '#a1a1aa',
+};
+
+function tileFontFamily(key) {
+    const font = tileFonts.get(key);
+    if (!font) return '';
+    const [family, fallback] = font;
+    const tileFamily = `Tile ${family}`;
+    if (!loadedTileFonts.has(key)) {
+        loadedTileFonts.add(key);
+        const url = `https://fonts.googleapis.com/css2?family=${family.replaceAll(' ', '+')}:wght@400;600&display=swap`;
+        fetch(url)
+            .then(async response => {
+                if (!response.ok) throw new Error('Font stylesheet unavailable.');
+                const stylesheet = document.createElement('style');
+                stylesheet.textContent = (await response.text()).replaceAll(
+                    `font-family: '${family}';`, `font-family: '${tileFamily}';`,
+                );
+                document.head.append(stylesheet);
+            })
+            .catch(() => loadedTileFonts.delete(key));
+    }
+    return `"${tileFamily}", ${fallback}`;
+}
+
+function applyTileTextStyle(title, body, style = {}) {
+    title.style.fontFamily = tileFontFamily(style.titleFont);
+    title.style.color = style.titleColor ?? '';
+    body.style.fontFamily = tileFontFamily(style.bodyFont);
+    body.style.color = style.bodyColor ?? '';
+    for (const link of [...title.querySelectorAll('a'), ...body.querySelectorAll('a')]) {
+        link.style.color = style.linkColor ?? '';
+    }
+}
+
+const tileStyleDialog = document.createElement('dialog');
+tileStyleDialog.setAttribute('aria-labelledby', 'tileStyleTitle');
+tileStyleDialog.style.cssText = linkDialog.style.cssText;
+tileStyleDialog.innerHTML = `
+    <form class="space-y-4">
+        <h2 id="tileStyleTitle" class="text-lg font-semibold">Tile style</h2>
+        <div class="grid grid-cols-2 gap-3">
+            <label class="min-w-0 text-sm">
+                Title font
+                <select name="titleFont" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-900 p-2"></select>
+            </label>
+            <label class="min-w-0 text-sm">
+                Body font
+                <select name="bodyFont" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-900 p-2"></select>
+            </label>
+        </div>
+        <fieldset class="space-y-2">
+            <legend class="text-sm font-medium">Colors</legend>
+        </fieldset>
+        <div class="max-h-32 overflow-auto rounded-lg border border-zinc-700 p-3" data-preview>
+            <h3 class="mb-1 text-lg font-semibold"></h3>
+            <p class="whitespace-pre-wrap text-sm text-zinc-400"></p>
+        </div>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-cancel class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply style</button>
+        </div>
+    </form>
+`;
+document.body.append(tileStyleDialog);
+
+const tileStyleForm = tileStyleDialog.querySelector('form');
+const tileStylePreview = tileStyleForm.querySelector('[data-preview]');
+const tileStylePreviewTitle = tileStylePreview.querySelector('h3');
+const tileStylePreviewBody = tileStylePreview.querySelector('p');
+let styleTile;
+let textStyleDraft = {};
+
+for (const name of ['titleFont', 'bodyFont']) {
+    const select = tileStyleForm.elements[name];
+    select.append(new Option('Site default', ''));
+    for (const [key, [name]] of tileFonts) select.append(new Option(name, key));
+    select.addEventListener('change', () => {
+        if (select.value) textStyleDraft[name] = select.value;
+        else delete textStyleDraft[name];
+        renderStylePreview();
+    });
+}
+
+const tileColorFields = [
+    ['titleColor', 'Title color', tile => legacyTitleColors[tile.color] ?? '#a1a1aa'],
+    ['bodyColor', 'Body color', () => '#a1a1aa'],
+    ['linkColor', 'Link color', () => '#93c5fd'],
+].map(([key, label, defaultColor]) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-3 text-sm';
+    row.innerHTML = `
+        <label class="flex flex-1 items-center justify-between gap-2">
+            ${label}
+            <input name="${key}" type="color" class="h-8 w-12 cursor-pointer rounded bg-zinc-900">
+        </label>
+        <button type="button" class="px-1 text-sm text-blue-300" aria-label="Reset ${label.toLowerCase()}">Default</button>
+    `;
+    const input = row.querySelector('input');
+    const reset = row.querySelector('button');
+    input.addEventListener('input', () => {
+        textStyleDraft[key] = input.value;
+        renderStylePreview();
+    });
+    reset.addEventListener('click', () => {
+        delete textStyleDraft[key];
+        input.value = defaultColor(styleTile);
+        renderStylePreview();
+    });
+    tileStyleForm.querySelector('fieldset').append(row);
+    return { key, input, defaultColor };
+});
+
+function renderStylePreview() {
+    applyTileTextStyle(tileStylePreviewTitle, tileStylePreviewBody, textStyleDraft);
+}
+
+function openTileStyle(tile) {
+    styleTile = tile;
+    textStyleDraft = { ...tile.textStyle };
+    for (const key of ['titleFont', 'bodyFont']) {
+        tileStyleForm.elements[key].value = textStyleDraft[key] ?? '';
+    }
+    for (const { key, input, defaultColor } of tileColorFields) {
+        input.value = textStyleDraft[key] ?? defaultColor(tile);
+    }
+    tileStylePreview.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
+    tileStylePreviewTitle.className = `mb-1 text-lg font-semibold ${tile.color}`;
+    renderTileText(tileStylePreviewTitle, tile.title, false);
+    renderTileText(tileStylePreviewBody, tile.content, false);
+    renderStylePreview();
+    tileStyleDialog.showModal();
+}
+
+tileStyleForm.querySelector('[data-cancel]').addEventListener('click', () => tileStyleDialog.close());
+tileStyleForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (Object.keys(textStyleDraft).length) styleTile.textStyle = textStyleDraft;
+    else delete styleTile.textStyle;
+    tileStyleDialog.close();
+    renderTiles();
+});
+
 function renderTiles() {
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
     renderAppearance();
@@ -669,6 +823,7 @@ function renderTiles() {
         const content = document.createElement('p');
         content.className = 'text-zinc-400 text-sm overflow-hidden whitespace-pre-wrap';
         renderTileText(content, tile.content);
+        applyTileTextStyle(title, content, tile.textStyle);
         card.append(title, content);
         renderGallery(tile, card);
 
@@ -691,7 +846,8 @@ function renderTiles() {
 
             const tileActions = document.createElement('div');
             tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
-            tileActions.append(linkButton, imageButton);
+            const styleButton = galleryButton('Style', 'Style', linkButton.className, () => openTileStyle(tile));
+            tileActions.append(linkButton, imageButton, styleButton);
             card.append(tileActions);
 
             const resizeHandle = document.createElement('div');
