@@ -152,6 +152,25 @@ function normalizeAppearance(appearance) {
     return { title, subtitle, tileOpacity, backgroundDimming };
 }
 
+const tileFontOptions = new Set(['inter', 'dm-sans', 'playfair-display', 'ibm-plex-mono']);
+
+function normalizeTileTextStyle(style) {
+    if (!style || typeof style !== 'object' || Array.isArray(style)) return null;
+
+    const normalized = {};
+    for (const key of ['titleFont', 'bodyFont']) {
+        if (style[key] === undefined) continue;
+        if (!tileFontOptions.has(style[key])) return null;
+        normalized[key] = style[key];
+    }
+    for (const key of ['titleColor', 'bodyColor', 'linkColor']) {
+        if (style[key] === undefined) continue;
+        if (typeof style[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(style[key])) return null;
+        normalized[key] = style[key].toLowerCase();
+    }
+    return normalized;
+}
+
 function normalizeTiles(tiles) {
     if (!Array.isArray(tiles)) return null;
     const ids = new Set();
@@ -168,6 +187,11 @@ function normalizeTiles(tiles) {
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
+        if (tile.textStyle !== undefined) {
+            const textStyle = normalizeTileTextStyle(tile.textStyle);
+            if (!textStyle) return null;
+            if (Object.keys(textStyle).length) entry.textStyle = textStyle;
+        }
         if (image) entry.image = { dataUrl: image.dataUrl, alt: image.alt };
         if (gallery !== undefined) {
             if (!gallery || !['manual', 'auto'].includes(gallery.mode)) return null;
