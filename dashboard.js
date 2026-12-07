@@ -569,13 +569,38 @@ const defaultAppearance = {
 let appearance = { ...defaultAppearance };
 const pageHeading = document.querySelector('header h1');
 const pageSubtitle = document.querySelector('header p');
+const headerEditor = document.createElement('fieldset');
+headerEditor.className = 'min-w-0 space-y-2 border-0 p-0';
+headerEditor.hidden = true;
+headerEditor.innerHTML = `
+    <legend class="sr-only">Edit page header</legend>
+    <input type="text" name="title" aria-label="Page title" placeholder="Page title" maxlength="100"
+        class="block w-full rounded-lg border border-zinc-600 bg-zinc-900/80 px-3 py-1 text-2xl font-bold tracking-tight text-white sm:text-4xl">
+    <input type="text" name="subtitle" aria-label="Page subtitle" placeholder="Page subtitle" maxlength="160"
+        class="block w-full rounded-lg border border-zinc-600 bg-zinc-900/80 px-3 py-1 text-zinc-300">
+`;
+pageSubtitle.after(headerEditor);
+
+const headerTitleInput = headerEditor.querySelector('[name="title"]');
+const headerSubtitleInput = headerEditor.querySelector('[name="subtitle"]');
+
+headerEditor.addEventListener('input', event => {
+    if (event.target === headerTitleInput) appearance.title = headerTitleInput.value.trim();
+    if (event.target === headerSubtitleInput) appearance.subtitle = headerSubtitleInput.value.trim();
+});
 
 function renderAppearance() {
     pageHeading.textContent = appearance.title;
-    pageHeading.hidden = !appearance.title;
+    pageHeading.hidden = isEditing || !appearance.title;
     pageSubtitle.textContent = appearance.subtitle;
-    pageSubtitle.hidden = !appearance.subtitle;
+    pageSubtitle.hidden = isEditing || !appearance.subtitle;
     document.title = appearance.title ? `${appearance.title} | Dashboard` : 'Dashboard';
+
+    headerEditor.hidden = !isEditing;
+    if (isEditing) {
+        headerTitleInput.value = appearance.title;
+        headerSubtitleInput.value = appearance.subtitle;
+    }
 }
 
 const appearanceDialog = document.createElement('dialog');
@@ -963,6 +988,7 @@ editButton.addEventListener('click', async () => {
     addButton.disabled = true;
     backgroundButton.disabled = true;
     appearanceButton.disabled = true;
+    headerEditor.disabled = true;
     importButton.disabled = true;
     revertButton.disabled = true;
     grid.inert = true;
@@ -983,6 +1009,7 @@ editButton.addEventListener('click', async () => {
         addButton.disabled = false;
         backgroundButton.disabled = false;
         appearanceButton.disabled = false;
+        headerEditor.disabled = false;
         importButton.disabled = false;
         revertButton.disabled = false;
         grid.inert = false;
