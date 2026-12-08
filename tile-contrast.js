@@ -146,6 +146,18 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
     let state;
     let frame = null;
 
+    function textElements(tile, card) {
+        const style = tile.textStyle ?? {};
+        const title = card.querySelector('h2');
+        const body = card.querySelector('p');
+        return [
+            [title, style.titleColor, titleColors[tile.color] || '#a1a1aa'],
+            [body, style.bodyColor, '#a1a1aa'],
+            ...[...title.querySelectorAll('a'), ...body.querySelectorAll('a')]
+                .map(link => [link, style.linkColor, '#93c5fd']),
+        ];
+    }
+
     function render() {
         frame = null;
         const { clientWidth: width, clientHeight: height } = document.documentElement;
@@ -155,16 +167,7 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
             const bounds = card.getBoundingClientRect();
             if (bounds.right <= 0 || bounds.bottom <= 0 || bounds.left >= width || bounds.top >= height) continue;
             const sampleTile = tileSampler(bounds, state, sampleWallpaper);
-            const style = tile.textStyle ?? {};
-            const title = card.querySelector('h2');
-            const body = card.querySelector('p');
-            const elements = [
-                [title, style.titleColor, titleColors[tile.color] || '#a1a1aa'],
-                [body, style.bodyColor, '#a1a1aa'],
-                ...[...title.querySelectorAll('a'), ...body.querySelectorAll('a')]
-                    .map(link => [link, style.linkColor, '#93c5fd']),
-            ];
-            for (const [element, preferred, fallback] of elements) {
+            for (const [element, preferred, fallback] of textElements(tile, card)) {
                 const backgrounds = textBackgrounds(range, element, bounds, width, height, sampleTile);
                 changes.push([element, chooseTextStyle(preferred, fallback, backgrounds)]);
             }
@@ -184,6 +187,16 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
     grid.addEventListener('input', schedule);
     document.fonts.addEventListener('loadingdone', schedule);
     return material => {
+        if (!material && state) {
+            if (frame !== null) cancelAnimationFrame(frame);
+            frame = null;
+            for (const [tile, card] of cards) {
+                for (const [element, color] of textElements(tile, card)) {
+                    element.style.color = color ?? '';
+                    element.style.textShadow = '';
+                }
+            }
+        }
         state = material;
         schedule();
     };
