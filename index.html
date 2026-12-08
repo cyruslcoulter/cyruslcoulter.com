@@ -92,13 +92,6 @@
         </form>
     </dialog>
 
-    <footer class="max-w-6xl mx-auto pb-20 text-xs text-zinc-300">
-        <details class="inline-block max-w-md rounded-lg bg-zinc-950/90 px-3 py-2">
-            <summary class="cursor-pointer">Visitor privacy</summary>
-            <p class="mt-1">This site keeps a private log of visit times, IP addresses, and approximate locations for up to seven days.</p>
-        </details>
-    </footer>
-
     <script>
         function recordVisit() {
             fetch('/api/visitors', { method: 'POST', credentials: 'omit', keepalive: true }).catch(() => {});
