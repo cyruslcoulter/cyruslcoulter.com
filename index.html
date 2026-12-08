@@ -43,6 +43,27 @@
                 0 6px 22px rgb(0 0 0 / .24);
         }
         #grid[data-tile-finish="glass"] > .tile-edit-mode { border-color: #60a5fa; }
+        @media (prefers-reduced-motion: no-preference) {
+            #grid[data-tile-finish="glass"] > .tile {
+                isolation: isolate;
+            }
+            #grid[data-tile-finish="glass"] > .tile::before {
+                content: "";
+                position: absolute;
+                inset: 0;
+                z-index: -1;
+                border-radius: inherit;
+                pointer-events: none;
+                background: radial-gradient(circle 10rem at var(--glass-hover-x, 50%) var(--glass-hover-y, 50%),
+                    rgb(228 241 255 / calc(var(--glass-shine) * .28)),
+                    rgb(228 241 255 / calc(var(--glass-shine) * .08)) 56%, transparent);
+                opacity: 0;
+                transition: opacity .18s ease-out;
+            }
+            #grid[data-tile-finish="glass"]:not(.tile-grid-dragging) > .tile[data-glass-hover]::before {
+                opacity: 1;
+            }
+        }
         .instagram-card {
             display: flex;
             flex: 0 0 auto;
@@ -283,7 +304,7 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=5" defer></script>
+    <script src="/dashboard.js?v=6" defer></script>
     <script type="module">
         import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js?v=2';
 
