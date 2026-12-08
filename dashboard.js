@@ -829,17 +829,212 @@ tileStyleForm.addEventListener('submit', event => {
     renderTiles();
 });
 
+const tileCards = new Map();
+const maxTileRow = 10000;
+const tileArrowKeys = new Map([
+    ['ArrowLeft', [-1, 0]], ['ArrowRight', [1, 0]],
+    ['ArrowUp', [0, -1]], ['ArrowDown', [0, 1]],
+]);
+let tileGridWidth = 0;
+let tileColumns = 1;
+let cancelTileGesture;
+
+const tileGridStyle = document.createElement('style');
+tileGridStyle.textContent = `
+    #grid { position: relative; }
+    #grid.tile-grid-editing { padding-bottom: calc(120px + 150px + 1rem); }
+    #grid.tile-grid-dragging { overflow: clip; }
+    #grid > .tile { min-width: 0; }
+    #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
+    .tile-move {
+        position: absolute; top: 3px; left: 1.25rem;
+        color: #bfdbfe; font-size: .7rem; line-height: 1;
+        background: #26344b; border-radius: .25rem; padding: .2rem .45rem;
+        cursor: grab; touch-action: none; user-select: none;
+    }
+    .tile-move:active { cursor: grabbing; }
+    #grid > .tile-moving { z-index: 3; opacity: .65; }
+    .tile-drop-preview {
+        position: absolute; box-sizing: border-box; z-index: 2; pointer-events: none;
+        border: 2px dashed #93c5fd; border-radius: 1.5rem; background: #60a5fa30;
+    }
+    .tile-drop-preview.is-blocked { border-color: #fca5a5; background: #ef444430; }
+`;
+document.head.append(tileGridStyle);
+
+function placeTileCards() {
+    const { width } = grid.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    tileGridWidth = width;
+    tileColumns = Math.max(1, Math.floor((width + gap) / (150 + gap)));
+    grid.style.gridTemplateColumns = `repeat(${tileColumns}, minmax(0, 1fr))`;
+
+    // Use the saved coordinates where they fit. Narrow screens pack the same tiles in order.
+    const usePositions = tiles.every(tile => !tile.position ||
+        tile.position.column + Math.min(tile.w, tileColumns) - 1 <= tileColumns);
+    for (const [tile, card] of tileCards) {
+        const span = Math.max(1, Math.min(tile.w, tileColumns));
+        const position = usePositions ? tile.position : null;
+        card.style.gridColumn = position ? `${position.column} / span ${span}` : `span ${span}`;
+        card.style.gridRow = position ? `${position.row} / span ${tile.h}` : `span ${tile.h}`;
+    }
+}
+
+function measureTileGrid() {
+    const bounds = grid.getBoundingClientRect();
+    const { columnGap, rowGap, gridAutoRows } = getComputedStyle(grid);
+    const gapX = parseFloat(columnGap);
+    const gapY = parseFloat(rowGap);
+    const stepX = (bounds.width + gapX) / tileColumns;
+    const stepY = parseFloat(gridAutoRows) + gapY;
+    const slots = new Map();
+    let lastRow = 0;
+    for (const [tile, card] of tileCards) {
+        const box = card.getBoundingClientRect();
+        const slot = {
+            column: 1 + Math.round((box.left - bounds.left) / stepX),
+            row: 1 + Math.round((box.top - bounds.top) / stepY),
+            w: Math.round((box.width + gapX) / stepX),
+            h: Math.round((box.height + gapY) / stepY),
+        };
+        slots.set(tile, slot);
+        lastRow = Math.max(lastRow, slot.row + slot.h - 1);
+    }
+    return { bounds, gapX, gapY, stepX, stepY, slots, nextRow: Math.min(maxTileRow, lastRow + 1) };
+}
+
+function tileSpaceIsFree(slots, tile, target) {
+    for (const [other, slot] of slots) {
+        if (other !== tile &&
+            target.column < slot.column + slot.w && target.column + target.w > slot.column &&
+            target.row < slot.row + slot.h && target.row + target.h > slot.row) return false;
+    }
+    return true;
+}
+
+function commitTilePlacement(slots, tile, target) {
+    const source = slots.get(tile);
+    if (target.w !== source.w) tile.w = target.w;
+    if (target.h !== source.h) tile.h = target.h;
+    slots.set(tile, target);
+    for (const [item, { column, row }] of slots) item.position = { column, row };
+    tiles.sort((a, b) => a.position.row - b.position.row || a.position.column - b.position.column);
+    const focused = document.activeElement;
+    grid.append(...tiles.map(item => tileCards.get(item)));
+    placeTileCards();
+    if (grid.contains(focused)) focused.focus({ preventScroll: true });
+}
+
+function moveTileWithKey(event, tile) {
+    const direction = tileArrowKeys.get(event.key);
+    if (!direction || cancelTileGesture) return;
+    event.preventDefault();
+    const { slots, nextRow } = measureTileGrid();
+    const source = slots.get(tile);
+    const [x, y] = direction;
+    const target = { ...source, column: source.column + x, row: source.row + y };
+    if (target.column < 1 || target.column + target.w - 1 > tileColumns ||
+        target.row < 1 || target.row > nextRow || !tileSpaceIsFree(slots, tile, target)) return;
+    commitTilePlacement(slots, tile, target);
+}
+
+function startTileGesture(event, tile, card, resizing = false) {
+    if (event.button !== 0 || cancelTileGesture) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const { pointerId } = event;
+    const { bounds, gapX, gapY, stepX, stepY, slots, nextRow } = measureTileGrid();
+    const source = slots.get(tile);
+    const startX = event.clientX - bounds.left;
+    const startY = event.clientY - bounds.top;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const preview = document.createElement('div');
+    preview.className = 'tile-drop-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    grid.append(preview);
+    grid.classList.add('tile-grid-dragging');
+    if (!resizing) card.classList.add('tile-moving');
+    handle.focus({ preventScroll: true });
+    handle.setPointerCapture(pointerId);
+
+    let pointer = event;
+    let target = source;
+    let canDrop = true;
+    function draw() {
+        const current = grid.getBoundingClientRect();
+        const deltaX = pointer.clientX - current.left - startX;
+        const deltaY = pointer.clientY - current.top - startY;
+        const x = Math.round(deltaX / stepX);
+        const y = Math.round(deltaY / stepY);
+        target = { ...source };
+        if (resizing) {
+            target.w = Math.max(1, Math.min(tileColumns - source.column + 1, source.w + x));
+            target.h = Math.max(1, Math.min(maxTileRow - source.row + 1, source.h + y));
+        } else {
+            target.column = Math.max(1, Math.min(tileColumns - source.w + 1, source.column + x));
+            target.row = Math.max(1, Math.min(nextRow, source.row + y));
+            card.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+        }
+        canDrop = tileSpaceIsFree(slots, tile, target);
+        preview.classList.toggle('is-blocked', !canDrop);
+        preview.style.left = `${(target.column - 1) * stepX}px`;
+        preview.style.top = `${(target.row - 1) * stepY}px`;
+        preview.style.width = `${target.w * stepX - gapX}px`;
+        preview.style.height = `${target.h * stepY - gapY}px`;
+    }
+
+    function cancel() {
+        controller.abort();
+        cancelTileGesture = undefined;
+        preview.remove();
+        grid.classList.remove('tile-grid-dragging');
+        card.classList.remove('tile-moving');
+        card.style.transform = '';
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    }
+
+    function update(move) {
+        pointer = move;
+        draw();
+    }
+
+    cancelTileGesture = cancel;
+    draw();
+    handle.addEventListener('pointermove', update, options);
+    handle.addEventListener('pointerup', move => {
+        update(move);
+        cancel();
+        const changed = target.column !== source.column || target.row !== source.row ||
+            target.w !== source.w || target.h !== source.h;
+        if (canDrop && changed) commitTilePlacement(slots, tile, target);
+    }, options);
+    handle.addEventListener('lostpointercapture', cancel, options);
+    window.addEventListener('scroll', draw, options);
+    window.addEventListener('keydown', key => {
+        if (key.key === 'Escape') cancel();
+    }, options);
+}
+
+new ResizeObserver(() => {
+    if (grid.getBoundingClientRect().width !== tileGridWidth) {
+        cancelTileGesture?.();
+        placeTileCards();
+    }
+}).observe(grid);
+
 function renderTiles() {
+    cancelTileGesture?.();
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
     renderAppearance();
     renderBackground();
     grid.replaceChildren();
+    grid.classList.toggle('tile-grid-editing', isEditing);
+    tileCards.clear();
     for (const tile of tiles) {
         const card = document.createElement('div');
         card.className = isEditing ? 'tile tile-edit-mode' : 'tile';
         card.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
-        card.style.gridColumn = `span ${tile.w}`;
-        card.style.gridRow = `span ${tile.h}`;
 
         const title = document.createElement('h2');
         title.className = `text-lg font-semibold mb-1 ${tile.color}`;
@@ -875,9 +1070,19 @@ function renderTiles() {
             tileActions.append(linkButton, imageButton, styleButton);
             card.append(tileActions);
 
+            const moveHandle = document.createElement('button');
+            moveHandle.type = 'button';
+            moveHandle.className = 'tile-move';
+            moveHandle.textContent = 'Move';
+            moveHandle.setAttribute('aria-label', `Move ${tile.title || 'tile'}`);
+            moveHandle.title = 'Drag to move, or use the arrow keys';
+            moveHandle.addEventListener('pointerdown', event => startTileGesture(event, tile, card));
+            moveHandle.addEventListener('keydown', event => moveTileWithKey(event, tile));
+            card.append(moveHandle);
+
             const resizeHandle = document.createElement('div');
             resizeHandle.className = 'resizer';
-            resizeHandle.addEventListener('pointerdown', event => resizeTile(event, tile, card));
+            resizeHandle.addEventListener('pointerdown', event => startTileGesture(event, tile, card, true));
             card.append(resizeHandle);
 
             const removeButton = document.createElement('button');
@@ -892,28 +1097,10 @@ function renderTiles() {
             card.append(removeButton);
         }
 
+        tileCards.set(tile, card);
         grid.append(card);
     }
-}
-
-function resizeTile(event, tile, card) {
-    if (event.button !== 0) return;
-
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const { clientX: startX, clientY: startY } = event;
-    const { w: startWidth, h: startHeight } = tile;
-    handle.setPointerCapture(event.pointerId);
-
-    function resize(move) {
-        tile.w = Math.max(1, startWidth + Math.round((move.clientX - startX) / 160));
-        tile.h = Math.max(1, startHeight + Math.round((move.clientY - startY) / 160));
-        card.style.gridColumn = `span ${tile.w}`;
-        card.style.gridRow = `span ${tile.h}`;
-    }
-
-    handle.addEventListener('pointermove', resize);
-    handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', resize), { once: true });
+    placeTileCards();
 }
 
 function setEditing(editing) {
@@ -984,6 +1171,7 @@ editButton.addEventListener('click', async () => {
         return;
     }
 
+    cancelTileGesture?.();
     editButton.disabled = true;
     addButton.disabled = true;
     backgroundButton.disabled = true;
