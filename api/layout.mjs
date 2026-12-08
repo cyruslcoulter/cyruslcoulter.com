@@ -154,18 +154,21 @@ function normalizeAppearance(appearance) {
 }
 
 function normalizeTileMaterial(appearance) {
-    const { tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine } = appearance;
-    if ([tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine].every(value => value === undefined)) {
+    const { tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine, autoTextContrast } = appearance;
+    if ([tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine, autoTextContrast].every(value => value === undefined)) {
         return undefined;
     }
     if (
         !['solid', 'glass'].includes(tileFinish) ||
         !['manual', 'background'].includes(tileColorSource) ||
+        (autoTextContrast !== undefined && typeof autoTextContrast !== 'boolean') ||
         typeof tileColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(tileColor) ||
         ![glassOpacity, glassShine].every(value => Number.isInteger(value) && value >= 0 && value <= 100) ||
         !Number.isInteger(glassBlur) || glassBlur < 0 || glassBlur > 32
     ) return null;
-    return { tileFinish, tileColorSource, tileColor: tileColor.toLowerCase(), glassOpacity, glassBlur, glassShine };
+    const material = { tileFinish, tileColorSource, tileColor: tileColor.toLowerCase(), glassOpacity, glassBlur, glassShine };
+    if (autoTextContrast !== undefined) material.autoTextContrast = autoTextContrast;
+    return material;
 }
 
 const tileFontOptions = new Set(['inter', 'dm-sans', 'playfair-display', 'ibm-plex-mono']);
@@ -332,12 +335,14 @@ export async function PUT(request) {
     if (submittedMaterial === null) return reply({ error: 'The tile finish settings could not be saved.' }, 400);
 
     try {
-        const missingSettings = [submittedBackgrounds, submittedAppearance, submittedMaterial].includes(undefined);
+        const missingSettings = [submittedBackgrounds, submittedAppearance, submittedMaterial?.autoTextContrast].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
         const previous = record === null ? {} : JSON.parse(record);
         const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
         const appearance = submittedAppearance ?? previous.appearance ?? defaultAppearance;
-        const tileMaterial = submittedMaterial ?? previous.tileMaterial;
+        const tileMaterial = submittedMaterial
+            ? { ...previous.tileMaterial, ...submittedMaterial }
+            : previous.tileMaterial;
         const keys = [redisKey(), ...new Set(backgrounds.filter(image => image.assetId).map(image => backgroundKey(image.assetId)))];
 
         const revisionFields = [expected, tiles, backgrounds, appearance];

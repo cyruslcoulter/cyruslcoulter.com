@@ -218,6 +218,10 @@
                     <input name="tileColor" type="color" class="h-8 w-14 cursor-pointer rounded bg-zinc-900">
                 </label>
             </div>
+            <label class="flex items-center gap-2 text-sm">
+                <input name="autoTextContrast" type="checkbox" checked class="h-4 w-4 accent-emerald-500">
+                Automatic text contrast
+            </label>
             <div id="glassControls" class="space-y-3" hidden>
                 <div>
                     <div class="flex justify-between text-sm">
@@ -281,7 +285,7 @@
     </script>
     <script src="/dashboard.js?v=4" defer></script>
     <script type="module">
-        import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js';
+        import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js?v=2';
 
         document.addEventListener('DOMContentLoaded', () => {
             const defaults = {
@@ -291,6 +295,7 @@
                 glassOpacity: 45,
                 glassBlur: 16,
                 glassShine: 65,
+                autoTextContrast: true,
             };
             const fields = appearanceForm.elements;
             const solidOpacity = fields.tileOpacity.parentElement;
@@ -333,6 +338,7 @@
                     glassOpacity: fields.glassOpacity.valueAsNumber,
                     glassBlur: fields.glassBlur.valueAsNumber,
                     glassShine: fields.glassShine.valueAsNumber,
+                    autoTextContrast: fields.autoTextContrast.checked,
                 };
             }
 
@@ -346,19 +352,19 @@
                 const manualTint = [1, 3, 5].map(index =>
                     parseInt(material.tileColor.slice(index, index + 2), 16)
                 );
-                const photo = matchesPhoto || opacity < 1 ? currentPhoto() : null;
+                const photo = matchesPhoto || (material.autoTextContrast && opacity < 1) ? currentPhoto() : null;
                 const tint = (matchesPhoto ? photo?.tint : null) ?? manualTint;
                 grid.dataset.tileFinish = material.tileFinish;
                 grid.style.setProperty('--tile-tint', tint.join(' '));
                 grid.style.setProperty('--tile-fill-opacity', opacity);
                 grid.style.setProperty('--glass-blur', `${material.glassBlur}px`);
                 grid.style.setProperty('--glass-shine', material.glassShine / 100);
-                paintContrast({
+                paintContrast(material.autoTextContrast ? {
                     photo, tint, opacity, glass,
                     dimming: appearance.backgroundDimming / 100,
                     blur: glass ? material.glassBlur : 0,
                     shine: glass ? material.glassShine / 100 : 0,
-                });
+                } : null);
             }
 
             function syncControls() {
@@ -372,7 +378,10 @@
 
             appearanceButton.addEventListener('click', () => {
                 const material = currentMaterial();
-                for (const field of Object.keys(defaults)) fields[field].value = material[field];
+                for (const field of Object.keys(defaults)) {
+                    if (fields[field].type === 'checkbox') fields[field].checked = material[field];
+                    else fields[field].value = material[field];
+                }
                 updateAppearanceSliders();
                 syncControls();
             });
