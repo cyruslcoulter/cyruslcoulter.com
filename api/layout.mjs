@@ -144,13 +144,16 @@ function normalizeBackgrounds(backgrounds) {
 
 function normalizeAppearance(appearance) {
     if (!appearance || typeof appearance !== 'object') return null;
-    const { title, subtitle, tileOpacity, backgroundDimming } = appearance;
+    const { title, subtitle, tileOpacity, backgroundDimming, mooseCursor } = appearance;
     if (
         typeof title !== 'string' || title.length > 100 ||
         typeof subtitle !== 'string' || subtitle.length > 160 ||
+        (mooseCursor !== undefined && typeof mooseCursor !== 'boolean') ||
         ![tileOpacity, backgroundDimming].every(value => Number.isInteger(value) && value >= 0 && value <= 100)
     ) return null;
-    return { title, subtitle, tileOpacity, backgroundDimming };
+    const normalized = { title, subtitle, tileOpacity, backgroundDimming };
+    if (mooseCursor !== undefined) normalized.mooseCursor = mooseCursor;
+    return normalized;
 }
 
 function normalizeTileMaterial(appearance) {
@@ -347,11 +350,11 @@ export async function PUT(request) {
     if (submittedMaterial === null) return reply({ error: 'The tile finish settings could not be saved.' }, 400);
 
     try {
-        const missingSettings = [submittedBackgrounds, submittedAppearance, submittedMaterial?.autoTextContrast].includes(undefined);
+        const missingSettings = [submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
         const previous = record === null ? {} : JSON.parse(record);
         const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
-        const appearance = submittedAppearance ?? previous.appearance ?? defaultAppearance;
+        const appearance = { ...defaultAppearance, ...previous.appearance, ...submittedAppearance };
         const tileMaterial = submittedMaterial
             ? { ...previous.tileMaterial, ...submittedMaterial }
             : previous.tileMaterial;
