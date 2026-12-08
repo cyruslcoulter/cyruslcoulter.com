@@ -202,16 +202,18 @@ function normalizeTiles(tiles) {
     const normalized = [];
     for (const tile of tiles) {
         if (!tile || typeof tile !== 'object') return null;
-        const { id, title, content, w, h, color, image, gallery, position } = tile;
+        const { id, title, content, w, h, color, image, gallery, position, hidden } = tile;
         if (
             !Number.isSafeInteger(id) || id < 1 || ids.has(id) ||
             typeof title !== 'string' || typeof content !== 'string' ||
+            (hidden !== undefined && typeof hidden !== 'boolean') ||
             !Number.isSafeInteger(w) || w < 1 || !Number.isSafeInteger(h) || h < 1 ||
             !allowedColors.has(color) || (image !== undefined && !isLayoutImage(image, maxImageDataLength))
         ) return null;
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
+        if (hidden) entry.hidden = true;
         if (tile.instagram !== undefined) {
             if (!tile.instagram || typeof tile.instagram !== 'object' || Array.isArray(tile.instagram)) return null;
             const post = tile.instagram.post;
@@ -282,12 +284,22 @@ async function stageBackground(request) {
     return reply({ assetId });
 }
 
+async function readLayout(owner = false) {
+    try {
+        const saved = await redis(['GET', redisKey()]);
+        const layout = saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved);
+        if (!owner && layout.tiles) layout.tiles = layout.tiles.filter(tile => !tile.hidden);
+        return reply(layout);
+    } catch {
+        return reply({ error: 'The shared layout is temporarily unavailable.' }, 503);
+    }
+}
+
 export async function GET(request) {
     const asset = request && new URL(request.url).searchParams.get('background');
+    if (asset === null || asset === undefined) return readLayout();
     try {
-        if (asset !== null && asset !== undefined) return await serveBackground(asset);
-        const saved = await redis(['GET', redisKey()]);
-        return reply(saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved));
+        return await serveBackground(asset);
     } catch {
         return reply({ error: 'The shared layout is temporarily unavailable.' }, 503);
     }
@@ -296,7 +308,7 @@ export async function GET(request) {
 export async function POST(request) {
     const denied = verifyOwner(request);
     if (denied) return denied;
-    if (new URL(request.url).searchParams.get('upload') !== 'background') return GET();
+    if (new URL(request.url).searchParams.get('upload') !== 'background') return readLayout(true);
 
     try {
         return await stageBackground(request);
