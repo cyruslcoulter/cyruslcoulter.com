@@ -1,31 +1,103 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const siteHosts = new Set(['cyruslcoulter.com', 'www.cyruslcoulter.com']);
 const daySeconds = 86400;
 const retentionDays = 7;
-const limit = 100;
+const pageSize = 50;
 const prefix = 'dashboard:{visitors-production}:';
+const sourceUnknown = 'Direct / unknown';
+const reportGroups = ['pages', 'sources', 'locations', 'devices', 'browsers', 'systems'];
 
 const appendVisit = `
-    local recorded = redis.call('SET', KEYS[2], '1', 'EX', 60, 'NX')
-    if not recorded then return 0 end
+    if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
 
+    local requests = redis.call('INCR', KEYS[3])
+    if requests == 1 then redis.call('EXPIRE', KEYS[3], 60) end
+    if requests > 120 then return 0 end
+
+    redis.call('SET', KEYS[2], '1', 'EX', 600)
     redis.call('LPUSH', KEYS[1], ARGV[1])
-    redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[3]) - 1)
     redis.call('EXPIREAT', KEYS[1], tonumber(ARGV[2]))
     return 1
 `;
 
-const recentVisits = `
-    local entries = {}
-    local limit = tonumber(ARGV[1])
+const summarizeVisits = `
+    local lengths = {}
+    local addresses = {}
+    local countries = {}
+    local groups = {{}, {}, {}, {}, {}, {}}
+    local addressCount = 0
+    local countryCount = 0
+
     for _, key in ipairs(KEYS) do
-        local remaining = limit - #entries
-        if remaining <= 0 then break end
-        for _, visit in ipairs(redis.call('LRANGE', key, 0, remaining - 1)) do
-            table.insert(entries, visit)
+        local length = redis.call('LLEN', key)
+        table.insert(lengths, length)
+        for offset = 0, length - 1, 250 do
+            for _, entry in ipairs(redis.call('LRANGE', key, offset, offset + 249)) do
+                local ok, visit = pcall(cjson.decode, entry)
+                if ok and type(visit) == 'table' then
+                    if visit.ip and not addresses[visit.ip] then
+                        addresses[visit.ip] = true
+                        addressCount = addressCount + 1
+                    end
+                    if visit.country and visit.country ~= '' and not countries[visit.country] then
+                        countries[visit.country] = true
+                        countryCount = countryCount + 1
+                    end
+
+                    local location = {}
+                    for _, field in ipairs({'city', 'region', 'country'}) do
+                        if visit[field] and visit[field] ~= '' then table.insert(location, visit[field]) end
+                    end
+                    local values = {
+                        visit.page or '/',
+                        visit.source or 'Unavailable',
+                        #location > 0 and table.concat(location, ', ') or 'Unknown',
+                        visit.device or 'Unknown',
+                        visit.browser or 'Unknown',
+                        visit.os or 'Unknown'
+                    }
+                    for index, value in ipairs(values) do
+                        local counts = groups[index]
+                        counts[value] = (counts[value] or 0) + 1
+                    end
+                end
+            end
         end
+    end
+
+    local rankings = {}
+    for _, group in ipairs(groups) do
+        local values = {}
+        for label, count in pairs(group) do table.insert(values, {label, count}) end
+        table.sort(values, function(a, b)
+            if a[2] == b[2] then return a[1] < b[1] end
+            return a[2] > b[2]
+        end)
+        while #values > 6 do table.remove(values) end
+        table.insert(rankings, values)
+    end
+    return {lengths, addressCount, countryCount, rankings}
+`;
+
+const readPage = `
+    local offset = tonumber(ARGV[1])
+    local limit = tonumber(ARGV[2])
+    local entries = {}
+    for index, key in ipairs(KEYS) do
+        local length = tonumber(ARGV[index + 2])
+        if offset < length then
+            local newer = redis.call('LLEN', key) - length
+            if newer < 0 then return false end
+            local first = newer + offset
+            local last = math.min(newer + length - 1, first + limit - #entries - 1)
+            for _, visit in ipairs(redis.call('LRANGE', key, first, last)) do
+                table.insert(entries, visit)
+            end
+            if #entries == limit then break end
+        end
+        offset = math.max(0, offset - length)
     end
     return entries
 `;
@@ -64,6 +136,7 @@ async function redis(command) {
         body: JSON.stringify(command),
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
+        cache: 'no-store',
     });
     const data = await response.json();
     if (!response.ok || data.error || !Object.hasOwn(data, 'result')) {
@@ -76,6 +149,10 @@ function utcDay(now) {
     return Math.floor(now / (daySeconds * 1000));
 }
 
+function visitKeys(day, count) {
+    return Array.from({ length: count }, (_, offset) => prefix + (day - offset));
+}
+
 function readCity(request) {
     const city = request.headers.get('x-vercel-ip-city');
     if (!city) return '';
@@ -84,6 +161,70 @@ function readCity(request) {
     } catch {
         return '';
     }
+}
+
+function readSource(value) {
+    if (typeof value !== 'string' || value.length > 253 || !/^[a-z0-9.-]+$/i.test(value)) return sourceUnknown;
+    const hostname = value.toLowerCase().replace(/\.$/, '');
+    if (!hostname.includes('.')) return sourceUnknown;
+    return siteHosts.has(hostname) ? 'Internal' : hostname;
+}
+
+function readPath(request, origin, value) {
+    try {
+        const page = new URL(request.headers.get('Referer'));
+        if (page.origin === origin) return page.pathname.slice(0, 200);
+    } catch {
+        // A browser can omit its current-page referrer.
+    }
+    const path = typeof value === 'string' ? value.split(/[?#]/, 1)[0] : '';
+    return /^\/(?!\/)[^\x00-\x20\x7f]*$/.test(path) ? path.slice(0, 200) : '/';
+}
+
+const browserPatterns = [
+    ['Edge', /\bEdg(?:A|iOS|e)?\/(\d+)/i],
+    ['Opera', /\b(?:OPR|Opera)\/(\d+)/i],
+    ['Samsung Internet', /\bSamsungBrowser\/(\d+)/i],
+    ['Firefox', /\b(?:Firefox|FxiOS)\/(\d+)/i],
+    ['Chrome', /\b(?:Chrome|CriOS|Chromium)\/(\d+)/i],
+    ['Safari', /\bVersion\/(\d+)[\d.]*[^;]*Safari\//i],
+];
+
+function readDevice(headers) {
+    const agent = (headers.get('User-Agent') || '').slice(0, 1024);
+    if (!agent) return { device: 'Unknown', browser: 'Unknown', os: 'Unknown' };
+    if (/bot\b|crawler|spider|slurp|headlesschrome/i.test(agent)) {
+        return { device: 'Bot', browser: 'Bot', os: 'Unknown' };
+    }
+
+    let os = 'Unknown';
+    if (/\b(?:iPad|iPhone|iPod)\b/i.test(agent)) os = 'iOS / iPadOS';
+    else if (/\bAndroid\b/i.test(agent)) os = 'Android';
+    else if (/\bWindows\b/i.test(agent)) os = 'Windows';
+    else if (/\bCrOS\b/i.test(agent)) os = 'ChromeOS';
+    else if (/\bMacintosh\b|Mac OS X/i.test(agent)) os = 'macOS';
+    else if (/\bLinux\b/i.test(agent)) os = 'Linux';
+
+    let device = os === 'Unknown' ? 'Unknown' : 'Desktop';
+    if (/\biPad\b|\bTablet\b/i.test(agent) || (os === 'Android' && !/\bMobile\b/i.test(agent))) {
+        device = 'Tablet';
+    } else if (/\b(?:Mobile|iPhone|iPod)\b/i.test(agent) || headers.get('Sec-CH-UA-Mobile') === '?1') {
+        device = 'Phone';
+    }
+
+    for (const [browser, pattern] of browserPatterns) {
+        const match = pattern.exec(agent);
+        if (match) return { device, browser, browserVersion: match[1].slice(0, 4), os };
+    }
+    return { device, browser: 'Unknown', os };
+}
+
+async function visitDetails(request) {
+    if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return {};
+    const body = await request.text();
+    if (body.length > 2048) return null;
+    const details = JSON.parse(body);
+    return details && typeof details === 'object' && !Array.isArray(details) ? details : null;
 }
 
 export async function POST(request) {
@@ -99,28 +240,96 @@ export async function POST(request) {
         request.headers.get('x-forwarded-for') || '').trim();
     if (!isIP(ip)) return new Response(null, { status: 204, headers });
 
+    let details;
+    try {
+        details = await visitDetails(request);
+    } catch {
+        return new Response(null, { status: 400, headers });
+    }
+    if (!details) return new Response(null, { status: 400, headers });
+
     const now = Date.now();
     const day = utcDay(now);
     const country = request.headers.get('x-vercel-ip-country') || '';
     const region = request.headers.get('x-vercel-ip-country-region') || '';
+    const id = typeof details.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(details.id)
+        ? details.id.toLowerCase()
+        : randomUUID();
     const visit = {
         time: new Date(now).toISOString(),
         ip,
         city: readCity(request),
         region: /^[A-Z0-9]{1,3}$/i.test(region) ? region.toUpperCase() : '',
         country: /^[A-Z]{2}$/i.test(country) ? country.toUpperCase() : '',
+        page: readPath(request, url.origin, details.page),
+        source: readSource(details.source),
+        ...readDevice(request.headers),
     };
-    const cooldown = createHmac('sha256', password).update(ip).digest('hex');
+    const visitorKey = createHmac('sha256', password).update(ip).digest('hex');
 
     try {
         await redis([
-            'EVAL', appendVisit, 2, prefix + day, prefix + 'cooldown:' + cooldown,
-            JSON.stringify(visit), (day + retentionDays) * daySeconds, limit,
+            'EVAL', appendVisit, 3, prefix + day,
+            prefix + 'event:' + id, prefix + 'rate:' + visitorKey,
+            JSON.stringify(visit), (day + retentionDays) * daySeconds,
         ]);
         return new Response(null, { status: 204, headers });
     } catch {
         return new Response(null, { status: 503, headers });
     }
+}
+
+function readSnapshot(value, day) {
+    if (!/^[A-Za-z0-9_-]{1,300}$/.test(value)) return null;
+    try {
+        const snapshot = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+        const { day: snapshotDay, lengths } = snapshot;
+        if (snapshotDay !== day || ![1, retentionDays].includes(lengths?.length) ||
+            !Array.isArray(lengths) || !lengths.every(count => Number.isSafeInteger(count) && count >= 0)) return null;
+        return snapshot;
+    } catch {
+        return null;
+    }
+}
+
+async function analyticsData(params) {
+    const day = utcDay(Date.now());
+    const offset = Number(params.get('offset') || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset % pageSize !== 0) {
+        return reply({ error: 'That page is unavailable.' }, 400);
+    }
+
+    let snapshotToken = params.get('snapshot');
+    let snapshot;
+    let summary;
+    if (snapshotToken) {
+        snapshot = readSnapshot(snapshotToken, day);
+        if (!snapshot) return reply({ error: 'The report expired. Refresh to load the latest visits.' }, 409);
+    } else {
+        const count = params.get('days') === '1' ? 1 : retentionDays;
+        const keys = visitKeys(day, count);
+        const [lengths, uniqueIPs, countries, rankings] = await redis(['EVAL', summarizeVisits, keys.length, ...keys]);
+        snapshot = { day, lengths };
+        snapshotToken = Buffer.from(JSON.stringify(snapshot)).toString('base64url');
+        summary = {
+            uniqueIPs,
+            countries,
+            daily: lengths.map((views, index) => ({
+                date: new Date((day - index) * daySeconds * 1000).toISOString().slice(0, 10),
+                views,
+            })).reverse(),
+            groups: Object.fromEntries(reportGroups.map((group, index) => [group, rankings[index]])),
+        };
+    }
+
+    const total = snapshot.lengths.reduce((sum, count) => sum + count, 0);
+    const keys = visitKeys(day, snapshot.lengths.length);
+    const entries = total ? await redis(['EVAL', readPage, keys.length, ...keys, offset, pageSize, ...snapshot.lengths]) : [];
+    if (!entries) return reply({ error: 'The report expired. Refresh to load the latest visits.' }, 409);
+    return reply({
+        visits: entries.map(entry => JSON.parse(entry)),
+        total, offset, pageSize, snapshot: snapshotToken, summary,
+    });
 }
 
 export async function GET(request) {
@@ -132,7 +341,7 @@ export async function GET(request) {
             headers: {
                 ...headers,
                 'Content-Type': 'text/html; charset=utf-8',
-                'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+                'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
                 'Referrer-Policy': 'no-referrer',
             },
         });
@@ -143,12 +352,9 @@ export async function GET(request) {
     if (!authorized(request, password)) return reply({ error: 'The publishing password was not accepted.' }, 401);
 
     try {
-        const day = utcDay(Date.now());
-        const keys = Array.from({ length: retentionDays }, (_, offset) => prefix + (day - offset));
-        const entries = await redis(['EVAL', recentVisits, keys.length, ...keys, limit]);
-        return reply({ visits: entries.map(entry => JSON.parse(entry)) });
+        return await analyticsData(url.searchParams);
     } catch {
-        return reply({ error: 'The visitor log could not be loaded. Try again.' }, 503);
+        return reply({ error: 'Visitor analytics could not be loaded. Try again.' }, 503);
     }
 }
 
@@ -157,127 +363,48 @@ const page = `<!doctype html>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Visitor log</title>
-    <style>
-        :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #0a0a0a; color: #eee; }
-        body { max-width: 53rem; margin: 3rem auto; padding: 0 1rem; }
-        a { color: #a5c9ff; }
-        .panel { background: #161616; border: 1px solid #303030; border-radius: 1rem; padding: 1rem; }
-        .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
-        label { display: block; margin-bottom: .35rem; }
-        input, button { box-sizing: border-box; font: inherit; padding: .6rem .8rem; border: 1px solid #575757; border-radius: .5rem; }
-        input { background: #222; width: min(100%, 22rem); }
-        button { background: #26344b; color: #fff; cursor: pointer; }
-        button:disabled { opacity: .6; cursor: wait; }
-        #message, .hint { color: #b6bcc5; line-height: 1.45; }
-        .table-wrap { overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-        th, td { padding: .7rem; border-bottom: 1px solid #303030; text-align: left; white-space: nowrap; }
-        td:last-child { font-family: ui-monospace, monospace; }
-        [hidden] { display: none; }
-    </style>
+    <title>Visitor Log</title>
+    <link rel="stylesheet" href="/visitor-analytics.css">
 </head>
-<body>
-    <a href="/">Back to dashboard</a>
-    <h1>Visitor log</h1>
-    <p class="hint">Up to 100 recent visits from the past seven days, newest first.</p>
-    <main class="panel">
-        <form id="unlock">
-            <div class="controls">
-                <div>
-                    <label for="password">Publishing password</label>
-                    <input id="password" type="password" autocomplete="current-password" required>
-                </div>
+<body class="visitor-report">
+    <main class="visitor-report-page">
+        <a href="/">Back to dashboard</a>
+        <h1>Visitor Log</h1>
+        <form data-analytics-unlock>
+            <label for="password">Publishing password</label>
+            <div class="analytics-toolbar">
+                <input id="password" type="password" autocomplete="current-password" required>
                 <button type="submit">Unlock</button>
             </div>
         </form>
-        <div id="visits" hidden>
-            <div>
-                <button id="refresh" type="button">Refresh</button>
-                <button id="lock" type="button">Lock</button>
-            </div>
-            <div class="table-wrap">
-                <table>
-                    <thead><tr><th scope="col">Time</th><th scope="col">Approximate location</th><th scope="col">IP address</th></tr></thead>
-                    <tbody id="rows"></tbody>
-                </table>
-            </div>
-        </div>
-        <p id="message" role="status" hidden></p>
+        <div data-visitor-analytics></div>
     </main>
-    <script>
-        'use strict';
-        const form = document.getElementById('unlock');
+    <script type="module">
+        import { mountVisitorAnalytics } from '/visitor-analytics.js';
+
+        const form = document.querySelector('[data-analytics-unlock]');
         const input = document.getElementById('password');
-        const results = document.getElementById('visits');
-        const rows = document.getElementById('rows');
-        const message = document.getElementById('message');
-        const refresh = document.getElementById('refresh');
-        const lock = document.getElementById('lock');
         const unlock = form.querySelector('button');
-        const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-        let password = '';
-
-        function showMessage(text) {
-            message.textContent = text;
-            message.hidden = !text;
-        }
-
-        function closeLog() {
-            password = '';
-            input.value = '';
-            rows.replaceChildren();
-            results.hidden = true;
+        function showUnlock() {
             form.hidden = false;
             input.focus();
         }
-
-        async function loadVisits() {
-            unlock.disabled = refresh.disabled = lock.disabled = true;
-            showMessage('Loading visits…');
-            try {
-                const response = await fetch('/api/visitors?data=1', {
-                    headers: { Authorization: 'Bearer ' + password },
-                    cache: 'no-store',
-                    signal: AbortSignal.timeout(10000),
-                });
-                const data = await response.json();
-                if (!response.ok) {
-                    if (response.status === 401) closeLog();
-                    throw new Error(data.error || 'The visitor log could not be loaded.');
-                }
-
-                rows.replaceChildren();
-                for (const visit of data.visits) {
-                    const row = document.createElement('tr');
-                    const location = [visit.city, visit.region, visit.country].filter(Boolean).join(', ');
-                    for (const value of [timeFormat.format(new Date(visit.time)), location || 'Unknown', visit.ip]) {
-                        const cell = document.createElement('td');
-                        cell.textContent = value;
-                        row.append(cell);
-                    }
-                    rows.append(row);
-                }
-                input.value = '';
-                form.hidden = true;
-                results.hidden = false;
-                showMessage(data.visits.length ? '' : 'No visits have been recorded yet.');
-            } catch (error) {
-                showMessage(error.message || 'The visitor log could not be loaded.');
-            } finally {
-                unlock.disabled = refresh.disabled = lock.disabled = false;
-            }
-        }
-
-        form.addEventListener('submit', event => {
-            event.preventDefault();
-            password = input.value;
-            loadVisits();
+        const dashboard = mountVisitorAnalytics(document.querySelector('[data-visitor-analytics]'), {
+            onLock: showUnlock,
+            onUnauthorized: showUnlock,
         });
-        refresh.addEventListener('click', loadVisits);
-        lock.addEventListener('click', () => {
-            closeLog();
-            showMessage('');
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            unlock.disabled = input.disabled = true;
+            try {
+                if (await dashboard.open(input.value)) {
+                    form.hidden = true;
+                    input.value = '';
+                }
+            } finally {
+                unlock.disabled = input.disabled = false;
+                if (!form.hidden) input.focus();
+            }
         });
     </script>
 </body>
