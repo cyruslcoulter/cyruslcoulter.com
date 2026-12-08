@@ -152,6 +152,21 @@ function normalizeAppearance(appearance) {
     return { title, subtitle, tileOpacity, backgroundDimming };
 }
 
+function normalizeTileMaterial(appearance) {
+    const { tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine } = appearance;
+    if ([tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine].every(value => value === undefined)) {
+        return undefined;
+    }
+    if (
+        !['solid', 'glass'].includes(tileFinish) ||
+        !['manual', 'background'].includes(tileColorSource) ||
+        typeof tileColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(tileColor) ||
+        ![glassOpacity, glassShine].every(value => Number.isInteger(value) && value >= 0 && value <= 100) ||
+        !Number.isInteger(glassBlur) || glassBlur < 0 || glassBlur > 32
+    ) return null;
+    return { tileFinish, tileColorSource, tileColor: tileColor.toLowerCase(), glassOpacity, glassBlur, glassShine };
+}
+
 const tileFontOptions = new Set(['inter', 'dm-sans', 'playfair-display', 'ibm-plex-mono']);
 
 function normalizeTileTextStyle(style) {
@@ -296,17 +311,23 @@ export async function PUT(request) {
     if (submittedBackgrounds === null || submittedAppearance === null) {
         return reply({ error: 'The background or appearance settings could not be saved.' }, 400);
     }
+    const submittedMaterial = submittedAppearance && normalizeTileMaterial(edit.appearance);
+    if (submittedMaterial === null) return reply({ error: 'The tile finish settings could not be saved.' }, 400);
 
     try {
-        const missingSettings = submittedBackgrounds === undefined || submittedAppearance === undefined;
+        const missingSettings = [submittedBackgrounds, submittedAppearance, submittedMaterial].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
         const previous = record === null ? {} : JSON.parse(record);
         const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
         const appearance = submittedAppearance ?? previous.appearance ?? defaultAppearance;
+        const tileMaterial = submittedMaterial ?? previous.tileMaterial;
         const keys = [redisKey(), ...new Set(backgrounds.filter(image => image.assetId).map(image => backgroundKey(image.assetId)))];
 
-        const revision = hash(JSON.stringify([expected, tiles, backgrounds, appearance])).toString('hex');
+        const revisionFields = [expected, tiles, backgrounds, appearance];
+        if (tileMaterial) revisionFields.push(tileMaterial);
+        const revision = hash(JSON.stringify(revisionFields)).toString('hex');
         const next = { tiles, backgrounds, appearance, revision };
+        if (tileMaterial) next.tileMaterial = tileMaterial;
         const saved = await redis([
             'EVAL', compareAndSave, keys.length, ...keys,
             expected ?? '', revision, JSON.stringify(next), backgroundPrefix(), stagingSeconds,
