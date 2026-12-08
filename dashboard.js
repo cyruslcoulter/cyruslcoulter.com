@@ -928,6 +928,36 @@ tileGridStyle.textContent = `
 `;
 document.head.append(tileGridStyle);
 
+const glassHoverMotion = matchMedia('(prefers-reduced-motion: no-preference)');
+let hoveredGlassTile = null;
+
+function clearGlassHover() {
+    hoveredGlassTile?.removeAttribute('data-glass-hover');
+    hoveredGlassTile = null;
+}
+
+grid.addEventListener('pointermove', event => {
+    if (!glassHoverMotion.matches || grid.dataset.tileFinish !== 'glass' || event.pointerType === 'touch') return;
+    const card = event.target.closest('.tile');
+    if (card?.parentElement !== grid) return;
+
+    const { left, top } = card.getBoundingClientRect();
+    card.style.setProperty('--glass-hover-x', `${event.clientX - left}px`);
+    card.style.setProperty('--glass-hover-y', `${event.clientY - top}px`);
+    if (card !== hoveredGlassTile) {
+        clearGlassHover();
+        hoveredGlassTile = card;
+        card.setAttribute('data-glass-hover', '');
+    }
+});
+grid.addEventListener('pointerout', event => {
+    if (!hoveredGlassTile?.contains(event.relatedTarget)) clearGlassHover();
+});
+grid.addEventListener('pointercancel', clearGlassHover);
+glassHoverMotion.addEventListener('change', event => {
+    if (!event.matches) clearGlassHover();
+});
+
 function placeTileCards() {
     const { width } = grid.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(grid).columnGap);
@@ -1266,6 +1296,7 @@ kindForm.addEventListener('submit', event => {
 
 function renderTiles() {
     cancelTileGesture?.();
+    clearGlassHover();
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
     renderAppearance();
     renderBackground();
