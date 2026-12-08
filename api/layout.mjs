@@ -1,88 +1,62 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 
-const maxLayoutBytes = 2 * 1024 * 1024;
-const maxImageDataLength = 96 * 1024;
-const maxBackgroundDataLength = 192 * 1024;
-const maxBackgroundBytes = 3 * 1024 * 1024;
-const stagingSeconds = 86400;
-const assetIdPattern = /^[a-f0-9]{64}$/;
-const defaultAppearance = {
-    title: 'Cyrus L Coulter',
-    subtitle: 'Personal Dashboard',
-    tileOpacity: 100,
-    backgroundDimming: 72,
-};
-const allowedColors = new Set([
-    'text-emerald-400', 'text-blue-400', 'text-orange-400', 'text-zinc-400',
-]);
-const compareAndSave = `
-    local current = redis.call('GET', KEYS[1])
-    local previous = current and cjson.decode(current) or {}
-    local revision = previous.revision or ''
-    if revision == ARGV[2] then return 1 end
-    if revision ~= ARGV[1] then return 0 end
+const siteHosts = new Set(['cyruslcoulter.com', 'www.cyruslcoulter.com']);
+const daySeconds = 86400;
+const retentionDays = 7;
+const limit = 100;
+const prefix = 'dashboard:{visitors-production}:';
 
-    local kept = {}
-    for i = 2, #KEYS do
-        if redis.call('EXISTS', KEYS[i]) == 0 then return -1 end
-        kept[KEYS[i]] = true
-    end
-    for i = 2, #KEYS do
-        redis.call('PERSIST', KEYS[i])
-    end
-    redis.call('SET', KEYS[1], ARGV[3])
-    for _, image in ipairs(previous.backgrounds or {}) do
-        if image.assetId then
-            local key = ARGV[4] .. image.assetId
-            if not kept[key] then redis.call('EXPIRE', key, tonumber(ARGV[5])) end
-        end
-    end
+const appendVisit = `
+    local recorded = redis.call('SET', KEYS[2], '1', 'EX', 60, 'NX')
+    if not recorded then return 0 end
+
+    redis.call('LPUSH', KEYS[1], ARGV[1])
+    redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[3]) - 1)
+    redis.call('EXPIREAT', KEYS[1], tonumber(ARGV[2]))
     return 1
 `;
-const readPublishedAsset = `
-    if redis.call('TTL', KEYS[1]) ~= -1 then return false end
-    return redis.call('GET', KEYS[1])
+
+const recentVisits = `
+    local entries = {}
+    local limit = tonumber(ARGV[1])
+    for _, key in ipairs(KEYS) do
+        local remaining = limit - #entries
+        if remaining <= 0 then break end
+        for _, visit in ipairs(redis.call('LRANGE', key, 0, remaining - 1)) do
+            table.insert(entries, visit)
+        end
+    end
+    return entries
 `;
 
+const headers = {
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow',
+};
+
 function reply(data, status = 200) {
-    return Response.json(data, {
-        status,
-        headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
-    });
+    return Response.json(data, { status, headers });
 }
 
-function hash(value) {
-    return createHash('sha256').update(value).digest();
-}
-
-function verifyOwner(request) {
+function ownerPassword() {
     const password = process.env.LAYOUT_ADMIN_PASSWORD;
-    if (!password || !/^[\x21-\x7e]{32,256}$/.test(password)) {
-        return reply({ error: 'Publishing is unavailable. Check the server settings.' }, 503);
-    }
-
-    const authorization = request.headers.get('Authorization') || '';
-    if (!timingSafeEqual(hash(authorization), hash(`Bearer ${password}`))) {
-        return reply({ error: 'The publishing password was not accepted.' }, 401);
-    }
+    return password && /^[\x21-\x7e]{32,256}$/.test(password) ? password : null;
 }
 
-function redisKey() {
-    return `dashboard:layout:v1:${process.env.VERCEL_ENV || 'development'}`;
-}
-
-function backgroundPrefix() {
-    return `${redisKey()}:background:`;
-}
-
-function backgroundKey(id) {
-    return backgroundPrefix() + id;
+function authorized(request, password) {
+    const digest = value => createHash('sha256').update(value).digest();
+    return timingSafeEqual(
+        digest(request.headers.get('Authorization') || ''),
+        digest(`Bearer ${password}`),
+    );
 }
 
 async function redis(command) {
     const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
     const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-    if (!url || !token) throw new Error('Redis is not configured');
+    if (!url || !token) throw new Error('Visitor storage is unavailable.');
 
     const response = await fetch(url, {
         method: 'POST',
@@ -90,227 +64,221 @@ async function redis(command) {
         body: JSON.stringify(command),
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
-        cache: 'no-store',
     });
     const data = await response.json();
     if (!response.ok || data.error || !Object.hasOwn(data, 'result')) {
-        throw new Error('Redis request failed');
+        throw new Error('Visitor storage is unavailable.');
     }
     return data.result;
 }
 
-function isLayoutImage(image, maxLength) {
-    if (
-        !image || typeof image.dataUrl !== 'string' || image.dataUrl.length > maxLength ||
-        typeof image.alt !== 'string' || image.alt.length > 160
-    ) return false;
-
-    const match = /^data:image\/(webp|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image.dataUrl);
-    if (!match || match[2].length % 4 !== 0) return false;
-
-    const bytes = Buffer.from(match[2], 'base64');
-    return match[1] === 'webp'
-        ? bytes.length > 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-        : bytes.length > 24 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+function utcDay(now) {
+    return Math.floor(now / (daySeconds * 1000));
 }
 
-function normalizeImages(images, maxCount, maxLength) {
-    if (
-        !Array.isArray(images) || images.length > maxCount ||
-        !images.every(image => isLayoutImage(image, maxLength))
-    ) return null;
-
-    return images.map(({ dataUrl, alt }) => ({ dataUrl, alt }));
-}
-
-function normalizeBackgrounds(backgrounds) {
-    if (!Array.isArray(backgrounds) || backgrounds.length > 4) return null;
-    const normalized = [];
-    for (const image of backgrounds) {
-        if (
-            image && typeof image.assetId === 'string' && assetIdPattern.test(image.assetId) &&
-            typeof image.alt === 'string' && image.alt.length <= 160
-        ) {
-            normalized.push({ assetId: image.assetId, alt: image.alt });
-        } else if (isLayoutImage(image, maxBackgroundDataLength)) {
-            normalized.push({ dataUrl: image.dataUrl, alt: image.alt });
-        } else {
-            return null;
-        }
-    }
-    return normalized;
-}
-
-function normalizeAppearance(appearance) {
-    if (!appearance || typeof appearance !== 'object') return null;
-    const { title, subtitle, tileOpacity, backgroundDimming } = appearance;
-    if (
-        typeof title !== 'string' || title.length > 100 ||
-        typeof subtitle !== 'string' || subtitle.length > 160 ||
-        ![tileOpacity, backgroundDimming].every(value => Number.isInteger(value) && value >= 0 && value <= 100)
-    ) return null;
-    return { title, subtitle, tileOpacity, backgroundDimming };
-}
-
-const tileFontOptions = new Set(['inter', 'dm-sans', 'playfair-display', 'ibm-plex-mono']);
-
-function normalizeTileTextStyle(style) {
-    if (!style || typeof style !== 'object' || Array.isArray(style)) return null;
-
-    const normalized = {};
-    for (const key of ['titleFont', 'bodyFont']) {
-        if (style[key] === undefined) continue;
-        if (!tileFontOptions.has(style[key])) return null;
-        normalized[key] = style[key];
-    }
-    for (const key of ['titleColor', 'bodyColor', 'linkColor']) {
-        if (style[key] === undefined) continue;
-        if (typeof style[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(style[key])) return null;
-        normalized[key] = style[key].toLowerCase();
-    }
-    return normalized;
-}
-
-function normalizeTiles(tiles) {
-    if (!Array.isArray(tiles)) return null;
-    const ids = new Set();
-    const normalized = [];
-    for (const tile of tiles) {
-        if (!tile || typeof tile !== 'object') return null;
-        const { id, title, content, w, h, color, image, gallery } = tile;
-        if (
-            !Number.isSafeInteger(id) || id < 1 || ids.has(id) ||
-            typeof title !== 'string' || typeof content !== 'string' ||
-            !Number.isSafeInteger(w) || w < 1 || !Number.isSafeInteger(h) || h < 1 ||
-            !allowedColors.has(color) || (image !== undefined && !isLayoutImage(image, maxImageDataLength))
-        ) return null;
-
-        ids.add(id);
-        const entry = { id, title, content, w, h, color };
-        if (tile.textStyle !== undefined) {
-            const textStyle = normalizeTileTextStyle(tile.textStyle);
-            if (!textStyle) return null;
-            if (Object.keys(textStyle).length) entry.textStyle = textStyle;
-        }
-        if (image) entry.image = { dataUrl: image.dataUrl, alt: image.alt };
-        if (gallery !== undefined) {
-            if (!gallery || !['manual', 'auto'].includes(gallery.mode)) return null;
-            const photos = normalizeImages(gallery.photos, 8, maxImageDataLength);
-            if (!photos?.length) return null;
-            entry.gallery = { mode: gallery.mode, photos };
-            delete entry.image;
-        }
-        normalized.push(entry);
-    }
-    return normalized;
-}
-
-async function serveBackground(id) {
-    if (!assetIdPattern.test(id)) return reply({ error: 'Image not found.' }, 404);
-
-    const stored = await redis(['EVAL', readPublishedAsset, 1, backgroundKey(id)]);
-    if (!stored) return reply({ error: 'Image not found.' }, 404);
-    const divider = stored.indexOf(',');
-    return new Response(Buffer.from(stored.slice(divider + 1), 'base64'), {
-        headers: {
-            'Content-Type': stored.slice(0, divider),
-            'Cache-Control': 'public, max-age=3600',
-            'X-Content-Type-Options': 'nosniff',
-        },
-    });
-}
-
-async function stageBackground(request) {
-    const mime = request.headers.get('Content-Type');
-    if (mime !== 'image/webp' && mime !== 'image/jpeg') {
-        return reply({ error: 'Choose a supported background image.' }, 400);
-    }
-
-    const bytes = Buffer.from(await request.arrayBuffer());
-    if (bytes.length > maxBackgroundBytes) {
-        return reply({ error: 'The background image exceeds 3 MB after compression.' }, 413);
-    }
-    const valid = mime === 'image/webp'
-        ? bytes.length > 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-        : bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    if (!valid) return reply({ error: 'The background image could not be read.' }, 400);
-
-    const assetId = hash(bytes).toString('hex');
-    await redis(['SET', backgroundKey(assetId), `${mime},${bytes.toString('base64')}`, 'EX', stagingSeconds, 'NX']);
-    return reply({ assetId });
-}
-
-export async function GET(request) {
-    const asset = request && new URL(request.url).searchParams.get('background');
+function readCity(request) {
+    const city = request.headers.get('x-vercel-ip-city');
+    if (!city) return '';
     try {
-        if (asset !== null && asset !== undefined) return await serveBackground(asset);
-        const saved = await redis(['GET', redisKey()]);
-        return reply(saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved));
+        return decodeURIComponent(city).replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 100);
     } catch {
-        return reply({ error: 'The shared layout is temporarily unavailable.' }, 503);
+        return '';
     }
 }
 
 export async function POST(request) {
-    const denied = verifyOwner(request);
-    if (denied) return denied;
-    if (new URL(request.url).searchParams.get('upload') !== 'background') return GET();
+    const url = new URL(request.url);
+    const password = ownerPassword();
+    const origin = request.headers.get('Origin');
+    const fromPage = origin ? origin === url.origin : request.headers.get('Sec-Fetch-Site') === 'same-origin';
+    if (!siteHosts.has(url.hostname) || !fromPage || !password) {
+        return new Response(null, { status: 204, headers });
+    }
+
+    const ip = (request.headers.get('x-vercel-forwarded-for') ||
+        request.headers.get('x-forwarded-for') || '').trim();
+    if (!isIP(ip)) return new Response(null, { status: 204, headers });
+
+    const now = Date.now();
+    const day = utcDay(now);
+    const country = request.headers.get('x-vercel-ip-country') || '';
+    const region = request.headers.get('x-vercel-ip-country-region') || '';
+    const visit = {
+        time: new Date(now).toISOString(),
+        ip,
+        city: readCity(request),
+        region: /^[A-Z0-9]{1,3}$/i.test(region) ? region.toUpperCase() : '',
+        country: /^[A-Z]{2}$/i.test(country) ? country.toUpperCase() : '',
+    };
+    const cooldown = createHmac('sha256', password).update(ip).digest('hex');
 
     try {
-        return await stageBackground(request);
-    } catch {
-        return reply({ error: 'The background could not be uploaded. Try Finish & Save again.' }, 503);
-    }
-}
-
-export async function PUT(request) {
-    const denied = verifyOwner(request);
-    if (denied) return denied;
-
-    let edit;
-    try {
-        const body = await request.text();
-        if (Buffer.byteLength(body) > maxLayoutBytes) {
-            return reply({ error: 'The layout is too large. Remove an image or shorten the tile text.' }, 413);
-        }
-        edit = JSON.parse(body);
-    } catch {
-        return reply({ error: 'The layout could not be read.' }, 400);
-    }
-
-    const tiles = normalizeTiles(edit?.tiles);
-    const expected = edit?.revision;
-    if (!tiles || !(expected === null || (typeof expected === 'string' && /^[a-f0-9]{64}$/.test(expected)))) {
-        return reply({ error: 'The layout contains an invalid tile or revision.' }, 400);
-    }
-
-    const submittedBackgrounds = edit.backgrounds === undefined ? undefined : normalizeBackgrounds(edit.backgrounds);
-    const submittedAppearance = edit.appearance === undefined ? undefined : normalizeAppearance(edit.appearance);
-    if (submittedBackgrounds === null || submittedAppearance === null) {
-        return reply({ error: 'The background or appearance settings could not be saved.' }, 400);
-    }
-
-    try {
-        const missingSettings = submittedBackgrounds === undefined || submittedAppearance === undefined;
-        const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
-        const previous = record === null ? {} : JSON.parse(record);
-        const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
-        const appearance = submittedAppearance ?? previous.appearance ?? defaultAppearance;
-        const keys = [redisKey(), ...new Set(backgrounds.filter(image => image.assetId).map(image => backgroundKey(image.assetId)))];
-
-        const revision = hash(JSON.stringify([expected, tiles, backgrounds, appearance])).toString('hex');
-        const next = { tiles, backgrounds, appearance, revision };
-        const saved = await redis([
-            'EVAL', compareAndSave, keys.length, ...keys,
-            expected ?? '', revision, JSON.stringify(next), backgroundPrefix(), stagingSeconds,
+        await redis([
+            'EVAL', appendVisit, 2, prefix + day, prefix + 'cooldown:' + cooldown,
+            JSON.stringify(visit), (day + retentionDays) * daySeconds, limit,
         ]);
-        if (saved === -1) {
-            return reply({ error: 'A background upload expired. Open Background and add the image again.' }, 409);
-        }
-        return saved === 1
-            ? reply(next)
-            : reply({ error: 'The shared layout changed while you were editing. Your draft is still here. Revert and reopen the editor to load the newer layout.' }, 409);
+        return new Response(null, { status: 204, headers });
     } catch {
-        return reply({ error: 'The server could not confirm the save. Your draft is still here. Try Finish & Save again.' }, 503);
+        return new Response(null, { status: 503, headers });
     }
 }
+
+export async function GET(request) {
+    const url = new URL(request.url);
+    if (!siteHosts.has(url.hostname)) return reply({ error: 'Use the live site to open the visitor log.' }, 404);
+
+    if (url.searchParams.get('data') !== '1') {
+        return new Response(page, {
+            headers: {
+                ...headers,
+                'Content-Type': 'text/html; charset=utf-8',
+                'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+                'Referrer-Policy': 'no-referrer',
+            },
+        });
+    }
+
+    const password = ownerPassword();
+    if (!password) return reply({ error: 'The publishing password is unavailable.' }, 503);
+    if (!authorized(request, password)) return reply({ error: 'The publishing password was not accepted.' }, 401);
+
+    try {
+        const day = utcDay(Date.now());
+        const keys = Array.from({ length: retentionDays }, (_, offset) => prefix + (day - offset));
+        const entries = await redis(['EVAL', recentVisits, keys.length, ...keys, limit]);
+        return reply({ visits: entries.map(entry => JSON.parse(entry)) });
+    } catch {
+        return reply({ error: 'The visitor log could not be loaded. Try again.' }, 503);
+    }
+}
+
+const page = `<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Visitor log</title>
+    <style>
+        :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #0a0a0a; color: #eee; }
+        body { max-width: 53rem; margin: 3rem auto; padding: 0 1rem; }
+        a { color: #a5c9ff; }
+        .panel { background: #161616; border: 1px solid #303030; border-radius: 1rem; padding: 1rem; }
+        .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+        label { display: block; margin-bottom: .35rem; }
+        input, button { box-sizing: border-box; font: inherit; padding: .6rem .8rem; border: 1px solid #575757; border-radius: .5rem; }
+        input { background: #222; width: min(100%, 22rem); }
+        button { background: #26344b; color: #fff; cursor: pointer; }
+        button:disabled { opacity: .6; cursor: wait; }
+        #message, .hint { color: #b6bcc5; line-height: 1.45; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        th, td { padding: .7rem; border-bottom: 1px solid #303030; text-align: left; white-space: nowrap; }
+        td:last-child { font-family: ui-monospace, monospace; }
+        [hidden] { display: none; }
+    </style>
+</head>
+<body>
+    <a href="/">Back to dashboard</a>
+    <h1>Visitor log</h1>
+    <p class="hint">Up to 100 recent visits from the past seven days, newest first.</p>
+    <main class="panel">
+        <form id="unlock">
+            <div class="controls">
+                <div>
+                    <label for="password">Publishing password</label>
+                    <input id="password" type="password" autocomplete="current-password" required>
+                </div>
+                <button type="submit">Unlock</button>
+            </div>
+        </form>
+        <div id="visits" hidden>
+            <div>
+                <button id="refresh" type="button">Refresh</button>
+                <button id="lock" type="button">Lock</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th scope="col">Time</th><th scope="col">Approximate location</th><th scope="col">IP address</th></tr></thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </div>
+        <p id="message" role="status" hidden></p>
+    </main>
+    <script>
+        'use strict';
+        const form = document.getElementById('unlock');
+        const input = document.getElementById('password');
+        const results = document.getElementById('visits');
+        const rows = document.getElementById('rows');
+        const message = document.getElementById('message');
+        const refresh = document.getElementById('refresh');
+        const lock = document.getElementById('lock');
+        const unlock = form.querySelector('button');
+        const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        let password = '';
+
+        function showMessage(text) {
+            message.textContent = text;
+            message.hidden = !text;
+        }
+
+        function closeLog() {
+            password = '';
+            input.value = '';
+            rows.replaceChildren();
+            results.hidden = true;
+            form.hidden = false;
+            input.focus();
+        }
+
+        async function loadVisits() {
+            unlock.disabled = refresh.disabled = lock.disabled = true;
+            showMessage('Loading visits…');
+            try {
+                const response = await fetch('/api/visitors?data=1', {
+                    headers: { Authorization: 'Bearer ' + password },
+                    cache: 'no-store',
+                    signal: AbortSignal.timeout(10000),
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    if (response.status === 401) closeLog();
+                    throw new Error(data.error || 'The visitor log could not be loaded.');
+                }
+
+                rows.replaceChildren();
+                for (const visit of data.visits) {
+                    const row = document.createElement('tr');
+                    const location = [visit.city, visit.region, visit.country].filter(Boolean).join(', ');
+                    for (const value of [timeFormat.format(new Date(visit.time)), location || 'Unknown', visit.ip]) {
+                        const cell = document.createElement('td');
+                        cell.textContent = value;
+                        row.append(cell);
+                    }
+                    rows.append(row);
+                }
+                input.value = '';
+                form.hidden = true;
+                results.hidden = false;
+                showMessage(data.visits.length ? '' : 'No visits have been recorded yet.');
+            } catch (error) {
+                showMessage(error.message || 'The visitor log could not be loaded.');
+            } finally {
+                unlock.disabled = refresh.disabled = lock.disabled = false;
+            }
+        }
+
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            password = input.value;
+            loadVisits();
+        });
+        refresh.addEventListener('click', loadVisits);
+        lock.addEventListener('click', () => {
+            closeLog();
+            showMessage('');
+        });
+    </script>
+</body>
+</html>`;
