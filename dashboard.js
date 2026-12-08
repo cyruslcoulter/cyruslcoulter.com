@@ -1090,10 +1090,17 @@ function instagramPostLink(value) {
 }
 
 function showInstagramPost(media, url, focus = false) {
+    const scrollbarProbe = document.createElement('div');
+    scrollbarProbe.style.cssText = 'position:absolute;width:100px;height:100px;overflow:scroll;visibility:hidden';
+    document.body.append(scrollbarProbe);
+    const scrollbarWidth = scrollbarProbe.offsetWidth - scrollbarProbe.clientWidth;
+    scrollbarProbe.remove();
+
     const frame = document.createElement('iframe');
     frame.title = 'Embedded Instagram post';
     frame.referrerPolicy = 'no-referrer';
     frame.loading = focus ? 'eager' : 'lazy';
+    frame.style.setProperty('--instagram-scrollbar-width', `${scrollbarWidth}px`);
     if ('credentialless' in frame) frame.credentialless = true;
     frame.src = url + 'embed/';
     media.replaceChildren(frame);
@@ -1115,10 +1122,12 @@ async function renderInstagram(tile, card, content) {
     floating.className = 'instagram-card';
     const link = document.createElement('a');
     link.href = instagramProfile;
-    link.textContent = '@cyrus_coulter';
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.className = 'instagram-account';
+    const handle = document.createElement('span');
+    handle.textContent = '@cyrus_coulter';
+    link.append(handle);
     floating.append(link);
     card.append(floating);
     const manual = tile.instagram.post;
@@ -1134,13 +1143,18 @@ async function renderInstagram(tile, card, content) {
     }
     link.href = url;
     link.title = 'Open on Instagram';
+    const action = document.createElement('span');
+    action.className = 'instagram-open';
+    action.textContent = 'Open post ↗';
+    action.setAttribute('aria-hidden', 'true');
+    link.append(action);
     floating.classList.add('instagram-card-has-post');
 
     const media = document.createElement('div');
     media.className = 'instagram-media';
     const show = galleryButton('Show Instagram post', 'Show post', 'instagram-show', () => showInstagramPost(media, url, true));
     media.append(show);
-    floating.insertBefore(media, link);
+    floating.append(media);
 
     if (!isEditing && !tile.content && post.caption) content.textContent = post.caption;
     if (!isEditing && post.image === '/api/instagram?image=1') {
