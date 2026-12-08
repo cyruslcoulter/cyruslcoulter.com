@@ -183,6 +183,12 @@ function normalizeTileTextStyle(style) {
         if (typeof style[key] !== 'string' || !/^#[0-9a-f]{6}$/i.test(style[key])) return null;
         normalized[key] = style[key].toLowerCase();
     }
+    for (const key of ['titleSize', 'bodySize']) {
+        const size = style[key];
+        if (size === undefined) continue;
+        if (!Number.isInteger(size) || size < 10 || size > 48) return null;
+        normalized[key] = size;
+    }
     return normalized;
 }
 

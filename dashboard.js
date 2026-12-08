@@ -711,11 +711,19 @@ function tileFontFamily(key) {
     return `"${tileFamily}", ${fallback}`;
 }
 
+const minTileTextSize = 10;
+const maxTileTextSize = 48;
+
 function applyTileTextStyle(title, body, style = {}) {
     title.style.fontFamily = tileFontFamily(style.titleFont);
     title.style.color = style.titleColor ?? '';
     body.style.fontFamily = tileFontFamily(style.bodyFont);
     body.style.color = style.bodyColor ?? '';
+    for (const [element, size, lineHeight] of [[title, style.titleSize, '1.25'], [body, style.bodySize, '1.5']]) {
+        const customSize = Number.isInteger(size) && size >= minTileTextSize && size <= maxTileTextSize;
+        element.style.fontSize = customSize ? `${size}px` : '';
+        element.style.lineHeight = customSize ? lineHeight : '';
+    }
     for (const link of [...title.querySelectorAll('a'), ...body.querySelectorAll('a')]) {
         link.style.color = style.linkColor ?? '';
     }
@@ -737,7 +745,10 @@ tileStyleDialog.innerHTML = `
                 <select name="bodyFont" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-900 p-2"></select>
             </label>
         </div>
-        <fieldset class="space-y-2">
+        <fieldset class="space-y-2" data-sizes>
+            <legend class="text-sm font-medium">Text size</legend>
+        </fieldset>
+        <fieldset class="space-y-2" data-colors>
             <legend class="text-sm font-medium">Colors</legend>
         </fieldset>
         <div class="max-h-32 overflow-auto rounded-lg border border-zinc-700 p-3" data-preview>
@@ -770,6 +781,47 @@ for (const name of ['titleFont', 'bodyFont']) {
     });
 }
 
+const tileSizeFields = [
+    ['titleSize', 'Title size', 18],
+    ['bodySize', 'Body size', 14],
+].map(([key, label, defaultSize]) => {
+    const row = document.createElement('div');
+    row.className = 'space-y-1 text-sm';
+    row.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+            <label for="${key}">${label}</label>
+            <div class="flex items-center gap-2">
+                <output for="${key}"></output>
+                <button type="button" class="px-1 text-blue-300" aria-label="Reset ${label.toLowerCase()}">Default</button>
+            </div>
+        </div>
+        <input id="${key}" type="range" min="${minTileTextSize}" max="${maxTileTextSize}" class="w-full">
+    `;
+    const input = row.querySelector('input');
+    const output = row.querySelector('output');
+
+    function showSize(size = defaultSize) {
+        input.value = size;
+        output.value = `${input.value} px`;
+    }
+
+    function updateSize() {
+        const size = input.valueAsNumber;
+        if (size === defaultSize) delete textStyleDraft[key];
+        else textStyleDraft[key] = size;
+        showSize(size);
+        renderStylePreview();
+    }
+
+    input.addEventListener('input', updateSize);
+    row.querySelector('button').addEventListener('click', () => {
+        input.value = defaultSize;
+        updateSize();
+    });
+    tileStyleForm.querySelector('[data-sizes]').append(row);
+    return { key, showSize };
+});
+
 const tileColorFields = [
     ['titleColor', 'Title color', tile => legacyTitleColors[tile.color] ?? '#a1a1aa'],
     ['bodyColor', 'Body color', () => '#a1a1aa'],
@@ -795,7 +847,7 @@ const tileColorFields = [
         input.value = defaultColor(styleTile);
         renderStylePreview();
     });
-    tileStyleForm.querySelector('fieldset').append(row);
+    tileStyleForm.querySelector('[data-colors]').append(row);
     return { key, input, defaultColor };
 });
 
@@ -808,6 +860,9 @@ function openTileStyle(tile) {
     textStyleDraft = { ...tile.textStyle };
     for (const key of ['titleFont', 'bodyFont']) {
         tileStyleForm.elements[key].value = textStyleDraft[key] ?? '';
+    }
+    for (const { key, showSize } of tileSizeFields) {
+        showSize(textStyleDraft[key]);
     }
     for (const { key, input, defaultColor } of tileColorFields) {
         input.value = textStyleDraft[key] ?? defaultColor(tile);
