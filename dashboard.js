@@ -565,6 +565,7 @@ const defaultAppearance = {
     subtitle: 'Personal Dashboard',
     tileOpacity: 100,
     backgroundDimming: 72,
+    mooseCursor: true,
 };
 let appearance = { ...defaultAppearance };
 const pageHeading = document.querySelector('header h1');
@@ -590,6 +591,7 @@ headerEditor.addEventListener('input', event => {
 });
 
 function renderAppearance() {
+    document.documentElement.toggleAttribute('data-moose-cursor', appearance.mooseCursor);
     pageHeading.textContent = appearance.title;
     pageHeading.hidden = isEditing || !appearance.title;
     pageSubtitle.textContent = appearance.subtitle;
@@ -633,6 +635,10 @@ appearanceDialog.innerHTML = `
             </div>
             <input id="backgroundDimming" name="backgroundDimming" type="range" min="0" max="100" class="w-full">
         </div>
+        <label class="flex items-center gap-2 text-sm">
+            <input name="mooseCursor" type="checkbox" class="h-4 w-4 accent-emerald-500">
+            Moose cursor
+        </label>
         <div class="flex justify-end gap-2">
             <button type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
             <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply appearance</button>
@@ -642,6 +648,13 @@ appearanceDialog.innerHTML = `
 document.body.append(appearanceDialog);
 
 const appearanceForm = appearanceDialog.querySelector('form');
+const mooseCursorField = appearanceForm.elements.mooseCursor;
+mooseCursorField.addEventListener('change', () => {
+    document.documentElement.toggleAttribute('data-moose-cursor', mooseCursorField.checked);
+});
+appearanceDialog.addEventListener('close', () => {
+    document.documentElement.toggleAttribute('data-moose-cursor', appearance.mooseCursor);
+});
 
 function updateAppearanceSliders() {
     for (const output of appearanceForm.querySelectorAll('output')) {
@@ -659,6 +672,7 @@ appearanceForm.addEventListener('submit', event => {
         subtitle: fields.subtitle.value.trim(),
         tileOpacity: fields.tileOpacity.valueAsNumber,
         backgroundDimming: fields.backgroundDimming.valueAsNumber,
+        mooseCursor: mooseCursorField.checked,
     };
     appearanceDialog.close();
     renderTiles();
@@ -667,7 +681,11 @@ appearanceForm.addEventListener('submit', event => {
 const appearanceButton = galleryButton(
     'Appearance', 'Appearance', backgroundButton.className,
     () => {
-        for (const [field, value] of Object.entries(appearance)) appearanceForm.elements[field].value = value;
+        for (const [field, value] of Object.entries(appearance)) {
+            const input = appearanceForm.elements[field];
+            if (input.type === 'checkbox') input.checked = value;
+            else input.value = value;
+        }
         updateAppearanceSliders();
         appearanceDialog.showModal();
     },
