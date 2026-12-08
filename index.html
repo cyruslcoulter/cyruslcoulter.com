@@ -185,10 +185,15 @@
             const source = document.referrer ? new URL(document.referrer).hostname : '';
             fetch('/api/visitors', {
                 method: 'POST',
-                credentials: 'omit',
+                credentials: 'same-origin',
                 keepalive: true,
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: crypto.randomUUID?.(), page: location.pathname, source }),
+                body: JSON.stringify({
+                    id: crypto.randomUUID?.(),
+                    page: location.pathname,
+                    source,
+                    privacy: navigator.globalPrivacyControl === true || navigator.doNotTrack === '1',
+                }),
             }).catch(() => {});
         }
         if (document.prerendering) {
@@ -334,5 +339,8 @@
         });
         logDialog.addEventListener('close', analytics.close);
     </script>
+    <footer class="max-w-6xl mx-auto text-xs text-zinc-400">
+        <a href="/privacy.html" class="underline">Privacy</a>
+    </footer>
 </body>
 </html>

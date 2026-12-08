@@ -36,8 +36,10 @@ export function mountVisitorAnalytics(root, { onLock, onUnauthorized } = {}) {
                 <div><dt>Page views</dt><dd data-total></dd></div>
                 <div><dt>Unique IPs</dt><dd data-unique></dd></div>
                 <div><dt>Countries</dt><dd data-countries></dd></div>
+                <div><dt>Recognized browsers</dt><dd data-browsers></dd></div>
+                <div><dt>Returning views</dt><dd data-returning></dd></div>
             </dl>
-            <p class="analytics-note">Unique IPs approximate visitors. Several people can share one address.</p>
+            <p class="analytics-note">Unique IPs approximate visitors. Browser counts cover U.S. traffic with browser recognition enabled.</p>
             <section class="analytics-card">
                 <h3>Daily traffic (UTC)</h3>
                 <ol data-chart class="analytics-chart"></ol>
@@ -55,6 +57,7 @@ export function mountVisitorAnalytics(root, { onLock, onUnauthorized } = {}) {
                             <th scope="col">Device</th>
                             <th scope="col">Browser</th>
                             <th scope="col">OS</th>
+                            <th scope="col">Browser visit</th>
                             <th scope="col">IP address</th>
                         </tr></thead>
                         <tbody data-visits></tbody>
@@ -111,7 +114,7 @@ export function mountVisitorAnalytics(root, { onLock, onUnauthorized } = {}) {
         chart.replaceChildren();
         rankings.replaceChildren();
         visits.replaceChildren();
-        for (const field of ['total', 'unique', 'countries', 'page']) get(field).textContent = '';
+        for (const field of ['total', 'unique', 'countries', 'browsers', 'returning', 'page']) get(field).textContent = '';
         showStatus();
         updateButtons();
     }
@@ -120,6 +123,8 @@ export function mountVisitorAnalytics(root, { onLock, onUnauthorized } = {}) {
         get('total').textContent = number.format(total);
         get('unique').textContent = number.format(summary.uniqueIPs);
         get('countries').textContent = number.format(summary.countries);
+        get('browsers').textContent = number.format(summary.browsers);
+        get('returning').textContent = number.format(summary.returningViews);
 
         const peak = Math.max(1, ...summary.daily.map(day => day.views));
         chart.replaceChildren(...summary.daily.map(({ date, views }) => {
@@ -157,7 +162,9 @@ export function mountVisitorAnalytics(root, { onLock, onUnauthorized } = {}) {
             const browser = [visit.browser, visit.browserVersion].filter(Boolean).join(' ');
             for (const value of [
                 timeFormat.format(new Date(visit.time)), visit.page || '/', visit.source || 'Unavailable',
-                location || 'Unknown', visit.device || 'Unknown', browser || 'Unknown', visit.os || 'Unknown', visit.ip,
+                location || 'Unknown', visit.device || 'Unknown', browser || 'Unknown', visit.os || 'Unknown',
+                visit.returning === true ? 'Returning' : visit.returning === false ? 'New' : 'Unknown',
+                visit.ip,
             ]) row.append(textNode('td', value));
             return row;
         }));
