@@ -901,6 +901,13 @@ tileGridStyle.textContent = `
     #grid.tile-grid-dragging { overflow: clip; }
     #grid > .tile { min-width: 0; }
     #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
+    #grid.tile-grid-editing > .tile[data-tile-hidden] { border-color: #fbbf24; }
+    .tile-editor-actions {
+        position: absolute; bottom: .5rem; left: .75rem; right: 1.65rem;
+        display: flex; flex-wrap: wrap; gap: .15rem .35rem;
+    }
+    .tile-editor-actions > button { font-size: .7rem; }
+    [data-tile-hidden] .tile-visibility { color: #fde68a; }
     .tile-editor-tools {
         position: absolute; top: 3px; left: 1rem; right: 1.5rem;
         display: flex; align-items: center; gap: .25rem;
@@ -929,7 +936,7 @@ function placeTileCards() {
     grid.style.gridTemplateColumns = `repeat(${tileColumns}, minmax(0, 1fr))`;
 
     // Use the saved coordinates where they fit. Narrow screens pack the same tiles in order.
-    const usePositions = tiles.every(tile => !tile.position ||
+    const usePositions = [...tileCards.keys()].every(tile => !tile.position ||
         tile.position.column + Math.min(tile.w, tileColumns) - 1 <= tileColumns);
     for (const [tile, card] of tileCards) {
         const span = Math.max(1, Math.min(tile.w, tileColumns));
@@ -1266,6 +1273,7 @@ function renderTiles() {
     grid.classList.toggle('tile-grid-editing', isEditing);
     tileCards.clear();
     for (const tile of tiles) {
+        if (tile.hidden && !isEditing) continue;
         const card = document.createElement('div');
         card.className = isEditing ? 'tile tile-edit-mode' : 'tile';
         card.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
@@ -1300,9 +1308,22 @@ function renderTiles() {
             imageButton.addEventListener('click', () => openPhotoEditor(tile));
 
             const tileActions = document.createElement('div');
-            tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
+            tileActions.className = 'tile-editor-actions';
             const styleButton = galleryButton('Style', 'Style', linkButton.className, () => openTileStyle(tile));
-            tileActions.append(linkButton, imageButton, styleButton);
+            const visibilityButton = galleryButton('', '', linkButton.className + ' tile-visibility', () => {
+                if (tile.hidden) delete tile.hidden;
+                else tile.hidden = true;
+                updateVisibility();
+            });
+            function updateVisibility() {
+                const action = tile.hidden ? 'Show' : 'Hide';
+                card.toggleAttribute('data-tile-hidden', Boolean(tile.hidden));
+                visibilityButton.textContent = action;
+                visibilityButton.setAttribute('aria-label', `${action} ${tile.title || 'tile'}`);
+                visibilityButton.title = tile.hidden ? 'Show this tile on the public site' : 'Hide this tile from the public site';
+            }
+            updateVisibility();
+            tileActions.append(linkButton, imageButton, styleButton, visibilityButton);
             card.append(tileActions);
 
             const moveHandle = document.createElement('button');
