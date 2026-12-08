@@ -1083,33 +1083,21 @@ new ResizeObserver(() => {
 }).observe(grid);
 
 const instagramProfile = 'https://www.instagram.com/cyrus_coulter/';
-const instagramPreview = document.createElement('dialog');
-instagramPreview.style.cssText = linkDialog.style.cssText;
-instagramPreview.style.width = 'min(32rem, calc(100% - 2rem))';
-instagramPreview.setAttribute('aria-label', 'Instagram post');
-instagramPreview.innerHTML = `
-    <form method="dialog" class="flex justify-end mb-2"><button class="rounded bg-zinc-700 px-3 py-1">Close</button></form>
-    <div data-embed></div>
-    <a class="text-blue-300 underline" target="_blank" rel="noopener noreferrer">Open on Instagram</a>
-`;
-document.body.append(instagramPreview);
-const instagramEmbed = instagramPreview.querySelector('[data-embed]');
-instagramPreview.addEventListener('close', () => instagramEmbed.replaceChildren());
 
 function instagramPostLink(value) {
     const match = /^https:\/\/(?:www\.)?instagram\.com\/(p|reel|tv)\/([\w-]{1,32})\/?(?:[?#].*)?$/i.exec(value.trim());
     return match ? 'https://www.instagram.com/' + match[1].toLowerCase() + '/' + match[2] + '/' : null;
 }
 
-function openInstagramPost(url) {
+function showInstagramPost(media, url, focus = false) {
     const frame = document.createElement('iframe');
-    frame.title = 'Instagram post by @cyrus_coulter';
+    frame.title = 'Embedded Instagram post';
     frame.referrerPolicy = 'no-referrer';
-    frame.className = 'w-full h-[65dvh] border-0';
+    frame.loading = focus ? 'eager' : 'lazy';
+    if ('credentialless' in frame) frame.credentialless = true;
     frame.src = url + 'embed/';
-    instagramPreview.querySelector('a').href = url;
-    instagramEmbed.replaceChildren(frame);
-    instagramPreview.showModal();
+    media.replaceChildren(frame);
+    if (focus) frame.focus();
 }
 
 let latestInstagramRequest;
@@ -1123,32 +1111,48 @@ function fetchLatestInstagram() {
 }
 
 async function renderInstagram(tile, card, content) {
+    const floating = document.createElement('div');
+    floating.className = 'instagram-card';
     const link = document.createElement('a');
     link.href = instagramProfile;
     link.textContent = '@cyrus_coulter';
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.className = 'text-blue-300 underline text-sm self-start';
-    const row = document.createElement('div');
-    row.className = 'flex items-center flex-wrap gap-x-3 gap-y-1 text-sm';
-    row.append(link);
-    card.append(row);
+    link.className = 'instagram-account';
+    floating.append(link);
+    card.append(floating);
     const manual = tile.instagram.post;
     const post = manual ? { url: manual } : (await fetchLatestInstagram())?.post;
     const url = post && instagramPostLink(post.url);
-    if (!url || !card.isConnected && !manual) return;
+    if (!card.isConnected && !manual) return;
+    if (!url) {
+        if (isEditing) {
+            const setup = galleryButton('Add a post link', 'Add a post link', 'instagram-show instagram-setup', () => openTileKind(tile));
+            floating.prepend(setup);
+        }
+        return;
+    }
     link.href = url;
-    row.append(galleryButton('Load Instagram post', 'Load post', 'text-blue-300 underline', () => openInstagramPost(url)));
-    if (isEditing || manual) return;
-    if (!tile.content && post.caption) content.textContent = post.caption;
-    if (post.image === '/api/instagram?image=1' && !tilePhotos(tile).length) {
+    link.title = 'Open on Instagram';
+    floating.classList.add('instagram-card-has-post');
+
+    const media = document.createElement('div');
+    media.className = 'instagram-media';
+    const show = galleryButton('Show Instagram post', 'Show post', 'instagram-show', () => showInstagramPost(media, url, true));
+    media.append(show);
+    floating.insertBefore(media, link);
+
+    if (!isEditing && !tile.content && post.caption) content.textContent = post.caption;
+    if (!isEditing && post.image === '/api/instagram?image=1') {
         const preview = document.createElement('img');
         preview.src = post.image;
-        preview.alt = '';
+        preview.alt = 'Preview of the Instagram post';
         preview.loading = 'lazy';
-        preview.className = 'w-full flex-1 min-h-0 object-contain rounded-lg mt-2';
         preview.addEventListener('error', () => preview.remove(), { once: true });
-        row.before(preview);
+        media.prepend(preview);
+    } else if (!isEditing && 'credentialless' in HTMLIFrameElement.prototype &&
+        navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1') {
+        showInstagramPost(media, url);
     }
 }
 
