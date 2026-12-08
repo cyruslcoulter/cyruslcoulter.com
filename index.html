@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyrus L Coulter | Dashboard</title>
     <link rel="stylesheet" href="/visitor-analytics.css">
+    <link rel="stylesheet" href="/visitor-messages.css">
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #0a0a0a; color: #ededed; font-family: 'Inter', sans-serif; overflow-x: hidden; }
@@ -209,6 +210,35 @@
         </div>
     </div>
 
+    <button id="messageLauncher" type="button" aria-haspopup="dialog">Message me</button>
+    <dialog id="messageDialog" aria-labelledby="messageTitle">
+        <header class="message-heading">
+            <h2 id="messageTitle">Message me</h2>
+            <button type="button" data-message-close>Close</button>
+        </header>
+        <form>
+            <fieldset>
+                <label>Name <span>(optional)</span>
+                    <input name="name" type="text" autocomplete="name" maxlength="80">
+                </label>
+                <label>Email <span>(optional, for a reply)</span>
+                    <input name="email" type="email" autocomplete="email" maxlength="254">
+                </label>
+                <label hidden>Leave this input blank
+                    <input name="website" type="text" autocomplete="off" tabindex="-1">
+                </label>
+                <label>Message
+                    <textarea name="message" rows="4" maxlength="2000" required></textarea>
+                </label>
+                <div class="message-submit">
+                    <span data-message-count>0 / 2,000</span>
+                    <button type="submit">Send message</button>
+                </div>
+            </fieldset>
+            <p data-message-status role="status"></p>
+        </form>
+    </dialog>
+
     <dialog id="ownerDialog" aria-labelledby="ownerTitle">
         <form id="ownerForm">
             <h2 id="ownerTitle" class="text-lg font-semibold">Edit Layout</h2>
@@ -283,7 +313,7 @@
                 <button type="submit" autofocus>Close</button>
             </form>
         </div>
-        <div data-visitor-analytics></div>
+        <div data-visitor-log></div>
     </dialog>
 
     <script>
@@ -436,19 +466,22 @@
         });
     </script>
     <script type="module">
-        import { mountVisitorAnalytics } from '/visitor-analytics.js';
+        import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js';
+
+        mountMessageForm(document.getElementById('messageLauncher'), document.getElementById('messageDialog'));
 
         const logButton = document.getElementById('visitorLogBtn');
         const logDialog = document.getElementById('visitorLogDialog');
-        const analytics = mountVisitorAnalytics(logDialog.querySelector('[data-visitor-analytics]'), {
+        const visitorLog = mountVisitorLog(logDialog.querySelector('[data-visitor-log]'), {
             onLock: () => logDialog.close(),
+            ownerVerified: true,
         });
         logButton.addEventListener('click', () => {
             if (!ownerPassword) return;
             logDialog.showModal();
-            analytics.open(ownerPassword);
+            visitorLog.open(ownerPassword);
         });
-        logDialog.addEventListener('close', analytics.close);
+        logDialog.addEventListener('close', visitorLog.close);
     </script>
     <footer class="max-w-6xl mx-auto text-xs text-zinc-400">
         <a href="/privacy.html" class="underline">Privacy</a>
