@@ -177,7 +177,7 @@ function normalizeTiles(tiles) {
     const normalized = [];
     for (const tile of tiles) {
         if (!tile || typeof tile !== 'object') return null;
-        const { id, title, content, w, h, color, image, gallery } = tile;
+        const { id, title, content, w, h, color, image, gallery, position } = tile;
         if (
             !Number.isSafeInteger(id) || id < 1 || ids.has(id) ||
             typeof title !== 'string' || typeof content !== 'string' ||
@@ -187,6 +187,13 @@ function normalizeTiles(tiles) {
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
+        if (position !== undefined) {
+            const { column, row } = position ?? {};
+            if (![column, row].every(value => Number.isInteger(value) && value >= 1 && value <= 10000)) {
+                return null;
+            }
+            entry.position = { column, row };
+        }
         if (tile.textStyle !== undefined) {
             const textStyle = normalizeTileTextStyle(tile.textStyle);
             if (!textStyle) return null;
