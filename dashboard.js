@@ -1078,6 +1078,154 @@ new ResizeObserver(() => {
     }
 }).observe(grid);
 
+const instagramProfile = 'https://www.instagram.com/cyrus_coulter/';
+const instagramPreview = document.createElement('dialog');
+instagramPreview.style.cssText = linkDialog.style.cssText;
+instagramPreview.style.width = 'min(32rem, calc(100% - 2rem))';
+instagramPreview.setAttribute('aria-label', 'Instagram post');
+instagramPreview.innerHTML = `
+    <form method="dialog" class="flex justify-end mb-2"><button class="rounded bg-zinc-700 px-3 py-1">Close</button></form>
+    <div data-embed></div>
+    <a class="text-blue-300 underline" target="_blank" rel="noopener noreferrer">Open on Instagram</a>
+`;
+document.body.append(instagramPreview);
+const instagramEmbed = instagramPreview.querySelector('[data-embed]');
+instagramPreview.addEventListener('close', () => instagramEmbed.replaceChildren());
+
+function instagramPostLink(value) {
+    const match = /^https:\/\/(?:www\.)?instagram\.com\/(p|reel|tv)\/([\w-]{1,32})\/?(?:[?#].*)?$/i.exec(value.trim());
+    return match ? 'https://www.instagram.com/' + match[1].toLowerCase() + '/' + match[2] + '/' : null;
+}
+
+function openInstagramPost(url) {
+    const frame = document.createElement('iframe');
+    frame.title = 'Instagram post by @cyrus_coulter';
+    frame.referrerPolicy = 'no-referrer';
+    frame.className = 'w-full h-[65dvh] border-0';
+    frame.src = url + 'embed/';
+    instagramPreview.querySelector('a').href = url;
+    instagramEmbed.replaceChildren(frame);
+    instagramPreview.showModal();
+}
+
+let latestInstagramRequest;
+function fetchLatestInstagram() {
+    if (!latestInstagramRequest) {
+        latestInstagramRequest = fetch('/api/instagram', { signal: AbortSignal.timeout(10000) })
+            .then(response => response.ok ? response.json() : null)
+            .catch(() => null);
+    }
+    return latestInstagramRequest;
+}
+
+async function renderInstagram(tile, card, content) {
+    const link = document.createElement('a');
+    link.href = instagramProfile;
+    link.textContent = '@cyrus_coulter';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.className = 'text-blue-300 underline text-sm self-start';
+    const row = document.createElement('div');
+    row.className = 'flex items-center flex-wrap gap-x-3 gap-y-1 text-sm';
+    row.append(link);
+    card.append(row);
+    const manual = tile.instagram.post;
+    const post = manual ? { url: manual } : (await fetchLatestInstagram())?.post;
+    const url = post && instagramPostLink(post.url);
+    if (!url || !card.isConnected && !manual) return;
+    link.href = url;
+    row.append(galleryButton('Load Instagram post', 'Load post', 'text-blue-300 underline', () => openInstagramPost(url)));
+    if (isEditing || manual) return;
+    if (!tile.content && post.caption) content.textContent = post.caption;
+    if (post.image === '/api/instagram?image=1') {
+        const preview = document.createElement('img');
+        preview.src = post.image;
+        preview.alt = '';
+        preview.loading = 'lazy';
+        preview.className = 'w-full flex-1 min-h-0 object-contain rounded-lg mt-2';
+        preview.addEventListener('error', () => preview.remove(), { once: true });
+        row.before(preview);
+    }
+}
+
+const tileKindDialog = document.createElement('dialog');
+tileKindDialog.style.cssText = linkDialog.style.cssText;
+tileKindDialog.setAttribute('aria-labelledby', 'tileKindTitle');
+tileKindDialog.innerHTML = `
+    <form class="space-y-4">
+        <h2 id="tileKindTitle" class="text-lg font-semibold">Add tile</h2>
+        <div class="text-sm">
+            <label for="tile-kind-type">Tile type</label>
+            <select id="tile-kind-type" name="type" class="mt-1 w-full rounded bg-zinc-900 p-2">
+                <option value="standard">Standard tile</option>
+                <option value="instagram">Instagram post</option>
+            </select>
+        </div>
+        <div data-instagram-options class="text-sm" hidden>
+            <label for="tile-kind-post">Instagram post or reel link</label>
+            <input id="tile-kind-post" name="post" type="url" maxlength="500" aria-describedby="tile-kind-help" class="mt-1 w-full rounded bg-zinc-900 p-2">
+            <p id="tile-kind-help" class="mt-1 text-zinc-400">Leave blank to use the latest post from @cyrus_coulter when connected.</p>
+        </div>
+        <div class="flex justify-end gap-2">
+            <button type="button" data-cancel class="rounded px-3 py-2">Cancel</button>
+            <button type="submit" class="rounded bg-emerald-600 px-3 py-2 text-white">Add tile</button>
+        </div>
+    </form>
+`;
+document.body.append(tileKindDialog);
+const kindForm = tileKindDialog.querySelector('form');
+const kindSelect = kindForm.elements.type;
+const postInput = kindForm.elements.post;
+const kindTitle = tileKindDialog.querySelector('h2');
+const kindSubmit = kindForm.querySelector('[type="submit"]');
+let instagramTile;
+
+function syncTileKind() {
+    const showPost = kindSelect.value === 'instagram';
+    postInput.disabled = !showPost;
+    kindForm.querySelector('[data-instagram-options]').hidden = !showPost;
+    postInput.setCustomValidity('');
+}
+
+function openTileKind(tile) {
+    instagramTile = tile;
+    kindForm.reset();
+    kindSelect.disabled = Boolean(tile);
+    kindSelect.value = tile ? 'instagram' : 'standard';
+    postInput.value = tile?.instagram?.post ?? '';
+    kindTitle.textContent = tile ? 'Instagram post' : 'Add tile';
+    kindSubmit.textContent = tile ? 'Apply post' : 'Add tile';
+    syncTileKind();
+    tileKindDialog.showModal();
+}
+
+kindSelect.addEventListener('change', syncTileKind);
+postInput.addEventListener('input', () => postInput.setCustomValidity(''));
+kindForm.querySelector('[data-cancel]').addEventListener('click', () => tileKindDialog.close());
+kindForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const instagram = kindSelect.value === 'instagram';
+    const typed = instagram ? postInput.value.trim() : '';
+    const post = typed ? instagramPostLink(typed) : null;
+    if (typed && !post) {
+        postInput.setCustomValidity('Enter an Instagram post or reel link.');
+        postInput.reportValidity();
+        return;
+    }
+
+    if (instagramTile) instagramTile.instagram = post ? { post } : {};
+    else {
+        let id = Date.now();
+        while (tiles.some(tile => tile.id === id)) id++;
+        const tile = { id, title: instagram ? 'Instagram' : 'New Tile', content: instagram ? '' : 'New Content',
+            w: instagram ? 2 : 1, h: instagram ? 2 : 1, color: 'text-zinc-400' };
+        if (instagram) tile.instagram = post ? { post } : {};
+        tiles.push(tile);
+    }
+    tileKindDialog.close();
+    renderTiles();
+});
+
 function renderTiles() {
     cancelTileGesture?.();
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
@@ -1100,7 +1248,8 @@ function renderTiles() {
         renderTileText(content, tile.content);
         applyTileTextStyle(title, content, tile.textStyle);
         card.append(title, content);
-        renderGallery(tile, card);
+        if (tile.instagram) renderInstagram(tile, card, content);
+        else renderGallery(tile, card);
 
         if (isEditing) {
             title.contentEditable = 'plaintext-only';
@@ -1116,8 +1265,8 @@ function renderTiles() {
             const imageButton = document.createElement('button');
             imageButton.type = 'button';
             imageButton.className = linkButton.className;
-            imageButton.textContent = 'Photos';
-            imageButton.addEventListener('click', () => openPhotoEditor(tile));
+            imageButton.textContent = tile.instagram ? 'Post' : 'Photos';
+            imageButton.addEventListener('click', () => tile.instagram ? openTileKind(tile) : openPhotoEditor(tile));
 
             const tileActions = document.createElement('div');
             tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
@@ -1259,12 +1408,7 @@ editButton.addEventListener('click', async () => {
     }
 });
 
-addButton.addEventListener('click', () => {
-    let id = Date.now();
-    while (tiles.some(tile => tile.id === id)) id++;
-    tiles.push({ id, title: 'New Tile', content: 'New Content', w: 1, h: 1, color: 'text-zinc-400' });
-    renderTiles();
-});
+addButton.addEventListener('click', () => openTileKind());
 
 importButton.addEventListener('click', () => {
     if (legacyTiles !== null && confirm('Replace this editing draft with the layout saved in this browser?')) {

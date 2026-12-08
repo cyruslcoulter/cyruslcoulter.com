@@ -6,6 +6,9 @@ const daySeconds = 86400;
 const retentionDays = 7;
 const pageSize = 50;
 const prefix = 'dashboard:{visitors-production}:';
+const browserCookie = '__Secure-cc_browser';
+const preferenceCookie = '__Secure-cc_analytics_off';
+const browserCookieAge = 30 * daySeconds;
 const sourceUnknown = 'Direct / unknown';
 const reportGroups = ['pages', 'sources', 'locations', 'devices', 'browsers', 'systems'];
 
@@ -26,9 +29,12 @@ const summarizeVisits = `
     local lengths = {}
     local addresses = {}
     local countries = {}
+    local browsers = {}
     local groups = {{}, {}, {}, {}, {}, {}}
     local addressCount = 0
     local countryCount = 0
+    local browserCount = 0
+    local returningViews = 0
 
     for _, key in ipairs(KEYS) do
         local length = redis.call('LLEN', key)
@@ -45,6 +51,11 @@ const summarizeVisits = `
                         countries[visit.country] = true
                         countryCount = countryCount + 1
                     end
+                    if visit.browserKey and not browsers[visit.browserKey] then
+                        browsers[visit.browserKey] = true
+                        browserCount = browserCount + 1
+                    end
+                    if visit.returning == true then returningViews = returningViews + 1 end
 
                     local location = {}
                     for _, field in ipairs({'city', 'region', 'country'}) do
@@ -78,7 +89,7 @@ const summarizeVisits = `
         while #values > 6 do table.remove(values) end
         table.insert(rankings, values)
     end
-    return {lengths, addressCount, countryCount, rankings}
+    return {lengths, addressCount, countryCount, rankings, browserCount, returningViews}
 `;
 
 const readPage = `
@@ -227,14 +238,53 @@ async function visitDetails(request) {
     return details && typeof details === 'object' && !Array.isArray(details) ? details : null;
 }
 
+function readCookie(request, name) {
+    for (const cookie of (request.headers.get('Cookie') || '').split(';')) {
+        const part = cookie.trim();
+        if (part.startsWith(name + '=')) return part.slice(name.length + 1);
+    }
+    return '';
+}
+
+function setBrowserCookie(response, name, value, age) {
+    response.headers.append('Set-Cookie', `${name}=${value}; Max-Age=${age}; Path=/api/visitors; Secure; HttpOnly; SameSite=Lax`);
+}
+
+function browserRecognition(request, details, country, password) {
+    const current = readCookie(request, browserCookie);
+    const blocked = country !== 'US' || details.privacy === true ||
+        request.headers.get('Sec-GPC') === '1' || request.headers.get('DNT') === '1' ||
+        Boolean(readCookie(request, preferenceCookie));
+    if (blocked) return { clear: Boolean(current) };
+
+    // Sign the random identifier so an arbitrary supplied cookie cannot mark a view as returning.
+    const sign = id => createHmac('sha256', password).update('analytics-cookie:' + id).digest('hex');
+    const match = /^([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(current);
+    const returning = Boolean(match && timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(sign(match[1]), 'hex')));
+    const id = returning ? match[1] : randomUUID().replaceAll('-', '');
+    return {
+        browserKey: createHash('sha256').update(id).digest('hex'),
+        returning,
+        cookie: returning ? undefined : `${id}.${sign(id)}`,
+    };
+}
+
 export async function POST(request) {
     const url = new URL(request.url);
     const password = ownerPassword();
     const origin = request.headers.get('Origin');
     const fromPage = origin ? origin === url.origin : request.headers.get('Sec-Fetch-Site') === 'same-origin';
-    if (!siteHosts.has(url.hostname) || !fromPage || !password) {
-        return new Response(null, { status: 204, headers });
+    const changePreference = url.searchParams.get('browser-recognition') === 'off';
+    if (!siteHosts.has(url.hostname) || !fromPage) {
+        return new Response(null, { status: changePreference ? 403 : 204, headers });
     }
+    if (changePreference) {
+        const response = new Response(null, { status: 204, headers });
+        setBrowserCookie(response, browserCookie, '', 0);
+        setBrowserCookie(response, preferenceCookie, '1', 365 * daySeconds);
+        return response;
+    }
+    if (!password) return new Response(null, { status: 204, headers });
 
     const ip = (request.headers.get('x-vercel-forwarded-for') ||
         request.headers.get('x-forwarded-for') || '').trim();
@@ -252,6 +302,7 @@ export async function POST(request) {
     const day = utcDay(now);
     const country = request.headers.get('x-vercel-ip-country') || '';
     const region = request.headers.get('x-vercel-ip-country-region') || '';
+    const recognition = browserRecognition(request, details, country, password);
     const id = typeof details.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(details.id)
         ? details.id.toLowerCase()
         : randomUUID();
@@ -263,17 +314,22 @@ export async function POST(request) {
         country: /^[A-Z]{2}$/i.test(country) ? country.toUpperCase() : '',
         page: readPath(request, url.origin, details.page),
         source: readSource(details.source),
+        browserKey: recognition.browserKey,
+        returning: recognition.returning,
         ...readDevice(request.headers),
     };
     const visitorKey = createHmac('sha256', password).update(ip).digest('hex');
 
     try {
-        await redis([
+        const recorded = await redis([
             'EVAL', appendVisit, 3, prefix + day,
             prefix + 'event:' + id, prefix + 'rate:' + visitorKey,
             JSON.stringify(visit), (day + retentionDays) * daySeconds,
         ]);
-        return new Response(null, { status: 204, headers });
+        const response = new Response(null, { status: 204, headers });
+        if (recognition.clear) setBrowserCookie(response, browserCookie, '', 0);
+        if (recorded === 1 && recognition.cookie) setBrowserCookie(response, browserCookie, recognition.cookie, browserCookieAge);
+        return response;
     } catch {
         return new Response(null, { status: 503, headers });
     }
@@ -308,12 +364,15 @@ async function analyticsData(params) {
     } else {
         const count = params.get('days') === '1' ? 1 : retentionDays;
         const keys = visitKeys(day, count);
-        const [lengths, uniqueIPs, countries, rankings] = await redis(['EVAL', summarizeVisits, keys.length, ...keys]);
+        const [lengths, uniqueIPs, countries, rankings, browsers, returningViews] =
+            await redis(['EVAL', summarizeVisits, keys.length, ...keys]);
         snapshot = { day, lengths };
         snapshotToken = Buffer.from(JSON.stringify(snapshot)).toString('base64url');
         summary = {
             uniqueIPs,
             countries,
+            browsers,
+            returningViews,
             daily: lengths.map((views, index) => ({
                 date: new Date((day - index) * daySeconds * 1000).toISOString().slice(0, 10),
                 views,
@@ -327,7 +386,11 @@ async function analyticsData(params) {
     const entries = total ? await redis(['EVAL', readPage, keys.length, ...keys, offset, pageSize, ...snapshot.lengths]) : [];
     if (!entries) return reply({ error: 'The report expired. Refresh to load the latest visits.' }, 409);
     return reply({
-        visits: entries.map(entry => JSON.parse(entry)),
+        visits: entries.map(entry => {
+            const visit = JSON.parse(entry);
+            delete visit.browserKey;
+            return visit;
+        }),
         total, offset, pageSize, snapshot: snapshotToken, summary,
     });
 }

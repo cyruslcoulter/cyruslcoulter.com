@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { normalizeInstagramPost } from './instagram.mjs';
 
 const maxLayoutBytes = 2 * 1024 * 1024;
 const maxImageDataLength = 96 * 1024;
@@ -208,6 +209,16 @@ function normalizeTiles(tiles) {
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
+        if (tile.instagram !== undefined) {
+            if (!tile.instagram || typeof tile.instagram !== 'object' || Array.isArray(tile.instagram)) return null;
+            const post = tile.instagram.post;
+            if (post === undefined) entry.instagram = {};
+            else {
+                const url = normalizeInstagramPost(post);
+                if (!url) return null;
+                entry.instagram = { post: url };
+            }
+        }
         if (position !== undefined) {
             const { column, row } = position ?? {};
             if (![column, row].every(value => Number.isInteger(value) && value >= 1 && value <= 10000)) {
