@@ -901,12 +901,16 @@ tileGridStyle.textContent = `
     #grid.tile-grid-dragging { overflow: clip; }
     #grid > .tile { min-width: 0; }
     #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
-    .tile-move {
-        position: absolute; top: 3px; left: 1.25rem;
-        color: #bfdbfe; font-size: .7rem; line-height: 1;
-        background: #26344b; border-radius: .25rem; padding: .2rem .45rem;
-        cursor: grab; touch-action: none; user-select: none;
+    .tile-editor-tools {
+        position: absolute; top: 3px; left: 1rem; right: 1.5rem;
+        display: flex; align-items: center; gap: .25rem;
     }
+    .tile-move, .tile-instagram-action {
+        color: #bfdbfe; font-size: .7rem; line-height: 1;
+        background: #26344b; border-radius: .25rem; padding: .2rem .35rem;
+    }
+    .tile-move { cursor: grab; touch-action: none; user-select: none; }
+    .tile-instagram-action { cursor: pointer; }
     .tile-move:active { cursor: grabbing; }
     #grid > .tile-moving { z-index: 3; opacity: .65; }
     .tile-drop-preview {
@@ -1137,7 +1141,7 @@ async function renderInstagram(tile, card, content) {
     row.append(galleryButton('Load Instagram post', 'Load post', 'text-blue-300 underline', () => openInstagramPost(url)));
     if (isEditing || manual) return;
     if (!tile.content && post.caption) content.textContent = post.caption;
-    if (post.image === '/api/instagram?image=1') {
+    if (post.image === '/api/instagram?image=1' && !tilePhotos(tile).length) {
         const preview = document.createElement('img');
         preview.src = post.image;
         preview.alt = '';
@@ -1154,7 +1158,7 @@ tileKindDialog.setAttribute('aria-labelledby', 'tileKindTitle');
 tileKindDialog.innerHTML = `
     <form class="space-y-4">
         <h2 id="tileKindTitle" class="text-lg font-semibold">Add tile</h2>
-        <div class="text-sm">
+        <div data-tile-type class="text-sm">
             <label for="tile-kind-type">Tile type</label>
             <select id="tile-kind-type" name="type" class="mt-1 w-full rounded bg-zinc-900 p-2">
                 <option value="standard">Standard tile</option>
@@ -1166,7 +1170,8 @@ tileKindDialog.innerHTML = `
             <input id="tile-kind-post" name="post" type="url" maxlength="500" aria-describedby="tile-kind-help" class="mt-1 w-full rounded bg-zinc-900 p-2">
             <p id="tile-kind-help" class="mt-1 text-zinc-400">Leave blank to use the latest post from @cyrus_coulter when connected.</p>
         </div>
-        <div class="flex justify-end gap-2">
+        <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" data-remove-post class="rounded px-2 py-2 text-red-300" hidden>Remove post</button>
             <button type="button" data-cancel class="rounded px-3 py-2">Cancel</button>
             <button type="submit" class="rounded bg-emerald-600 px-3 py-2 text-white">Add tile</button>
         </div>
@@ -1178,6 +1183,7 @@ const kindSelect = kindForm.elements.type;
 const postInput = kindForm.elements.post;
 const kindTitle = tileKindDialog.querySelector('h2');
 const kindSubmit = kindForm.querySelector('[type="submit"]');
+const removePost = kindForm.querySelector('[data-remove-post]');
 let instagramTile;
 
 function syncTileKind() {
@@ -1190,11 +1196,12 @@ function syncTileKind() {
 function openTileKind(tile) {
     instagramTile = tile;
     kindForm.reset();
-    kindSelect.disabled = Boolean(tile);
+    kindForm.querySelector('[data-tile-type]').hidden = kindSelect.disabled = Boolean(tile);
     kindSelect.value = tile ? 'instagram' : 'standard';
     postInput.value = tile?.instagram?.post ?? '';
     kindTitle.textContent = tile ? 'Instagram post' : 'Add tile';
     kindSubmit.textContent = tile ? 'Apply post' : 'Add tile';
+    removePost.hidden = !tile?.instagram;
     syncTileKind();
     tileKindDialog.showModal();
 }
@@ -1202,6 +1209,12 @@ function openTileKind(tile) {
 kindSelect.addEventListener('change', syncTileKind);
 postInput.addEventListener('input', () => postInput.setCustomValidity(''));
 kindForm.querySelector('[data-cancel]').addEventListener('click', () => tileKindDialog.close());
+removePost.addEventListener('click', () => {
+    if (!instagramTile?.instagram) return;
+    delete instagramTile.instagram;
+    tileKindDialog.close();
+    renderTiles();
+});
 kindForm.addEventListener('submit', event => {
     event.preventDefault();
     const instagram = kindSelect.value === 'instagram';
@@ -1248,8 +1261,8 @@ function renderTiles() {
         renderTileText(content, tile.content);
         applyTileTextStyle(title, content, tile.textStyle);
         card.append(title, content);
+        renderGallery(tile, card);
         if (tile.instagram) renderInstagram(tile, card, content);
-        else renderGallery(tile, card);
 
         if (isEditing) {
             title.contentEditable = 'plaintext-only';
@@ -1265,8 +1278,8 @@ function renderTiles() {
             const imageButton = document.createElement('button');
             imageButton.type = 'button';
             imageButton.className = linkButton.className;
-            imageButton.textContent = tile.instagram ? 'Post' : 'Photos';
-            imageButton.addEventListener('click', () => tile.instagram ? openTileKind(tile) : openPhotoEditor(tile));
+            imageButton.textContent = 'Photos';
+            imageButton.addEventListener('click', () => openPhotoEditor(tile));
 
             const tileActions = document.createElement('div');
             tileActions.className = 'absolute bottom-2 left-4 flex gap-3';
@@ -1282,7 +1295,14 @@ function renderTiles() {
             moveHandle.title = 'Drag to move, or use the arrow keys';
             moveHandle.addEventListener('pointerdown', event => startTileGesture(event, tile, card));
             moveHandle.addEventListener('keydown', event => moveTileWithKey(event, tile));
-            card.append(moveHandle);
+            const editorTools = document.createElement('div');
+            editorTools.className = 'tile-editor-tools';
+            const instagramButton = galleryButton(
+                `Instagram for ${tile.title || 'tile'}`, 'Instagram', 'tile-instagram-action',
+                () => openTileKind(tile),
+            );
+            editorTools.append(moveHandle, instagramButton);
+            card.append(editorTools);
 
             const resizeHandle = document.createElement('div');
             resizeHandle.className = 'resizer';
