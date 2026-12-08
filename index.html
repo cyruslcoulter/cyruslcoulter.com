@@ -53,6 +53,7 @@
             min-height: 0;
             margin: .45rem 0 .15rem;
             overflow: hidden;
+            color-scheme: dark;
             color: #fafafa;
             background: #1c1820;
             border: 1px solid rgb(255 255 255 / .21);
@@ -79,7 +80,16 @@
             border: 0;
         }
         .instagram-media > img { object-fit: cover; }
-        .instagram-media > iframe { background: #fff; }
+        .instagram-media > iframe {
+            /* The site's dark account header replaces the embed's profile strip. */
+            --instagram-profile-height: 54px;
+            top: calc(-1 * var(--instagram-profile-height));
+            width: calc(100% + var(--instagram-scrollbar-width, 0px));
+            max-width: none;
+            height: calc(100% + var(--instagram-profile-height));
+            background: #18181b;
+            color-scheme: dark;
+        }
         .instagram-show {
             z-index: 1;
             padding: .3rem .65rem;
@@ -92,16 +102,21 @@
         }
         .instagram-setup { align-self: start; margin: .4rem .5rem 0; }
         .instagram-account {
-            display: block;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .4rem;
             flex-shrink: 0;
             overflow: hidden;
-            padding: .32rem .6rem;
+            padding: .45rem .65rem;
             color: #f5e9f4;
-            text-decoration: underline;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            background: #1c1820;
             font-size: .75rem;
+            font-weight: 600;
         }
+        .instagram-account:hover { background: #2b2430; }
+        .instagram-account > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .instagram-open { color: #d1c4d4; font-size: .7rem; }
         .resizer {
             width: 15px; height: 15px;
             background: #60a5fa;
@@ -264,7 +279,7 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=3" defer></script>
+    <script src="/dashboard.js?v=4" defer></script>
     <script type="module">
         import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js';
 
