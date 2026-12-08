@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { authorized, ownerPassword, redis } from '../lib/owner-storage.mjs';
 
 const siteHosts = new Set(['cyruslcoulter.com', 'www.cyruslcoulter.com']);
 const daySeconds = 86400;
@@ -121,39 +122,6 @@ const headers = {
 
 function reply(data, status = 200) {
     return Response.json(data, { status, headers });
-}
-
-function ownerPassword() {
-    const password = process.env.LAYOUT_ADMIN_PASSWORD;
-    return password && /^[\x21-\x7e]{32,256}$/.test(password) ? password : null;
-}
-
-function authorized(request, password) {
-    const digest = value => createHash('sha256').update(value).digest();
-    return timingSafeEqual(
-        digest(request.headers.get('Authorization') || ''),
-        digest(`Bearer ${password}`),
-    );
-}
-
-async function redis(command) {
-    const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-    if (!url || !token) throw new Error('Visitor storage is unavailable.');
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(command),
-        signal: AbortSignal.timeout(5000),
-        redirect: 'error',
-        cache: 'no-store',
-    });
-    const data = await response.json();
-    if (!response.ok || data.error || !Object.hasOwn(data, 'result')) {
-        throw new Error('Visitor storage is unavailable.');
-    }
-    return data.result;
 }
 
 function utcDay(now) {
@@ -428,6 +396,7 @@ const page = `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Visitor Log</title>
     <link rel="stylesheet" href="/visitor-analytics.css">
+    <link rel="stylesheet" href="/visitor-messages.css">
 </head>
 <body class="visitor-report">
     <main class="visitor-report-page">
@@ -440,10 +409,10 @@ const page = `<!doctype html>
                 <button type="submit">Unlock</button>
             </div>
         </form>
-        <div data-visitor-analytics></div>
+        <div data-visitor-log></div>
     </main>
     <script type="module">
-        import { mountVisitorAnalytics } from '/visitor-analytics.js';
+        import { mountVisitorLog } from '/visitor-messages.js';
 
         const form = document.querySelector('[data-analytics-unlock]');
         const input = document.getElementById('password');
@@ -452,7 +421,7 @@ const page = `<!doctype html>
             form.hidden = false;
             input.focus();
         }
-        const dashboard = mountVisitorAnalytics(document.querySelector('[data-visitor-analytics]'), {
+        const dashboard = mountVisitorLog(document.querySelector('[data-visitor-log]'), {
             onLock: showUnlock,
             onUnauthorized: showUnlock,
         });
