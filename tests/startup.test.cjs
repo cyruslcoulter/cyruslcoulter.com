@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 
 const root = join(__dirname, '..');
 const types = { css: 'text/css', html: 'text/html', js: 'text/javascript' };
-const fallbackTint = '0 9 138';
+const manualTint = '0 9 138';
 const redWallpaper = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#b43018"/></svg>';
 const saved = {
     tiles: [{
@@ -53,7 +53,9 @@ test('saved tile geometry appears while the first visible artwork loads', async 
     t.after(() => browser.close());
 
     for (const width of [1200, 390]) {
-        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        const mobile = width === 390;
+        const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: mobile, hasTouch: mobile });
+        if (mobile) await page.clock.install();
         const failures = [];
         page.on('pageerror', error => failures.push(error));
         await page.route('**/api/visitors', route => route.fulfill({ status: 204 }));
@@ -63,10 +65,12 @@ test('saved tile geometry appears while the first visible artwork loads', async 
         const photo = Promise.withResolvers();
         const script = Promise.withResolvers();
         const wallpaperStarted = Promise.withResolvers();
+        let wallpaperRequests = 0;
         await page.route('**/dashboard.js?*', async route => { await script.promise; await route.continue(); });
         await page.route('**/tile-contrast.js?*', async route => { await contrast.promise; await route.continue(); });
         await page.route('**/api/layout', async route => { await layout.promise; await route.fulfill({ json: saved }); });
         await page.route('**/api/layout?background=*', async route => {
+            wallpaperRequests++;
             wallpaperStarted.resolve();
             await wallpaper.promise;
             await route.fulfill({ contentType: 'image/svg+xml', body: redWallpaper });
@@ -84,9 +88,11 @@ test('saved tile geometry appears while the first visible artwork loads', async 
                         requestAnimationFrame(examine);
                         return;
                     }
+                    const wallpaper = document.querySelector('#wallpaper > img');
                     resolve({
                         tint: getComputedStyle(tile).getPropertyValue('--tile-tint').trim(),
-                        background: getComputedStyle(document.body).backgroundImage,
+                        background: wallpaper?.currentSrc ?? null,
+                        wallpaperVisible: wallpaper && getComputedStyle(wallpaper).visibility === 'visible',
                         title: window.document.title,
                         textColor: getComputedStyle(tile.querySelector('h2')).color,
                         photoWidth: tile.querySelector('img').naturalWidth,
@@ -110,10 +116,21 @@ test('saved tile geometry appears while the first visible artwork loads', async 
         const skeleton = await geometry();
         contrast.resolve();
         assert.equal(await page.locator('#pageHeader').isVisible(), false);
-        assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundImage), 'none');
+        assert.equal(await page.locator('#wallpaper').isVisible(), false);
+        if (mobile) {
+            // A slow wallpaper used to time out, permanently revealing the blue fallback.
+            photo.resolve();
+            await page.clock.fastForward(6200);
+            assert.equal(await tile.locator('h2').isVisible(), false, 'a pending wallpaper must keep the skeleton visible');
+            assert.equal(await tile.evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(22, 22, 22)');
+        }
         wallpaper.resolve();
-        assert.equal(await tile.locator('h2').isVisible(), false);
-        assert.equal(await tile.evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(22, 22, 22)');
+        if (!mobile) {
+            await page.locator('#wallpaper img').waitFor({ state: 'attached' });
+            assert.equal(await page.locator('#wallpaper').isVisible(), false);
+            assert.equal(await tile.locator('h2').isVisible(), false);
+            assert.equal(await tile.evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(22, 22, 22)');
+        }
         photo.resolve();
         const first = await page.evaluate(() => window.firstVisible);
         assert.deepEqual(await geometry(), skeleton);
@@ -121,8 +138,9 @@ test('saved tile geometry appears while the first visible artwork loads', async 
         assert.equal(await page.locator('#grid').getAttribute('aria-busy'), null);
         assert.equal(first.finish, 'glass');
         assert.match(first.tint, /^85 \d+ \d+$/);
-        assert.notEqual(first.tint, fallbackTint);
+        assert.notEqual(first.tint, manualTint);
         assert.match(first.background, /background=test-asset/);
+        assert.equal(first.wallpaperVisible, true);
         assert.equal(first.textColor, 'rgb(255, 255, 255)');
         assert.equal(first.photoWidth, 80);
         assert.equal(first.title, 'Dashboard');
@@ -138,13 +156,29 @@ test('saved tile geometry appears while the first visible artwork loads', async 
             return [...context.getImageData(0, 0, 1, 1).data];
         }, screenshot.toString('base64'));
         assert.ok(pixel.every((channel, index) => Math.abs(channel - [180, 48, 24, 255][index]) <= 3), String(pixel));
+        assert.equal(wallpaperRequests, 1, 'display reuses the wallpaper requested at startup');
+
+        if (mobile) {
+            const latePhoto = Promise.withResolvers();
+            await page.unroute('**/tile-photo.svg');
+            await page.route('**/tile-photo.svg', async route => {
+                await latePhoto.promise;
+                await route.fulfill({ contentType: 'image/svg+xml', body: redWallpaper });
+            });
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.locator('#wallpaper img').waitFor({ state: 'visible' });
+            assert.equal(await tile.locator('h2').isVisible(), false);
+            latePhoto.resolve();
+            await tile.locator('h2').waitFor({ state: 'visible' });
+        }
 
         await page.unroute('**/api/layout?background=*');
         await page.route('**/api/layout?background=*', route => route.fulfill({ status: 404 }));
         await page.reload({ waitUntil: 'domcontentloaded' });
         const fallback = await page.evaluate(() => window.firstVisible);
-        assert.equal(fallback.tint, fallbackTint);
-        assert.equal(fallback.background, 'none');
+        assert.equal(fallback.tint, '22 22 22');
+        assert.equal(fallback.background, null);
+        await page.getByText('The background could not be loaded. Refresh to retry.').waitFor();
         assert.equal(await page.locator('#pageHeader').isVisible(), false);
 
         await page.unroute('**/api/layout');
