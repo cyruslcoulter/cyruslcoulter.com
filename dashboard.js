@@ -297,10 +297,6 @@ async function prepareBackground(file) {
     }
 }
 
-function photoSource(photo) {
-    return photo.assetId ? `/api/layout?background=${encodeURIComponent(photo.assetId)}` : photo.dataUrl;
-}
-
 async function uploadBackgrounds() {
     const published = [];
     for (const photo of backgrounds) {
@@ -354,6 +350,7 @@ function renderGallery(tile, card) {
     const image = document.createElement('img');
     image.className = 'h-full w-full object-contain';
     image.decoding = 'async';
+    if (!isEditing) image.loading = 'lazy';
     image.draggable = false;
     frame.append(image);
     card.append(frame);
@@ -368,7 +365,9 @@ function renderGallery(tile, card) {
     if (isEditing || photos.length === 1) return;
 
     if (tile.gallery?.mode === 'auto' && !reducedMotion.matches) {
-        const timer = setInterval(() => showPhoto(1), 5000);
+        const timer = setInterval(() => {
+            if (!grid.hasAttribute('aria-busy')) showPhoto(1);
+        }, 5000);
         photoIntervals.push(timer);
         return;
     }
@@ -1520,7 +1519,7 @@ revertButton.addEventListener('click', () => {
     }
 });
 
-function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = {}) {
+function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = {}, initialBackground) {
     const defaults = {
         tileFinish: 'solid',
         tileColorSource: 'manual',
@@ -1547,11 +1546,10 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         if (!source) return null;
         if (!samples.has(source)) {
             if (samples.size >= 8) samples.delete(samples.keys().next().value);
-            const image = new Image();
-            image.src = source;
-            const entry = { decoded: false, sample: null, ready: image.decode().then(() => {
-                entry.decoded = true;
-                entry.sample = sampleBackground?.(image) ?? null;
+            const background = initialBackground?.source === source ? initialBackground : loadDashboardBackground(source);
+            const entry = { sample: null, ready: background.ready.then(() => {
+                if (!background.decoded) return;
+                entry.sample = sampleBackground?.(background.image) ?? null;
                 if (source === activeBackgroundSource) paintTiles();
             }).catch(() => {}) };
             samples.set(source, entry);
@@ -1632,9 +1630,21 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
 }
 
 async function waitForInitialArtwork(background) {
-    const photos = [...grid.querySelectorAll('img:not([loading="lazy"])')].map(image => image.decode());
-    const fonts = [...grid.querySelectorAll('.tile > :is(h2, p)')].filter(element => element.style.fontFamily);
-    const textReady = Promise.all([...tileFontLoads.values()]).then(() => Promise.allSettled(fonts.map(element => {
+    const photos = [];
+    const fonts = [];
+    for (const [tile, card] of tileCards) {
+        const { top, bottom } = card.getBoundingClientRect();
+        if (top >= innerHeight || bottom <= 0) continue;
+        if (tilePhotos(tile).length) {
+            const image = card.querySelector('img');
+            image.loading = 'eager';
+            photos.push(image.decode());
+        }
+        for (const text of card.querySelectorAll(':scope > :is(h2, p)')) {
+            if (text.style.fontFamily) fonts.push(text);
+        }
+    }
+    const textReady = fonts.length && Promise.all([...tileFontLoads.values()]).then(() => Promise.allSettled(fonts.map(element => {
         const { fontWeight, fontFamily } = getComputedStyle(element);
         return document.fonts.load(`${fontWeight} 16px ${fontFamily}`, element.textContent);
     })));
@@ -1647,27 +1657,31 @@ async function waitForInitialArtwork(background) {
 }
 
 async function startDashboard() {
-    const loadLayout = layoutRequest().then(applySharedLayout).catch(() => {
+    const contrast = import('/tile-contrast.js?v=4').catch(() => undefined);
+    const initial = await initialDashboard;
+    if (initial) {
+        applySharedLayout(initial.layout);
+    } else {
         tiles = [];
         appearance.title = '';
         appearance.subtitle = '';
         showMessage(status, 'The saved layout could not be loaded. Refresh to try again.');
-    });
-    const [contrastModule] = await Promise.all([
-        import('/tile-contrast.js?v=4').catch(() => undefined),
-        loadLayout,
-    ]);
-    const material = mountTileAppearance(contrastModule);
-    // Keep the saved layout measurable but hidden until its first visual state is ready.
+    }
+    // The same cards provide the skeleton and the final grid, including responsive placement.
     renderTiles();
-    const background = material.backgroundPhoto(activeBackgroundSource);
-    await waitForInitialArtwork(background);
+    const background = initial?.background;
+    const artwork = initial ? waitForInitialArtwork(background) : null;
+    const material = mountTileAppearance(await contrast, background);
+    await artwork;
+    if (background?.decoded) await material.backgroundPhoto(activeBackgroundSource)?.ready;
     if (background && !background.decoded) {
         activeBackgroundSource = '';
         document.body.style.backgroundImage = '';
     }
     material.paintTiles(true);
     document.documentElement.removeAttribute('data-layout-loading');
+    grid.removeAttribute('aria-busy');
+    grid.inert = false;
     editButton.disabled = false;
 }
 
