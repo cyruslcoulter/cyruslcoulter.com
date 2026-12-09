@@ -12,7 +12,17 @@ const redWallpaper = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height=
 const saved = {
     tiles: [{
         id: 1, title: 'Saved tile', content: 'Published text', w: 2, h: 1, color: 'text-blue-400',
+        position: { column: 2, row: 1 },
         textStyle: { titleColor: '#1a1a1a' }, image: { dataUrl: '/tile-photo.svg', alt: 'Saved photo' },
+    }, {
+        id: 2, title: 'Tall tile', content: '', w: 3, h: 6, color: 'text-zinc-400',
+        position: { column: 1, row: 2 },
+    }, {
+        id: 3, title: 'Below the fold', content: '', w: 1, h: 1, color: 'text-zinc-400',
+        position: { column: 1, row: 8 },
+        image: { dataUrl: '/offscreen.svg', alt: '' },
+    }, {
+        id: 4, title: 'Hidden tile', content: '', w: 1, h: 1, color: 'text-zinc-400', hidden: true,
     }],
     appearance: { title: '', subtitle: '', backgroundDimming: 0, tileOpacity: 100 },
     tileMaterial: {
@@ -22,7 +32,7 @@ const saved = {
     backgrounds: [{ assetId: 'test-asset', alt: '' }],
 };
 
-test('first visible tiles use the saved material and decoded wallpaper', async t => {
+test('saved tile geometry appears while the first visible artwork loads', async t => {
     const server = createServer(async (req, res) => {
         const path = new URL(req.url, 'http://localhost').pathname;
         const file = path === '/' ? 'index.html' : path.slice(1);
@@ -51,12 +61,17 @@ test('first visible tiles use the saved material and decoded wallpaper', async t
         const wallpaper = Promise.withResolvers();
         const contrast = Promise.withResolvers();
         const photo = Promise.withResolvers();
+        const script = Promise.withResolvers();
+        const wallpaperStarted = Promise.withResolvers();
+        await page.route('**/dashboard.js?*', async route => { await script.promise; await route.continue(); });
         await page.route('**/tile-contrast.js?*', async route => { await contrast.promise; await route.continue(); });
         await page.route('**/api/layout', async route => { await layout.promise; await route.fulfill({ json: saved }); });
         await page.route('**/api/layout?background=*', async route => {
+            wallpaperStarted.resolve();
             await wallpaper.promise;
             await route.fulfill({ contentType: 'image/svg+xml', body: redWallpaper });
         });
+        await page.route('**/offscreen.svg', () => {});
         await page.route('**/tile-photo.svg', async route => {
             await photo.promise;
             await route.fulfill({ contentType: 'image/svg+xml', body: redWallpaper });
@@ -65,7 +80,7 @@ test('first visible tiles use the saved material and decoded wallpaper', async t
             window.firstVisible = new Promise(resolve => {
                 function examine() {
                     const tile = document.querySelector('#grid > .tile');
-                    if (!tile || getComputedStyle(tile).visibility !== 'visible') {
+                    if (!tile || getComputedStyle(tile.querySelector('h2')).visibility !== 'visible') {
                         requestAnimationFrame(examine);
                         return;
                     }
@@ -81,22 +96,29 @@ test('first visible tiles use the saved material and decoded wallpaper', async t
                 requestAnimationFrame(examine);
             });
         });
-        await page.goto('http://127.0.0.1:' + server.address().port, { waitUntil: 'domcontentloaded' });
-        const tile = page.locator('#grid > .tile');
-        assert.equal(await tile.count(), 0);
+        await page.goto('http://127.0.0.1:' + server.address().port, { waitUntil: 'commit' });
+        const tiles = page.locator('#grid > .tile');
+        const tile = tiles.first();
         layout.resolve();
-        await page.waitForFunction(() => document.getElementById('editBtn').disabled);
-        assert.equal(await tile.count(), 0);
+        await wallpaperStarted.promise; // Wallpaper starts before the main script can run.
+        assert.equal(await tiles.count(), 0);
+        script.resolve();
+        await tile.waitFor({ state: 'visible' });
+        assert.equal(await tiles.count(), 3);
+        assert.equal(await tile.locator('h2').isVisible(), false);
+        const geometry = () => tiles.evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+        const skeleton = await geometry();
         contrast.resolve();
-        await tile.waitFor({ state: 'attached' });
-        assert.equal(await tile.isVisible(), false);
         assert.equal(await page.locator('#pageHeader').isVisible(), false);
         assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundImage), 'none');
         wallpaper.resolve();
-        await page.waitForFunction(() => document.querySelector('#grid').style.getPropertyValue('--tile-tint').startsWith('85 '));
-        assert.equal(await tile.isVisible(), false);
+        assert.equal(await tile.locator('h2').isVisible(), false);
+        assert.equal(await tile.evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(22, 22, 22)');
         photo.resolve();
         const first = await page.evaluate(() => window.firstVisible);
+        assert.deepEqual(await geometry(), skeleton);
+        assert.equal(await tiles.last().locator('img').evaluate(image => image.loading), 'lazy');
+        assert.equal(await page.locator('#grid').getAttribute('aria-busy'), null);
         assert.equal(first.finish, 'glass');
         assert.match(first.tint, /^85 \d+ \d+$/);
         assert.notEqual(first.tint, fallbackTint);
@@ -119,7 +141,7 @@ test('first visible tiles use the saved material and decoded wallpaper', async t
 
         await page.unroute('**/api/layout?background=*');
         await page.route('**/api/layout?background=*', route => route.fulfill({ status: 404 }));
-        await page.reload();
+        await page.reload({ waitUntil: 'domcontentloaded' });
         const fallback = await page.evaluate(() => window.firstVisible);
         assert.equal(fallback.tint, fallbackTint);
         assert.equal(fallback.background, 'none');
@@ -127,10 +149,10 @@ test('first visible tiles use the saved material and decoded wallpaper', async t
 
         await page.unroute('**/api/layout');
         await page.route('**/api/layout', route => route.fulfill({ status: 503, json: { error: 'Test outage' } }));
-        await page.reload();
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await page.getByText('The saved layout could not be loaded. Refresh to try again.').waitFor();
         await page.waitForFunction(() => !document.documentElement.hasAttribute('data-layout-loading'));
-        assert.equal(await tile.count(), 0);
+        assert.equal(await tiles.count(), 0);
         assert.equal(await page.locator('#pageHeader').isVisible(), false);
         assert.deepEqual(failures, []);
         await page.close();

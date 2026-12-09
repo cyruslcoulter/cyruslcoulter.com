@@ -4,7 +4,35 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard</title>
+    <script>
+        function photoSource(photo) {
+            return photo.assetId ? `/api/layout?background=${encodeURIComponent(photo.assetId)}` : photo.dataUrl;
+        }
+
+        function loadDashboardBackground(source, priority = 'auto') {
+            const image = new Image();
+            image.fetchPriority = priority;
+            const background = { source, image, decoded: false };
+            image.src = source;
+            background.ready = image.decode()
+                .then(() => { background.decoded = true; })
+                .catch(() => {});
+            return background;
+        }
+
+        // Discover the wallpaper while the browser downloads the dashboard scripts and styles.
+        const initialDashboard = fetch('/api/layout', { signal: AbortSignal.timeout(10000) })
+            .then(response => response.ok ? response.json() : null)
+            .then(layout => {
+                if (!layout) return null;
+                const firstPhoto = layout.backgrounds?.[0];
+                const source = firstPhoto && photoSource(firstPhoto);
+                return { layout, background: source ? loadDashboardBackground(source, 'high') : null };
+            })
+            .catch(() => null);
+    </script>
     <link rel="stylesheet" href="/dashboard.css">
+    <link rel="modulepreload" href="/tile-contrast.js?v=4">
     <link rel="stylesheet" href="/visitor-analytics.css">
     <link rel="stylesheet" href="/visitor-messages.css">
     <style>
@@ -22,8 +50,26 @@
             }
         }
         html[data-layout-loading] body { background-image: none !important; }
-        [data-layout-loading] :is(#pageHeader, #grid) { visibility: hidden; }
-        [data-layout-loading] .tile { transition: none; }
+        [data-layout-loading] :is(#pageHeader, #grid > .tile > *) { visibility: hidden; }
+        [data-layout-loading] #grid[aria-busy] > .tile {
+            background: #161616 !important;
+            border-color: #262626;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            box-shadow: none;
+            transition: none;
+        }
+        [data-layout-loading] #grid > .tile::after {
+            content: "";
+            height: .65rem;
+            width: 42%;
+            border-radius: 1rem;
+            background: #292929;
+            position: absolute;
+            top: 1.65rem;
+            left: 1.5rem;
+            box-shadow: 0 1.1rem #202020;
+        }
         .grid-container {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -231,7 +277,7 @@
         <p class="text-zinc-500 mt-2"></p>
     </header>
 
-    <div id="grid" class="max-w-6xl mx-auto grid-container"></div>
+    <div id="grid" class="max-w-6xl mx-auto grid-container" inert aria-busy="true"></div>
 
     <div class="edit-controls">
         <p id="layoutStatus" role="status" class="text-sm text-zinc-300" hidden></p>
@@ -367,6 +413,7 @@
                 method: 'POST',
                 credentials: 'same-origin',
                 keepalive: true,
+                priority: 'low',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     id: crypto.randomUUID?.(),
@@ -385,7 +432,7 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=10" defer></script>
+    <script src="/dashboard.js?v=11" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js';
 
