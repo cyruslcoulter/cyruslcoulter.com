@@ -4,11 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cyrus L Coulter | Dashboard</title>
+    <link rel="stylesheet" href="/dashboard.css">
     <link rel="stylesheet" href="/visitor-analytics.css">
     <link rel="stylesheet" href="/visitor-messages.css">
-    <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        body { background-color: #0a0a0a; color: #ededed; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        body {
+            background: #0a0a0a center / cover fixed;
+            color: #ededed;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
         @media (any-hover: hover) and (any-pointer: fine) {
             html[data-moose-cursor] { cursor: url('/moose-cursor.png') 1 1, auto; }
             :where([data-moose-cursor]) :where(a[href], button:enabled, summary) { cursor: pointer; }
@@ -157,6 +162,13 @@
             position: fixed; bottom: 2rem; left: 2rem;
             right: 2rem; z-index: 50;
             display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem;
+            pointer-events: none;
+        }
+        .edit-controls button, #layoutStatus { pointer-events: auto; }
+        @media (max-width: 36rem) {
+            body:has(#revertBtn:not([hidden])) .edit-controls { inset: auto 1rem 1rem; gap: .5rem; }
+            body:has(#revertBtn:not([hidden])) .edit-controls > div { gap: .35rem; }
+            body:has(#revertBtn:not([hidden])) .edit-controls button { padding: .4rem .65rem; }
         }
         #layoutStatus:not([hidden]) {
             background: #18181b; border: 1px solid #3f3f46; border-radius: 0.75rem;
@@ -178,6 +190,35 @@
         button:disabled { opacity: 0.6; cursor: wait; }
         [contenteditable="plaintext-only"] { white-space: pre-wrap; }
         [contenteditable]:focus { outline: none; border-bottom: 1px solid #60a5fa; }
+        #grid { position: relative; }
+        #grid.tile-grid-editing { padding-bottom: calc(120px + 150px + 1rem); }
+        #grid.tile-grid-dragging { overflow: clip; }
+        #grid > .tile { min-width: 0; }
+        #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
+        #grid.tile-grid-editing > .tile[data-tile-hidden] { border-color: #fbbf24; }
+        .tile-editor-actions {
+            position: absolute; bottom: .5rem; left: .75rem; right: 1.65rem;
+            display: flex; flex-wrap: wrap; gap: .15rem .35rem;
+        }
+        .tile-editor-actions > button { font-size: .7rem; }
+        [data-tile-hidden] .tile-visibility { color: #fde68a; }
+        .tile-editor-tools {
+            position: absolute; top: 3px; left: 1rem; right: 1.5rem;
+            display: flex; align-items: center; gap: .25rem;
+        }
+        .tile-move, .tile-instagram-action {
+            color: #bfdbfe; font-size: .7rem; line-height: 1;
+            background: #26344b; border-radius: .25rem; padding: .2rem .35rem;
+        }
+        .tile-move { cursor: grab; touch-action: none; user-select: none; }
+        .tile-instagram-action { cursor: pointer; }
+        .tile-move:active { cursor: grabbing; }
+        #grid > .tile-moving { z-index: 3; opacity: .65; }
+        .tile-drop-preview {
+            position: absolute; box-sizing: border-box; z-index: 2; pointer-events: none;
+            border: 2px dashed #93c5fd; border-radius: 1.5rem; background: #60a5fa30;
+        }
+        .tile-drop-preview.is-blocked { border-color: #fca5a5; background: #ef444430; }
     </style>
 </head>
 <body class="p-6 md:p-12">
@@ -341,9 +382,9 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=7" defer></script>
+    <script src="/dashboard.js?v=8" defer></script>
     <script type="module">
-        import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js?v=2';
+        import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js?v=3';
 
         document.addEventListener('DOMContentLoaded', () => {
             const defaults = {
@@ -366,11 +407,10 @@
             appearanceDialog.style.maxHeight = 'calc(100dvh - 2rem)';
             const paintContrast = createTileContrastRenderer(grid, tileCards, legacyTitleColors);
 
-            let backgroundSource = '';
             const samples = new Map();
 
             function currentPhoto() {
-                const source = backgroundSource;
+                const source = activeBackgroundSource;
                 if (!source) return null;
                 if (!samples.has(source)) {
                     if (samples.size >= 8) samples.delete(samples.keys().next().value);
@@ -378,7 +418,7 @@
                     sampleBackground(source).then(photo => {
                         if (!samples.has(source)) return;
                         samples.set(source, photo);
-                        if (source === backgroundSource) paintTiles();
+                        if (source === activeBackgroundSource) paintTiles();
                     }).catch(() => {});
                 }
                 return samples.get(source);
@@ -451,17 +491,7 @@
             });
             appearanceDialog.addEventListener('close', paintTiles);
 
-            function backgroundChanged() {
-                const source = /url\("([^"]+)"\)$/.exec(document.body.style.backgroundImage)?.[1] ?? '';
-                if (source === backgroundSource) return;
-                backgroundSource = source;
-                paintTiles();
-            }
-
-            // The dashboard replaces cards on load and updates the background during photo rotation.
-            new MutationObserver(paintTiles).observe(grid, { childList: true });
-            new MutationObserver(backgroundChanged).observe(document.body, { attributes: true, attributeFilter: ['style'] });
-            backgroundChanged();
+            grid.addEventListener('dashboardlayoutchange', paintTiles);
             paintTiles();
         });
     </script>
