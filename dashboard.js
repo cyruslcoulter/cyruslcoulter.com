@@ -7,6 +7,7 @@ const defaultTiles = [
 ];
 
 const grid = document.getElementById('grid');
+const wallpaper = document.getElementById('wallpaper');
 const editButton = document.getElementById('editBtn');
 const addButton = document.getElementById('addBtn');
 const importButton = document.getElementById('importBtn');
@@ -224,7 +225,9 @@ const maxBackgroundPhotos = 4;
 const photoIntervals = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let backgrounds = [];
-let activeBackgroundSource = '';
+const backgroundImages = new Map();
+let requestedBackgroundSource;
+let activeBackgroundImage = null;
 
 async function resizePhoto(file, limits) {
     if (!allowedImageTypes.includes(file.type)) {
@@ -399,21 +402,42 @@ function renderGallery(tile, card) {
     frame.addEventListener('lostpointercapture', () => { swipe = undefined; });
 }
 
-function renderBackground() {
+function showBackground(photo) {
+    const source = photo ? photoSource(photo) : '';
+    if (source === requestedBackgroundSource) return;
+    requestedBackgroundSource = source;
+
     const show = image => {
-        activeBackgroundSource = image ? photoSource(image) : '';
-        document.body.style.backgroundImage = activeBackgroundSource
-            ? `linear-gradient(rgb(10 10 10 / ${appearance.backgroundDimming}%), rgb(10 10 10 / ${appearance.backgroundDimming}%)), url("${activeBackgroundSource}")`
-            : '';
+        activeBackgroundImage = image;
+        wallpaper.replaceChildren(...(image ? [image] : []));
+        grid.dispatchEvent(new Event('dashboardlayoutchange'));
     };
-    show(backgrounds[0]);
+    if (!source) {
+        show(null);
+        return;
+    }
+
+    if (!backgroundImages.has(source)) {
+        if (backgroundImages.size >= 4) backgroundImages.delete(backgroundImages.keys().next().value);
+        backgroundImages.set(source, loadDashboardBackground(source));
+    }
+    const background = backgroundImages.get(source);
+    if (background.decoded) show(background.image);
+    else background.ready.then(() => {
+        if (source === requestedBackgroundSource) show(background.decoded ? background.image : null);
+    });
+}
+
+function renderBackground() {
+    wallpaper.style.setProperty('--wallpaper-dimming', `${appearance.backgroundDimming}%`);
+    showBackground(backgrounds[0]);
     if (isEditing || reducedMotion.matches || backgrounds.length < 2) return;
 
     let index = 0;
     photoIntervals.push(setInterval(() => {
+        if (grid.hasAttribute('aria-busy')) return;
         index = (index + 1) % backgrounds.length;
-        show(backgrounds[index]);
-        grid.dispatchEvent(new Event('dashboardlayoutchange'));
+        showBackground(backgrounds[index]);
     }, 12000));
 }
 
@@ -1519,7 +1543,7 @@ revertButton.addEventListener('click', () => {
     }
 });
 
-function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = {}, initialBackground) {
+function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = {}) {
     const defaults = {
         tileFinish: 'solid',
         tileColorSource: 'manual',
@@ -1540,21 +1564,19 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
     appearanceDialog.style.maxHeight = 'calc(100dvh - 2rem)';
     const paintContrast = createTileContrastRenderer?.(grid, tileCards, legacyTitleColors);
 
-    const samples = new Map();
+    const samples = new WeakMap();
 
-    function backgroundPhoto(source) {
-        if (!source) return null;
-        if (!samples.has(source)) {
-            if (samples.size >= 8) samples.delete(samples.keys().next().value);
-            const background = initialBackground?.source === source ? initialBackground : loadDashboardBackground(source);
-            const entry = { sample: null, ready: background.ready.then(() => {
-                if (!background.decoded) return;
-                entry.sample = sampleBackground?.(background.image) ?? null;
-                if (source === activeBackgroundSource) paintTiles();
-            }).catch(() => {}) };
-            samples.set(source, entry);
+    function backgroundPhoto() {
+        const image = activeBackgroundImage;
+        if (!image || !sampleBackground) return null;
+        if (!samples.has(image)) {
+            try {
+                samples.set(image, sampleBackground(image));
+            } catch {
+                samples.set(image, null);
+            }
         }
-        return samples.get(source);
+        return samples.get(image);
     }
 
     function currentMaterial() {
@@ -1584,8 +1606,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
             parseInt(material.tileColor.slice(index, index + 2), 16)
         );
         const usesPhoto = matchesPhoto || (material.autoTextContrast && opacity < 1);
-        const photo = usesPhoto ? backgroundPhoto(activeBackgroundSource)?.sample : null;
-        const tint = (matchesPhoto ? photo?.tint : null) ?? manualTint;
+        const photo = usesPhoto ? backgroundPhoto() : null;
+        const tint = matchesPhoto && requestedBackgroundSource ? photo?.tint ?? [22, 22, 22] : manualTint;
         grid.dataset.tileFinish = material.tileFinish;
         grid.style.setProperty('--tile-tint', tint.join(' '));
         grid.style.setProperty('--tile-fill-opacity', opacity);
@@ -1626,10 +1648,10 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
     appearanceDialog.addEventListener('close', () => paintTiles());
 
     grid.addEventListener('dashboardlayoutchange', () => paintTiles());
-    return { backgroundPhoto, paintTiles };
+    return paintTiles;
 }
 
-async function waitForInitialArtwork(background) {
+async function waitForInitialTileArtwork() {
     const photos = [];
     const fonts = [];
     for (const [tile, card] of tileCards) {
@@ -1650,7 +1672,7 @@ async function waitForInitialArtwork(background) {
     })));
     let timer;
     await Promise.race([
-        Promise.allSettled([background?.ready, textReady, ...photos]),
+        Promise.allSettled([textReady, ...photos]),
         new Promise(resolve => { timer = setTimeout(resolve, 5000); }),
     ]);
     clearTimeout(timer);
@@ -1661,6 +1683,7 @@ async function startDashboard() {
     const initial = await initialDashboard;
     if (initial) {
         applySharedLayout(initial.layout);
+        if (initial.background) backgroundImages.set(initial.source, initial.background);
     } else {
         tiles = [];
         appearance.title = '';
@@ -1670,15 +1693,14 @@ async function startDashboard() {
     // The same cards provide the skeleton and the final grid, including responsive placement.
     renderTiles();
     const background = initial?.background;
-    const artwork = initial ? waitForInitialArtwork(background) : null;
-    const material = mountTileAppearance(await contrast, background);
-    await artwork;
-    if (background?.decoded) await material.backgroundPhoto(activeBackgroundSource)?.ready;
-    if (background && !background.decoded) {
-        activeBackgroundSource = '';
-        document.body.style.backgroundImage = '';
-    }
-    material.paintTiles(true);
+    const slowWallpaper = background && setTimeout(() => {
+        showMessage(status, 'The background is still loading. You can refresh to retry.');
+    }, 10000);
+    // Keep the skeleton while the wallpaper is downloading. Tile photos and fonts have their own limit.
+    const [contrastModule] = await Promise.all([contrast, background?.ready, waitForInitialTileArtwork()]);
+    clearTimeout(slowWallpaper);
+    if (background) showMessage(status, background.decoded ? '' : 'The background could not be loaded. Refresh to retry.');
+    mountTileAppearance(contrastModule)(true);
     document.documentElement.removeAttribute('data-layout-loading');
     grid.removeAttribute('aria-busy');
     grid.inert = false;
