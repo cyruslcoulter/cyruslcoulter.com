@@ -23,10 +23,7 @@ function photoTint(data) {
     return average.map(value => Math.round(value * scale));
 }
 
-export async function sampleBackground(source) {
-    const image = new Image();
-    image.src = source;
-    await image.decode();
+export function sampleBackground(image) {
     const scale = Math.min(1, 160 / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas');
     const width = canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -192,7 +189,7 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
     window.addEventListener('resize', schedule);
     grid.addEventListener('input', schedule);
     document.fonts.addEventListener('loadingdone', schedule);
-    return material => {
+    return (material, immediate = false) => {
         if (!material && state) {
             if (frame !== null) cancelAnimationFrame(frame);
             frame = null;
@@ -204,6 +201,11 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
             }
         }
         state = material;
+        if (state && immediate) {
+            if (frame !== null) cancelAnimationFrame(frame);
+            render();
+            return;
+        }
         schedule();
     };
 }

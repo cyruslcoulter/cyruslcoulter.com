@@ -701,7 +701,7 @@ const tileFonts = new Map([
     ['playfair-display', ['Playfair Display', 'serif']],
     ['ibm-plex-mono', ['IBM Plex Mono', 'monospace']],
 ]);
-const loadedTileFonts = new Set();
+const tileFontLoads = new Map();
 const legacyTitleColors = {
     'text-emerald-400': '#34d399',
     'text-blue-400': '#60a5fa',
@@ -714,10 +714,9 @@ function tileFontFamily(key) {
     if (!font) return '';
     const [family, fallback] = font;
     const tileFamily = `Tile ${family}`;
-    if (!loadedTileFonts.has(key)) {
-        loadedTileFonts.add(key);
+    if (!tileFontLoads.has(key)) {
         const url = `https://fonts.googleapis.com/css2?family=${family.replaceAll(' ', '+')}:wght@400;600&display=swap`;
-        fetch(url)
+        const loading = fetch(url)
             .then(async response => {
                 if (!response.ok) throw new Error('Font stylesheet unavailable.');
                 const stylesheet = document.createElement('style');
@@ -726,7 +725,8 @@ function tileFontFamily(key) {
                 );
                 document.head.append(stylesheet);
             })
-            .catch(() => loadedTileFonts.delete(key));
+            .catch(() => tileFontLoads.delete(key));
+        tileFontLoads.set(key, loading);
     }
     return `"${tileFamily}", ${fallback}`;
 }
@@ -1520,15 +1520,156 @@ revertButton.addEventListener('click', () => {
     }
 });
 
-editButton.disabled = true;
-layoutRequest()
-    .then(applySharedLayout)
-    .catch(() => {
+function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = {}) {
+    const defaults = {
+        tileFinish: 'solid',
+        tileColorSource: 'manual',
+        tileColor: '#161616',
+        glassOpacity: 45,
+        glassBlur: 16,
+        glassShine: 65,
+        autoTextContrast: true,
+    };
+    const fields = appearanceForm.elements;
+    const solidOpacity = fields.tileOpacity.parentElement;
+    const controls = document.getElementById('tileMaterialControls');
+    solidOpacity.before(controls.content.cloneNode(true));
+    const manualColor = document.getElementById('manualTileColor');
+    const glassControls = document.getElementById('glassControls');
+    const blurOutput = appearanceForm.querySelector('output[for="glassBlur"]');
+    appearanceDialog.style.width = 'min(27rem, calc(100% - 2rem))';
+    appearanceDialog.style.maxHeight = 'calc(100dvh - 2rem)';
+    const paintContrast = createTileContrastRenderer?.(grid, tileCards, legacyTitleColors);
+
+    const samples = new Map();
+
+    function backgroundPhoto(source) {
+        if (!source) return null;
+        if (!samples.has(source)) {
+            if (samples.size >= 8) samples.delete(samples.keys().next().value);
+            const image = new Image();
+            image.src = source;
+            const entry = { decoded: false, sample: null, ready: image.decode().then(() => {
+                entry.decoded = true;
+                entry.sample = sampleBackground?.(image) ?? null;
+                if (source === activeBackgroundSource) paintTiles();
+            }).catch(() => {}) };
+            samples.set(source, entry);
+        }
+        return samples.get(source);
+    }
+
+    function currentMaterial() {
+        return { ...defaults, ...shared.tileMaterial, ...appearance };
+    }
+
+    function readMaterial() {
+        return {
+            tileFinish: fields.tileFinish.value,
+            tileColorSource: fields.tileColorSource.value,
+            tileColor: fields.tileColor.value,
+            glassOpacity: fields.glassOpacity.valueAsNumber,
+            glassBlur: fields.glassBlur.valueAsNumber,
+            glassShine: fields.glassShine.valueAsNumber,
+            autoTextContrast: fields.autoTextContrast.checked,
+        };
+    }
+
+    function paintTiles(immediate = false) {
+        const material = appearanceDialog.open
+            ? { ...readMaterial(), tileOpacity: fields.tileOpacity.valueAsNumber }
+            : currentMaterial();
+        const glass = material.tileFinish === 'glass';
+        const opacity = (glass ? material.glassOpacity : material.tileOpacity) / 100;
+        const matchesPhoto = material.tileColorSource === 'background';
+        const manualTint = [1, 3, 5].map(index =>
+            parseInt(material.tileColor.slice(index, index + 2), 16)
+        );
+        const usesPhoto = matchesPhoto || (material.autoTextContrast && opacity < 1);
+        const photo = usesPhoto ? backgroundPhoto(activeBackgroundSource)?.sample : null;
+        const tint = (matchesPhoto ? photo?.tint : null) ?? manualTint;
+        grid.dataset.tileFinish = material.tileFinish;
+        grid.style.setProperty('--tile-tint', tint.join(' '));
+        grid.style.setProperty('--tile-fill-opacity', opacity);
+        grid.style.setProperty('--glass-blur', `${material.glassBlur}px`);
+        grid.style.setProperty('--glass-shine', material.glassShine / 100);
+        paintContrast?.(material.autoTextContrast ? {
+            photo, tint, opacity, glass,
+            dimming: appearance.backgroundDimming / 100,
+            blur: glass ? material.glassBlur : 0,
+            shine: glass ? material.glassShine / 100 : 0,
+        } : null, immediate);
+    }
+
+    function syncControls() {
+        const glass = fields.tileFinish.value === 'glass';
+        solidOpacity.hidden = glass;
+        glassControls.hidden = !glass;
+        manualColor.hidden = fields.tileColorSource.value === 'background';
+        blurOutput.value = `${fields.glassBlur.value} px`;
+        paintTiles();
+    }
+
+    appearanceButton.addEventListener('click', () => {
+        const material = currentMaterial();
+        for (const field of Object.keys(defaults)) {
+            if (fields[field].type === 'checkbox') fields[field].checked = material[field];
+            else fields[field].value = material[field];
+        }
+        updateAppearanceSliders();
+        syncControls();
+    });
+    appearanceForm.addEventListener('input', syncControls);
+    appearanceForm.addEventListener('submit', () => {
+        // The dashboard submits these draft settings with the layout.
+        Object.assign(appearance, readMaterial());
+        paintTiles();
+    });
+    appearanceDialog.addEventListener('close', () => paintTiles());
+
+    grid.addEventListener('dashboardlayoutchange', () => paintTiles());
+    return { backgroundPhoto, paintTiles };
+}
+
+async function waitForInitialArtwork(background) {
+    const photos = [...grid.querySelectorAll('img:not([loading="lazy"])')].map(image => image.decode());
+    const fonts = [...grid.querySelectorAll('.tile > :is(h2, p)')].filter(element => element.style.fontFamily);
+    const textReady = Promise.all([...tileFontLoads.values()]).then(() => Promise.allSettled(fonts.map(element => {
+        const { fontWeight, fontFamily } = getComputedStyle(element);
+        return document.fonts.load(`${fontWeight} 16px ${fontFamily}`, element.textContent);
+    })));
+    let timer;
+    await Promise.race([
+        Promise.allSettled([background?.ready, textReady, ...photos]),
+        new Promise(resolve => { timer = setTimeout(resolve, 5000); }),
+    ]);
+    clearTimeout(timer);
+}
+
+async function startDashboard() {
+    const loadLayout = layoutRequest().then(applySharedLayout).catch(() => {
+        tiles = [];
         appearance.title = '';
         appearance.subtitle = '';
-        showMessage(status, 'The shared layout is temporarily unavailable. Showing the default layout.');
-    })
-    .finally(() => {
-        renderTiles();
-        editButton.disabled = false;
+        showMessage(status, 'The saved layout could not be loaded. Refresh to try again.');
     });
+    const [contrastModule] = await Promise.all([
+        import('/tile-contrast.js?v=4').catch(() => undefined),
+        loadLayout,
+    ]);
+    const material = mountTileAppearance(contrastModule);
+    // Keep the saved layout measurable but hidden until its first visual state is ready.
+    renderTiles();
+    const background = material.backgroundPhoto(activeBackgroundSource);
+    await waitForInitialArtwork(background);
+    if (background && !background.decoded) {
+        activeBackgroundSource = '';
+        document.body.style.backgroundImage = '';
+    }
+    material.paintTiles(true);
+    document.documentElement.removeAttribute('data-layout-loading');
+    editButton.disabled = false;
+}
+
+editButton.disabled = true;
+startDashboard();
