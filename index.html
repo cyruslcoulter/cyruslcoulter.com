@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cyrus L Coulter | Dashboard</title>
+    <title>Dashboard</title>
     <link rel="stylesheet" href="/dashboard.css">
     <link rel="stylesheet" href="/visitor-analytics.css">
     <link rel="stylesheet" href="/visitor-messages.css">
@@ -223,9 +223,9 @@
 </head>
 <body class="p-6 md:p-12">
 
-    <header class="max-w-6xl mx-auto mb-8">
-        <h1 class="text-4xl font-bold tracking-tight">Cyrus L Coulter</h1>
-        <p class="text-zinc-500 mt-2">Personal Dashboard</p>
+    <header id="pageHeader" class="max-w-6xl mx-auto mb-8" hidden>
+        <h1 class="text-4xl font-bold tracking-tight"></h1>
+        <p class="text-zinc-500 mt-2"></p>
     </header>
 
     <div id="grid" class="max-w-6xl mx-auto grid-container"></div>
@@ -382,7 +382,7 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=8" defer></script>
+    <script src="/dashboard.js?v=9" defer></script>
     <script type="module">
         import { createTileContrastRenderer, sampleBackground } from '/tile-contrast.js?v=3';
 

@@ -568,8 +568,9 @@ const defaultAppearance = {
     mooseCursor: true,
 };
 let appearance = { ...defaultAppearance };
-const pageHeading = document.querySelector('header h1');
-const pageSubtitle = document.querySelector('header p');
+const pageHeader = document.getElementById('pageHeader');
+const pageHeading = pageHeader.querySelector('h1');
+const pageSubtitle = pageHeader.querySelector('p');
 const headerEditor = document.createElement('fieldset');
 headerEditor.className = 'min-w-0 space-y-2 border-0 p-0';
 headerEditor.hidden = true;
@@ -596,6 +597,7 @@ function renderAppearance() {
     pageHeading.hidden = isEditing || !appearance.title;
     pageSubtitle.textContent = appearance.subtitle;
     pageSubtitle.hidden = isEditing || !appearance.subtitle;
+    pageHeader.hidden = !isEditing && pageHeading.hidden && pageSubtitle.hidden;
     document.title = appearance.title ? `${appearance.title} | Dashboard` : 'Dashboard';
 
     headerEditor.hidden = !isEditing;
@@ -1521,7 +1523,11 @@ revertButton.addEventListener('click', () => {
 editButton.disabled = true;
 layoutRequest()
     .then(applySharedLayout)
-    .catch(() => showMessage(status, 'The shared layout is temporarily unavailable. Showing the default layout.'))
+    .catch(() => {
+        appearance.title = '';
+        appearance.subtitle = '';
+        showMessage(status, 'The shared layout is temporarily unavailable. Showing the default layout.');
+    })
     .finally(() => {
         renderTiles();
         editButton.disabled = false;
