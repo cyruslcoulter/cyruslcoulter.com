@@ -131,8 +131,14 @@ function chooseTextStyle(preferred, fallback, backgrounds) {
         return { color: customColor, shadow: '' };
     }
 
-    const light = Math.min(...backgrounds.map(level => contrast(1, level)));
-    const dark = Math.min(...backgrounds.map(level => contrast(0, level)));
+    let lightest = 0;
+    let darkest = 1;
+    for (const level of backgrounds) {
+        lightest = Math.max(lightest, level);
+        darkest = Math.min(darkest, level);
+    }
+    const light = contrast(1, lightest);
+    const dark = contrast(0, darkest);
     const lighter = light >= dark;
     const edge = lighter ? '#000' : '#fff';
     return {

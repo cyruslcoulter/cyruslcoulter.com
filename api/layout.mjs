@@ -1,5 +1,6 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { normalizeInstagramPost } from './instagram.mjs';
+import { authorized, ownerPassword, redis } from '../lib/owner-storage.mjs';
 
 const maxLayoutBytes = 2 * 1024 * 1024;
 const maxImageDataLength = 96 * 1024;
@@ -57,13 +58,12 @@ function hash(value) {
 }
 
 function verifyOwner(request) {
-    const password = process.env.LAYOUT_ADMIN_PASSWORD;
-    if (!password || !/^[\x21-\x7e]{32,256}$/.test(password)) {
+    const password = ownerPassword();
+    if (!password) {
         return reply({ error: 'Publishing is unavailable. Check the server settings.' }, 503);
     }
 
-    const authorization = request.headers.get('Authorization') || '';
-    if (!timingSafeEqual(hash(authorization), hash(`Bearer ${password}`))) {
+    if (!authorized(request, password)) {
         return reply({ error: 'The publishing password was not accepted.' }, 401);
     }
 }
@@ -78,26 +78,6 @@ function backgroundPrefix() {
 
 function backgroundKey(id) {
     return backgroundPrefix() + id;
-}
-
-async function redis(command) {
-    const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-    if (!url || !token) throw new Error('Redis is not configured');
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(command),
-        signal: AbortSignal.timeout(5000),
-        redirect: 'error',
-        cache: 'no-store',
-    });
-    const data = await response.json();
-    if (!response.ok || data.error || !Object.hasOwn(data, 'result')) {
-        throw new Error('Redis request failed');
-    }
-    return data.result;
 }
 
 function isLayoutImage(image, maxLength) {

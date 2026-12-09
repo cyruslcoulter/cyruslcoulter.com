@@ -224,6 +224,7 @@ const maxBackgroundPhotos = 4;
 const photoIntervals = [];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let backgrounds = [];
+let activeBackgroundSource = '';
 
 async function resizePhoto(file, limits) {
     if (!allowedImageTypes.includes(file.type)) {
@@ -352,6 +353,7 @@ function renderGallery(tile, card) {
     frame.className = 'relative min-h-0 w-full flex-1 overflow-hidden rounded-lg';
     const image = document.createElement('img');
     image.className = 'h-full w-full object-contain';
+    image.decoding = 'async';
     image.draggable = false;
     frame.append(image);
     card.append(frame);
@@ -399,15 +401,12 @@ function renderGallery(tile, card) {
 }
 
 function renderBackground() {
-    const body = document.body;
     const show = image => {
-        body.style.backgroundImage = image
-            ? `linear-gradient(rgba(10, 10, 10, ${appearance.backgroundDimming / 100}), rgba(10, 10, 10, ${appearance.backgroundDimming / 100})), url("${photoSource(image)}")`
+        activeBackgroundSource = image ? photoSource(image) : '';
+        document.body.style.backgroundImage = activeBackgroundSource
+            ? `linear-gradient(rgb(10 10 10 / ${appearance.backgroundDimming}%), rgb(10 10 10 / ${appearance.backgroundDimming}%)), url("${activeBackgroundSource}")`
             : '';
     };
-    body.style.backgroundSize = 'cover';
-    body.style.backgroundPosition = 'center';
-    body.style.backgroundAttachment = 'fixed';
     show(backgrounds[0]);
     if (isEditing || reducedMotion.matches || backgrounds.length < 2) return;
 
@@ -415,6 +414,7 @@ function renderBackground() {
     photoIntervals.push(setInterval(() => {
         index = (index + 1) % backgrounds.length;
         show(backgrounds[index]);
+        grid.dispatchEvent(new Event('dashboardlayoutchange'));
     }, 12000));
 }
 
@@ -912,46 +912,25 @@ let tileGridWidth = 0;
 let tileColumns = 1;
 let cancelTileGesture;
 
-const tileGridStyle = document.createElement('style');
-tileGridStyle.textContent = `
-    #grid { position: relative; }
-    #grid.tile-grid-editing { padding-bottom: calc(120px + 150px + 1rem); }
-    #grid.tile-grid-dragging { overflow: clip; }
-    #grid > .tile { min-width: 0; }
-    #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
-    #grid.tile-grid-editing > .tile[data-tile-hidden] { border-color: #fbbf24; }
-    .tile-editor-actions {
-        position: absolute; bottom: .5rem; left: .75rem; right: 1.65rem;
-        display: flex; flex-wrap: wrap; gap: .15rem .35rem;
-    }
-    .tile-editor-actions > button { font-size: .7rem; }
-    [data-tile-hidden] .tile-visibility { color: #fde68a; }
-    .tile-editor-tools {
-        position: absolute; top: 3px; left: 1rem; right: 1.5rem;
-        display: flex; align-items: center; gap: .25rem;
-    }
-    .tile-move, .tile-instagram-action {
-        color: #bfdbfe; font-size: .7rem; line-height: 1;
-        background: #26344b; border-radius: .25rem; padding: .2rem .35rem;
-    }
-    .tile-move { cursor: grab; touch-action: none; user-select: none; }
-    .tile-instagram-action { cursor: pointer; }
-    .tile-move:active { cursor: grabbing; }
-    #grid > .tile-moving { z-index: 3; opacity: .65; }
-    .tile-drop-preview {
-        position: absolute; box-sizing: border-box; z-index: 2; pointer-events: none;
-        border: 2px dashed #93c5fd; border-radius: 1.5rem; background: #60a5fa30;
-    }
-    .tile-drop-preview.is-blocked { border-color: #fca5a5; background: #ef444430; }
-`;
-document.head.append(tileGridStyle);
-
 const glassHoverMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 let hoveredGlassTile = null;
+let glassPointer;
+let glassFrame = null;
 
 function clearGlassHover() {
     hoveredGlassTile?.removeAttribute('data-glass-hover');
     hoveredGlassTile = null;
+    glassPointer = undefined;
+    if (glassFrame !== null) cancelAnimationFrame(glassFrame);
+    glassFrame = null;
+}
+
+function paintGlassHover() {
+    glassFrame = null;
+    const { left, top } = hoveredGlassTile.getBoundingClientRect();
+    hoveredGlassTile.style.setProperty('--glass-hover-x', `${glassPointer.clientX - left}px`);
+    hoveredGlassTile.style.setProperty('--glass-hover-y', `${glassPointer.clientY - top}px`);
+    hoveredGlassTile.toggleAttribute('data-glass-hover', true);
 }
 
 grid.addEventListener('pointermove', event => {
@@ -959,14 +938,12 @@ grid.addEventListener('pointermove', event => {
     const card = event.target.closest('.tile');
     if (card?.parentElement !== grid) return;
 
-    const { left, top } = card.getBoundingClientRect();
-    card.style.setProperty('--glass-hover-x', `${event.clientX - left}px`);
-    card.style.setProperty('--glass-hover-y', `${event.clientY - top}px`);
     if (card !== hoveredGlassTile) {
         clearGlassHover();
         hoveredGlassTile = card;
-        card.setAttribute('data-glass-hover', '');
     }
+    glassPointer = event;
+    if (glassFrame === null) glassFrame = requestAnimationFrame(paintGlassHover);
 });
 grid.addEventListener('pointerout', event => {
     if (!hoveredGlassTile?.contains(event.relatedTarget)) clearGlassHover();
@@ -992,6 +969,7 @@ function placeTileCards() {
         card.style.gridColumn = position ? `${position.column} / span ${span}` : `span ${span}`;
         card.style.gridRow = position ? `${position.row} / span ${tile.h}` : `span ${tile.h}`;
     }
+    grid.dispatchEvent(new Event('dashboardlayoutchange'));
 }
 
 function measureTileGrid() {
@@ -1166,8 +1144,14 @@ let latestInstagramRequest;
 function fetchLatestInstagram() {
     if (!latestInstagramRequest) {
         latestInstagramRequest = fetch('/api/instagram', { signal: AbortSignal.timeout(10000) })
-            .then(response => response.ok ? response.json() : null)
-            .catch(() => null);
+            .then(response => {
+                if (!response.ok) throw new Error('Instagram is temporarily unavailable.');
+                return response.json();
+            })
+            .catch(() => {
+                latestInstagramRequest = undefined;
+                return null;
+            });
     }
     return latestInstagramRequest;
 }
@@ -1318,7 +1302,7 @@ function renderTiles() {
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
     renderAppearance();
     renderBackground();
-    grid.replaceChildren();
+    const cards = document.createDocumentFragment();
     grid.classList.toggle('tile-grid-editing', isEditing);
     tileCards.clear();
     for (const tile of tiles) {
@@ -1410,8 +1394,9 @@ function renderTiles() {
         }
 
         tileCards.set(tile, card);
-        grid.append(card);
+        cards.append(card);
     }
+    grid.replaceChildren(cards);
     placeTileCards();
 }
 
