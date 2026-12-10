@@ -143,7 +143,7 @@ test('saved tile geometry appears while the first visible artwork loads', async 
         assert.equal(first.wallpaperVisible, true);
         assert.equal(first.textColor, 'rgb(255, 255, 255)');
         assert.equal(first.photoWidth, 80);
-        assert.equal(first.title, 'Dashboard');
+        assert.equal(first.title, 'Cyrus L Coulter');
         assert.equal(await page.locator('#pageHeader').isVisible(), false);
         const screenshot = await page.screenshot({ clip: { x: width - 6, y: 60, width: 1, height: 1 } });
         const pixel = await page.evaluate(async bytes => {
