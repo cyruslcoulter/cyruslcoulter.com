@@ -758,6 +758,96 @@ searchButton.hidden = true;
 searchButton.setAttribute('aria-haspopup', 'dialog');
 appearanceButton.after(searchButton);
 
+const phoneScreen = matchMedia('(max-width: 767px)');
+const mobileDialog = document.getElementById('mobileLayout');
+const mobileForm = mobileDialog.querySelector('form');
+const mobilePreview = document.getElementById('mobilePreview');
+const mobileSelect = mobileForm.elements.tile;
+const mobileWidth = mobileForm.elements.width;
+const [earlier, later] = mobileForm.querySelectorAll('[data-move]');
+const [shorter, taller] = mobileForm.querySelectorAll('[data-resize]');
+let mobileDraft = [];
+
+function mobileOrder() {
+    return [...tiles].sort((a, b) => (a.mobile?.order ?? Infinity) - (b.mobile?.order ?? Infinity));
+}
+
+function displayMobileDraft(selected) {
+    mobileSelect.replaceChildren();
+    mobilePreview.replaceChildren();
+    mobileDraft.forEach(({ tile, width, rows }, index) => {
+        const label = tile.title.trim() || tile.content.trim().slice(0, 35) || `Tile ${index + 1}`;
+        mobileSelect.add(new Option(`${index + 1}. ${label}${tile.hidden ? ' (hidden)' : ''}`, String(index)));
+        if (tile.hidden) return;
+        const button = galleryButton(label, label, '', () => {
+            displayMobileDraft(index);
+            mobilePreview.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+        });
+        button.style.gridColumn = `span ${width}`;
+        button.style.gridRow = `span ${rows}`;
+        button.setAttribute('aria-pressed', String(index === selected));
+        mobilePreview.append(button);
+    });
+    mobileSelect.selectedIndex = selected;
+    const entry = mobileDraft[selected];
+    mobileWidth.value = String(entry.width);
+    mobileForm.elements.height.value = `${entry.rows} ${entry.rows === 1 ? 'row' : 'rows'}`;
+    earlier.disabled = selected === 0;
+    later.disabled = selected === mobileDraft.length - 1;
+    shorter.disabled = entry.rows === 1;
+    taller.disabled = entry.rows === 10000;
+    mobilePreview.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+}
+
+const mobileButton = galleryButton('Mobile Layout', 'Mobile Layout', appearanceButton.className, () => {
+    mobileDraft = mobileOrder().map(tile => ({
+        tile, width: tile.mobile?.width ?? Math.min(2, tile.w), rows: tile.mobile?.rows ?? Math.min(10000, tile.h),
+    }));
+    mobileDialog.showModal();
+    displayMobileDraft(0);
+});
+mobileButton.hidden = true;
+mobileButton.setAttribute('aria-haspopup', 'dialog');
+appearanceButton.after(mobileButton);
+
+mobileSelect.addEventListener('change', () => displayMobileDraft(mobileSelect.selectedIndex));
+mobileWidth.addEventListener('change', () => {
+    const index = mobileSelect.selectedIndex;
+    mobileDraft[index].width = Number(mobileWidth.value);
+    displayMobileDraft(index);
+});
+for (const button of [earlier, later, shorter, taller]) {
+    button.addEventListener('click', () => {
+        const index = mobileSelect.selectedIndex;
+        if (button.dataset.move) {
+            const next = index + Number(button.dataset.move);
+            const [entry] = mobileDraft.splice(index, 1);
+            mobileDraft.splice(next, 0, entry);
+            displayMobileDraft(next);
+        } else {
+            mobileDraft[index].rows += Number(button.dataset.resize);
+            displayMobileDraft(index);
+        }
+    });
+}
+
+function applyMobileLayout(reset) {
+    mobileDraft.forEach(({ tile, width, rows }, order) => {
+        if (reset) delete tile.mobile;
+        else tile.mobile = { order, width, rows };
+    });
+    mobileDialog.close();
+    placeTileCards();
+    showMessage(status, 'Mobile layout updated. Select Finish & Save to publish.');
+}
+mobileForm.addEventListener('submit', event => {
+    event.preventDefault();
+    applyMobileLayout(false);
+});
+mobileForm.querySelector('[data-reset]').addEventListener('click', () => applyMobileLayout(true));
+mobileForm.querySelector('[data-cancel]').addEventListener('click', () => mobileDialog.close());
+mobileDialog.addEventListener('close', () => { mobileDraft = []; });
+
 searchForm.addEventListener('input', () => {
     searchTitleInput.setCustomValidity('');
     updateSearchPreview();
@@ -1039,6 +1129,20 @@ function placeTileCards() {
     const { width } = grid.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(grid).columnGap);
     tileGridWidth = width;
+    const mobile = phoneScreen.matches && tiles.some(tile => tile.mobile);
+    const orderedCards = (mobile ? mobileOrder() : tiles).map(tile => tileCards.get(tile)).filter(Boolean);
+    if (orderedCards.some((card, index) => grid.children[index] !== card)) grid.append(...orderedCards);
+    grid.toggleAttribute('data-mobile-layout', mobile);
+    if (mobile) {
+        tileColumns = 2;
+        grid.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+        for (const [tile, card] of tileCards) {
+            card.style.gridColumn = `span ${tile.mobile?.width ?? Math.min(2, tile.w)}`;
+            card.style.gridRow = `span ${tile.mobile?.rows ?? tile.h}`;
+        }
+        grid.dispatchEvent(new Event('dashboardlayoutchange'));
+        return;
+    }
     tileColumns = Math.max(1, Math.floor((width + gap) / (150 + gap)));
     grid.style.gridTemplateColumns = `repeat(${tileColumns}, minmax(0, 1fr))`;
 
@@ -1379,6 +1483,7 @@ kindForm.addEventListener('submit', event => {
 });
 
 function renderTiles() {
+    mobileButton.hidden = !isEditing || !tiles.length;
     cancelTileGesture?.();
     clearGlassHover();
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
@@ -1557,6 +1662,7 @@ editButton.addEventListener('click', async () => {
     backgroundButton.disabled = true;
     appearanceButton.disabled = true;
     searchButton.disabled = true;
+    mobileButton.disabled = true;
     headerEditor.disabled = true;
     importButton.disabled = true;
     revertButton.disabled = true;
@@ -1579,6 +1685,7 @@ editButton.addEventListener('click', async () => {
         backgroundButton.disabled = false;
         appearanceButton.disabled = false;
         searchButton.disabled = false;
+        mobileButton.disabled = false;
         headerEditor.disabled = false;
         importButton.disabled = false;
         revertButton.disabled = false;

@@ -197,6 +197,12 @@ function normalizeTiles(tiles) {
 
         ids.add(id);
         const entry = { id, title, content, w, h, color };
+        if (tile.mobile !== undefined) {
+            const { order, width, rows } = tile.mobile ?? {};
+            if (!Number.isSafeInteger(order) || order < 0 || ![1, 2].includes(width) ||
+                !Number.isInteger(rows) || rows < 1 || rows > 10000) return null;
+            entry.mobile = { order, width, rows };
+        }
         if (hidden) entry.hidden = true;
         if (tile.instagram !== undefined) {
             if (!tile.instagram || typeof tile.instagram !== 'object' || Array.isArray(tile.instagram)) return null;
