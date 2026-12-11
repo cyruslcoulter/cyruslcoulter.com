@@ -44,7 +44,7 @@
     <link rel="stylesheet" href="/dashboard.css">
     <link rel="modulepreload" href="/tile-contrast.js?v=4">
     <link rel="stylesheet" href="/visitor-analytics.css">
-    <link rel="stylesheet" href="/visitor-messages.css">
+    <link rel="stylesheet" href="/visitor-messages.css?v=2">
     <style>
         body {
             background: #0a0a0a;
@@ -238,15 +238,32 @@
             cursor: nwse-resize; touch-action: none; border-radius: 2px; display: none;
         }
         .tile-edit-mode .resizer { display: block; }
+        :root {
+            --launcher-gap: 2rem;
+            --launcher-side: max(var(--launcher-gap), env(safe-area-inset-left), env(safe-area-inset-right));
+            --launcher-bottom: max(var(--launcher-gap), env(safe-area-inset-bottom));
+        }
+        @media (max-width: 767px) {
+            :root { --launcher-gap: 1rem; }
+        }
         .edit-controls {
-            position: fixed; bottom: 2rem; left: 2rem;
-            right: 2rem; z-index: 50;
+            position: fixed; bottom: var(--launcher-bottom); left: var(--launcher-side);
+            right: var(--launcher-side); z-index: 50;
             display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem;
             pointer-events: none;
         }
+        body:not(:has(#revertBtn:not([hidden]))) #editBtn,
+        #messageLauncher {
+            box-sizing: border-box;
+            width: 8rem;
+            height: 2.75rem;
+            padding: 0;
+            border-radius: 999px;
+            font: 600 .875rem/1.35 Inter, system-ui, sans-serif;
+        }
         .edit-controls button, #layoutStatus { pointer-events: auto; }
         @media (max-width: 36rem) {
-            body:has(#revertBtn:not([hidden])) .edit-controls { inset: auto 1rem 1rem; gap: .5rem; }
+            body:has(#revertBtn:not([hidden])) .edit-controls { gap: .5rem; }
             body:has(#revertBtn:not([hidden])) .edit-controls > div { gap: .35rem; }
             body:has(#revertBtn:not([hidden])) .edit-controls button { padding: .4rem .65rem; }
         }
