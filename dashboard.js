@@ -13,12 +13,16 @@ const addButton = document.getElementById('addBtn');
 const importButton = document.getElementById('importBtn');
 const revertButton = document.getElementById('revertBtn');
 const status = document.getElementById('layoutStatus');
+const ownerPanels = document.getElementById('ownerPanels');
 const dialog = document.getElementById('ownerDialog');
 const ownerForm = document.getElementById('ownerForm');
 const passwordInput = document.getElementById('ownerPassword');
 const ownerError = document.getElementById('ownerError');
 const unlockButton = document.getElementById('unlockBtn');
 const cancelButton = document.getElementById('cancelOwner');
+const searchDescriptionMeta = document.querySelector('meta[name="description"]');
+const initialSearchAppearance = { title: document.title, description: searchDescriptionMeta.content };
+let searchAppearance = initialSearchAppearance;
 
 let shared = { tiles: null, revision: null };
 let tiles = structuredClone(defaultTiles);
@@ -60,6 +64,9 @@ function applySharedLayout(layout) {
     tiles = structuredClone(shared.tiles ?? defaultTiles);
     backgrounds = structuredClone(shared.backgrounds ?? []);
     appearance = { ...defaultAppearance, ...shared.appearance };
+    searchAppearance = shared.searchAppearance ?? initialSearchAppearance;
+    document.title = searchAppearance.title;
+    searchDescriptionMeta.content = searchAppearance.description;
 }
 
 function readLegacyLayout() {
@@ -154,7 +161,7 @@ linkDialog.innerHTML = `
         </div>
     </form>
 `;
-document.body.append(linkDialog);
+ownerPanels.append(linkDialog);
 
 const linkForm = linkDialog.querySelector('form');
 const linkChoice = linkForm.elements.existing;
@@ -469,7 +476,7 @@ photoDialog.innerHTML = `
         </fieldset>
     </form>
 `;
-document.body.append(photoDialog);
+ownerPanels.append(photoDialog);
 
 const photoForm = photoDialog.querySelector('form');
 const photoFields = photoForm.querySelector('fieldset');
@@ -621,7 +628,6 @@ function renderAppearance() {
     pageSubtitle.textContent = appearance.subtitle;
     pageSubtitle.hidden = isEditing || !appearance.subtitle;
     pageHeader.hidden = !isEditing && pageHeading.hidden && pageSubtitle.hidden;
-    document.title = appearance.title ? `${appearance.title} | Dashboard` : 'Dashboard';
 
     headerEditor.hidden = !isEditing;
     if (isEditing) {
@@ -670,7 +676,7 @@ appearanceDialog.innerHTML = `
         </div>
     </form>
 `;
-document.body.append(appearanceDialog);
+ownerPanels.append(appearanceDialog);
 
 const appearanceForm = appearanceDialog.querySelector('form');
 const mooseCursorField = appearanceForm.elements.mooseCursor;
@@ -717,6 +723,57 @@ const appearanceButton = galleryButton(
 );
 appearanceButton.hidden = true;
 backgroundButton.after(appearanceButton);
+
+const searchDialog = document.getElementById('searchAppearanceDialog');
+const searchForm = searchDialog.querySelector('form');
+const searchTitleInput = searchForm.elements.searchTitle;
+const searchDescriptionInput = searchForm.elements.searchDescription;
+const searchPreviewTitle = searchDialog.querySelector('[data-search-title]');
+const searchPreviewDescription = searchDialog.querySelector('[data-search-description]');
+
+function readSearchFields() {
+    return {
+        title: searchTitleInput.value.trim().replace(/\s+/g, ' '),
+        description: searchDescriptionInput.value.trim().replace(/\s+/g, ' '),
+    };
+}
+
+function updateSearchPreview() {
+    const { title, description } = readSearchFields();
+    searchPreviewTitle.textContent = title;
+    searchPreviewDescription.textContent = description;
+}
+
+const searchButton = galleryButton(
+    'Search Appearance', 'Search Appearance', appearanceButton.className,
+    () => {
+        searchTitleInput.setCustomValidity('');
+        searchTitleInput.value = searchAppearance.title;
+        searchDescriptionInput.value = searchAppearance.description;
+        updateSearchPreview();
+        searchDialog.showModal();
+    },
+);
+searchButton.hidden = true;
+searchButton.setAttribute('aria-haspopup', 'dialog');
+appearanceButton.after(searchButton);
+
+searchForm.addEventListener('input', () => {
+    searchTitleInput.setCustomValidity('');
+    updateSearchPreview();
+});
+searchForm.querySelector('[data-search-cancel]').addEventListener('click', () => searchDialog.close());
+searchForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const draft = readSearchFields();
+    if (!draft.title) {
+        searchTitleInput.setCustomValidity('Enter a search title.');
+        searchTitleInput.reportValidity();
+        return;
+    }
+    searchAppearance = draft;
+    searchDialog.close();
+});
 
 const tileFonts = new Map([
     ['inter', ['Inter', 'sans-serif']],
@@ -804,7 +861,7 @@ tileStyleDialog.innerHTML = `
         </div>
     </form>
 `;
-document.body.append(tileStyleDialog);
+ownerPanels.append(tileStyleDialog);
 
 const tileStyleForm = tileStyleDialog.querySelector('form');
 const tileStylePreview = tileStyleForm.querySelector('[data-preview]');
@@ -1259,7 +1316,7 @@ tileKindDialog.innerHTML = `
         </div>
     </form>
 `;
-document.body.append(tileKindDialog);
+ownerPanels.append(tileKindDialog);
 const kindForm = tileKindDialog.querySelector('form');
 const kindSelect = kindForm.elements.type;
 const postInput = kindForm.elements.post;
@@ -1439,6 +1496,7 @@ function setEditing(editing) {
     addButton.hidden = !editing;
     backgroundButton.hidden = !editing;
     appearanceButton.hidden = !editing;
+    searchButton.hidden = !editing;
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     renderTiles();
@@ -1498,6 +1556,7 @@ editButton.addEventListener('click', async () => {
     addButton.disabled = true;
     backgroundButton.disabled = true;
     appearanceButton.disabled = true;
+    searchButton.disabled = true;
     headerEditor.disabled = true;
     importButton.disabled = true;
     revertButton.disabled = true;
@@ -1506,7 +1565,7 @@ editButton.addEventListener('click', async () => {
     try {
         const publishedBackgrounds = await uploadBackgrounds();
         const layout = await layoutRequest('PUT', ownerPassword, {
-            tiles, backgrounds: publishedBackgrounds, appearance, revision: shared.revision,
+            tiles, backgrounds: publishedBackgrounds, appearance, searchAppearance, revision: shared.revision,
         });
         applySharedLayout(layout);
         setEditing(false);
@@ -1519,6 +1578,7 @@ editButton.addEventListener('click', async () => {
         addButton.disabled = false;
         backgroundButton.disabled = false;
         appearanceButton.disabled = false;
+        searchButton.disabled = false;
         headerEditor.disabled = false;
         importButton.disabled = false;
         revertButton.disabled = false;

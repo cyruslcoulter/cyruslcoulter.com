@@ -1,0 +1,10 @@
+{
+    "functions": {
+        "api/home.mjs": { "includeFiles": "index.html" }
+    },
+    "routes": [
+        { "src": "/", "dest": "/api/home" },
+        { "src": "/index\\.html", "status": 308, "headers": { "Location": "/" } },
+        { "handle": "filesystem" }
+    ]
+}

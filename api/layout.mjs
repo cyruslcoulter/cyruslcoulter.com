@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeInstagramPost } from './instagram.mjs';
 import { authorized, ownerPassword, redis } from '../lib/owner-storage.mjs';
+import { defaultSearchAppearance, normalizeSearchAppearance } from '../lib/search-appearance.mjs';
 
 const maxLayoutBytes = 2 * 1024 * 1024;
 const maxImageDataLength = 96 * 1024;
@@ -267,12 +268,16 @@ async function stageBackground(request) {
     return reply({ assetId });
 }
 
+export async function loadLayout(owner = false) {
+    const saved = await redis(['GET', redisKey()]);
+    const layout = saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved);
+    if (!owner && layout.tiles) layout.tiles = layout.tiles.filter(tile => !tile.hidden);
+    return layout;
+}
+
 async function readLayout(owner = false) {
     try {
-        const saved = await redis(['GET', redisKey()]);
-        const layout = saved === null ? { tiles: null, backgrounds: [], revision: null } : JSON.parse(saved);
-        if (!owner && layout.tiles) layout.tiles = layout.tiles.filter(tile => !tile.hidden);
-        return reply(layout);
+        return reply(await loadLayout(owner));
     } catch {
         return reply({ error: 'The shared layout is temporarily unavailable.' }, 503);
     }
@@ -329,8 +334,11 @@ export async function PUT(request) {
     const submittedMaterial = submittedAppearance && normalizeTileMaterial(edit.appearance);
     if (submittedMaterial === null) return reply({ error: 'The tile finish settings could not be saved.' }, 400);
 
+    const submittedSearch = edit.searchAppearance === undefined ? undefined : normalizeSearchAppearance(edit.searchAppearance);
+    if (submittedSearch === null) return reply({ error: 'The search title or description could not be saved.' }, 400);
+
     try {
-        const missingSettings = [submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast].includes(undefined);
+        const missingSettings = [submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast, submittedSearch].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
         const previous = record === null ? {} : JSON.parse(record);
         const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];
@@ -340,10 +348,11 @@ export async function PUT(request) {
             : previous.tileMaterial;
         const keys = [redisKey(), ...new Set(backgrounds.filter(image => image.assetId).map(image => backgroundKey(image.assetId)))];
 
-        const revisionFields = [expected, tiles, backgrounds, appearance];
+        const searchAppearance = submittedSearch ?? previous.searchAppearance ?? defaultSearchAppearance;
+        const revisionFields = [expected, tiles, backgrounds, appearance, searchAppearance];
         if (tileMaterial) revisionFields.push(tileMaterial);
         const revision = hash(JSON.stringify(revisionFields)).toString('hex');
-        const next = { tiles, backgrounds, appearance, revision };
+        const next = { tiles, backgrounds, appearance, searchAppearance, revision };
         if (tileMaterial) next.tileMaterial = tileMaterial;
         const saved = await redis([
             'EVAL', compareAndSave, keys.length, ...keys,

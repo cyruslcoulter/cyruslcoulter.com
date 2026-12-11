@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard</title>
+    <title>Cyrus L Coulter</title>
+    <meta name="description" content="Personal website of Cyrus L Coulter. See my PC build and find links to connect with me.">
+    <link rel="canonical" href="https://www.cyruslcoulter.com/">
+    <!-- Layout snapshot -->
     <script>
         function photoSource(photo) {
             return photo.assetId ? `/api/layout?background=${encodeURIComponent(photo.assetId)}` : photo.dataUrl;
@@ -22,8 +25,14 @@
         }
 
         // Discover the wallpaper while the browser downloads the dashboard scripts and styles.
-        const initialDashboard = fetch('/api/layout', { signal: AbortSignal.timeout(10000) })
-            .then(response => response.ok ? response.json() : null)
+        async function readInitialLayout() {
+            const snapshot = document.getElementById('layoutSnapshot');
+            if (snapshot) return JSON.parse(snapshot.textContent);
+            const response = await fetch('/api/layout', { signal: AbortSignal.timeout(10000) });
+            return response.ok ? response.json() : null;
+        }
+
+        const initialDashboard = readInitialLayout()
             .then(layout => {
                 if (!layout) return null;
                 const firstPhoto = layout.backgrounds?.[0];
@@ -245,11 +254,13 @@
             background: #18181b; border: 1px solid #3f3f46; border-radius: 0.75rem;
             padding: 0.5rem 0.75rem;
         }
-        #ownerDialog {
+        #ownerDialog, #searchAppearanceDialog {
             width: min(24rem, calc(100% - 2rem)); background: #18181b; color: #ededed;
             border: 1px solid #3f3f46; border-radius: 1rem; padding: 1.25rem;
         }
-        #ownerDialog::backdrop { background: #000a; }
+        #searchAppearanceDialog { max-height: calc(100dvh - 2rem); }
+        #searchPreview { overflow-wrap: anywhere; }
+        #ownerDialog::backdrop, #searchAppearanceDialog::backdrop { background: #000a; }
         #revertBtn[hidden] ~ #visitorLogBtn,
         #editBtn:disabled ~ #visitorLogBtn { display: none; }
         #visitorLogDialog {
@@ -302,7 +313,7 @@
 
     <div id="grid" class="max-w-6xl mx-auto grid-container" inert aria-busy="true"></div>
 
-    <div class="edit-controls">
+    <div class="edit-controls" data-nosnippet>
         <p id="layoutStatus" role="status" class="text-sm text-zinc-300" hidden></p>
         <div class="flex flex-wrap items-center gap-3">
             <button type="button" id="editBtn" class="bg-zinc-800 hover:bg-zinc-700 px-6 py-3 rounded-full text-zinc-400 text-sm font-medium transition shadow-lg">
@@ -352,6 +363,7 @@
         </form>
     </dialog>
 
+    <div id="ownerPanels" data-nosnippet>
     <dialog id="ownerDialog" aria-labelledby="ownerTitle">
         <form id="ownerForm">
             <h2 id="ownerTitle" class="text-lg font-semibold">Edit Layout</h2>
@@ -362,6 +374,33 @@
             <div class="mt-4 flex justify-end gap-3">
                 <button type="button" id="cancelOwner" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
                 <button type="submit" id="unlockBtn" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Unlock</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="searchAppearanceDialog" aria-labelledby="searchAppearanceTitle">
+        <form class="space-y-4">
+            <h2 id="searchAppearanceTitle" class="text-lg font-semibold">Search Appearance</h2>
+            <label class="block text-sm">
+                Search title
+                <input name="searchTitle" type="text" required maxlength="100"
+                    class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+            </label>
+            <label class="block text-sm">
+                Search description
+                <textarea name="searchDescription" rows="3" maxlength="240"
+                    class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2"></textarea>
+            </label>
+            <div id="searchPreview" class="rounded-lg border border-zinc-600 p-3">
+                <h3 class="mb-1 text-sm font-semibold">Search result preview</h3>
+                <p class="text-sm text-zinc-400">cyruslcoulter.com</p>
+                <p class="text-lg text-blue-300" data-search-title></p>
+                <p class="text-sm text-zinc-300" data-search-description></p>
+            </div>
+            <p class="text-sm text-zinc-400">Publish with Finish &amp; Save. Google may use different wording and can take time to refresh its result.</p>
+            <div class="flex justify-end gap-2">
+                <button type="button" data-search-cancel class="rounded-lg px-3 py-2">Cancel</button>
+                <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-2 text-white">Apply</button>
             </div>
         </form>
     </dialog>
@@ -428,6 +467,7 @@
         </div>
         <div data-visitor-log></div>
     </dialog>
+    </div>
 
     <script>
         function recordVisit() {
@@ -455,7 +495,7 @@
             if (event.persisted) recordVisit();
         });
     </script>
-    <script src="/dashboard.js?v=12" defer></script>
+    <script src="/dashboard.js?v=13" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js';
 
