@@ -1,21 +1,18 @@
 #messageLauncher {
     position: fixed;
-    right: max(1rem, env(safe-area-inset-right));
-    bottom: max(1rem, env(safe-area-inset-bottom));
+    right: var(--launcher-side);
+    bottom: var(--launcher-bottom);
     z-index: 51;
     border: 1px solid #a7f3d0;
-    border-radius: 999px;
     background: #a7f3d0;
     color: #10251d;
     box-shadow: 0 .5rem 1.5rem #0007;
-    padding: .7rem 1rem;
-    font: 600 .875rem/1.35 Inter, system-ui, sans-serif;
 }
 body:has(#revertBtn:not([hidden])) #messageLauncher { display: none; }
 #messageLauncher:hover { background: #d1fae5; }
 #messageDialog {
     position: fixed;
-    inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto;
+    inset: auto var(--launcher-side) var(--launcher-bottom) auto;
     width: min(25rem, calc(100% - 2rem));
     max-height: calc(100dvh - 2rem);
     box-sizing: border-box;
