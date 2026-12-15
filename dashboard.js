@@ -140,7 +140,7 @@ let editor;
 let editorReady;
 function prepareEditor() {
     if (!editorReady) {
-        const sheets = ['/editor.css?v=1', '/visitor-analytics.css?v=2'].map(href => {
+        const sheets = ['/editor.css?v=2', '/visitor-analytics.css?v=2'].map(href => {
             const sheet = document.createElement('link');
             sheet.rel = 'stylesheet';
             sheet.href = href;
@@ -1117,46 +1117,17 @@ let tileGridWidth = 0;
 let tileColumns = 1;
 let cancelTileGesture;
 
-const glassHoverMotion = matchMedia('(prefers-reduced-motion: no-preference)');
-let hoveredGlassTile = null;
-let glassPointer;
-let glassFrame = null;
-
-function clearGlassHover() {
-    hoveredGlassTile?.removeAttribute('data-glass-hover');
-    hoveredGlassTile = null;
-    glassPointer = undefined;
-    if (glassFrame !== null) cancelAnimationFrame(glassFrame);
-    glassFrame = null;
+// The CSS material is ready at first paint. Lens sampling never blocks the page.
+let liquidGlass;
+let loadingGlass;
+function updateGlass(options) {
+    if (liquidGlass) return liquidGlass.update(options);
+    if (!options.enabled) return;
+    loadingGlass ??= import('/liquid-glass.js?v=1').then(({ createGlass }) => {
+        liquidGlass = createGlass(grid, document.getElementById('glassPreview'));
+        grid.dispatchEvent(new Event('dashboardlayoutchange'));
+    }).catch(() => { loadingGlass = null; });
 }
-
-function paintGlassHover() {
-    glassFrame = null;
-    const { left, top } = hoveredGlassTile.getBoundingClientRect();
-    hoveredGlassTile.style.setProperty('--glass-hover-x', `${glassPointer.clientX - left}px`);
-    hoveredGlassTile.style.setProperty('--glass-hover-y', `${glassPointer.clientY - top}px`);
-    hoveredGlassTile.toggleAttribute('data-glass-hover', true);
-}
-
-grid.addEventListener('pointermove', event => {
-    if (!glassHoverMotion.matches || grid.dataset.tileFinish !== 'glass' || event.pointerType === 'touch') return;
-    const card = event.target.closest('.tile');
-    if (card?.parentElement !== grid) return;
-
-    if (card !== hoveredGlassTile) {
-        clearGlassHover();
-        hoveredGlassTile = card;
-    }
-    glassPointer = event;
-    if (glassFrame === null) glassFrame = requestAnimationFrame(paintGlassHover);
-});
-grid.addEventListener('pointerout', event => {
-    if (!hoveredGlassTile?.contains(event.relatedTarget)) clearGlassHover();
-});
-grid.addEventListener('pointercancel', clearGlassHover);
-glassHoverMotion.addEventListener('change', event => {
-    if (!event.matches) clearGlassHover();
-});
 
 function placeTileCards() {
     const { width } = grid.getBoundingClientRect();
@@ -1533,7 +1504,7 @@ textForm.querySelector('[data-cancel]').addEventListener('click', () => textDial
 function renderTiles() {
     mobileButton.hidden = !isEditing || !tiles.length;
     cancelTileGesture?.();
-    clearGlassHover();
+    liquidGlass?.reset();
     for (const timer of photoIntervals.splice(0)) clearInterval(timer);
     renderAppearance();
     renderBackground();
@@ -1746,6 +1717,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         glassOpacity: 45,
         glassBlur: 16,
         glassShine: 65,
+        glassRefraction: 65,
+        glassMotion: 55,
         autoTextContrast: true,
     };
     const fields = appearanceForm.elements;
@@ -1757,6 +1730,9 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
     const blurOutput = appearanceForm.querySelector('output[for="glassBlur"]');
     const paintContrast = createTileContrastRenderer?.(grid, tileCards, legacyTitleColors);
 
+    const preview = document.getElementById('glassPreview');
+    const opaque = matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+    opaque.addEventListener('change', () => paintTiles(true));
     const samples = new WeakMap();
 
     function backgroundPhoto() {
@@ -1784,6 +1760,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
             glassOpacity: fields.glassOpacity.valueAsNumber,
             glassBlur: fields.glassBlur.valueAsNumber,
             glassShine: fields.glassShine.valueAsNumber,
+            glassRefraction: fields.glassRefraction.valueAsNumber,
+            glassMotion: fields.glassMotion.valueAsNumber,
             autoTextContrast: fields.autoTextContrast.checked,
         };
     }
@@ -1793,7 +1771,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
             ? { ...readMaterial(), tileOpacity: fields.tileOpacity.valueAsNumber }
             : currentMaterial();
         const glass = material.tileFinish === 'glass';
-        const opacity = (glass ? material.glassOpacity : material.tileOpacity) / 100;
+        const accessible = glass && opaque.matches;
+        const opacity = accessible ? 1 : (glass ? material.glassOpacity : material.tileOpacity) / 100;
         const matchesPhoto = material.tileColorSource === 'background';
         const manualTint = [1, 3, 5].map(index =>
             parseInt(material.tileColor.slice(index, index + 2), 16)
@@ -1801,23 +1780,52 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         const usesPhoto = matchesPhoto || (material.autoTextContrast && opacity < 1);
         const photo = usesPhoto ? backgroundPhoto() : null;
         const tint = matchesPhoto && requestedBackgroundSource ? photo?.tint ?? [22, 22, 22] : manualTint;
+        const dimming = (appearanceDialog.open ? fields.backgroundDimming.valueAsNumber : appearance.backgroundDimming) / 100;
+        const shine = glass && !accessible ? material.glassShine / 100 : 0;
+        const blur = glass && !accessible ? material.glassBlur : 0;
         grid.dataset.tileFinish = material.tileFinish;
-        grid.style.setProperty('--tile-tint', tint.join(' '));
-        grid.style.setProperty('--tile-fill-opacity', opacity);
-        grid.style.setProperty('--glass-blur', `${material.glassBlur}px`);
-        grid.style.setProperty('--glass-shine', material.glassShine / 100);
-        paintContrast?.(material.autoTextContrast ? {
-            photo, tint, opacity, glass,
-            dimming: (appearanceDialog.open ? fields.backgroundDimming.valueAsNumber : appearance.backgroundDimming) / 100,
-            blur: glass ? material.glassBlur : 0,
-            shine: glass ? material.glassShine / 100 : 0,
+        for (const surface of [grid, preview]) {
+            surface.style.setProperty('--tile-tint', tint.join(' '));
+            surface.style.setProperty('--tile-fill-opacity', opacity);
+            surface.style.setProperty('--glass-blur', blur + 'px');
+            surface.style.setProperty('--glass-shine', shine);
+        }
+        const light = .2126 * tint[0] + .7152 * tint[1] + .0722 * tint[2];
+        preview.style.color = light * opacity + 120 * (1 - opacity) > 145 ? '#101114' : '#fff';
+        updateGlass({
+            enabled: glass && !accessible, image: activeBackgroundImage,
+            preview: appearanceDialog.open && glass, dimming, opacity, shine,
+            refraction: material.glassRefraction / 100, motion: material.glassMotion / 100,
+        });
+        paintContrast?.(material.autoTextContrast || accessible ? {
+            photo, tint, opacity, glass, dimming, blur, shine,
         } : null, immediate);
+    }
+
+    const presets = {
+        regular: [45, 16, 65, 65, 55],
+        clear: [15, 3, 78, 85, 60],
+        frosted: [58, 28, 48, 40, 30],
+    };
+    const sliders = ['glassOpacity', 'glassBlur', 'glassShine', 'glassRefraction', 'glassMotion'];
+    const presetButtons = glassControls.querySelectorAll('[data-preset]');
+    for (const button of presetButtons) {
+        button.addEventListener('click', () => {
+            const values = presets[button.dataset.preset];
+            sliders.forEach((key, index) => { fields[key].value = values[index]; });
+            updateAppearanceSliders();
+            syncControls();
+        });
     }
 
     function syncControls() {
         const glass = fields.tileFinish.value === 'glass';
         solidOpacity.hidden = glass;
-        glassControls.hidden = !glass;
+        glassControls.hidden = preview.hidden = !glass;
+        for (const button of presetButtons) {
+            const values = presets[button.dataset.preset];
+            button.setAttribute('aria-pressed', String(sliders.every((key, i) => fields[key].valueAsNumber === values[i])));
+        }
         manualColor.hidden = fields.tileColorSource.value === 'background';
         if (manualColor.hidden) editor.syncColor(fields.tileColor);
         wallpaper.style.setProperty('--wallpaper-dimming', `${fields.backgroundDimming.value}%`);

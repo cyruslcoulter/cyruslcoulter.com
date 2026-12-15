@@ -121,40 +121,80 @@
         #grid[data-tile-finish] > .tile {
             background-color: rgb(var(--tile-tint) / var(--tile-fill-opacity)) !important;
         }
-        #grid[data-tile-finish="glass"] > .tile {
+        /* Light stays below the text and media. The rim is clipped to the outline. */
+        :is(#grid[data-tile-finish="glass"] > .tile, #glassPreview .glass-sample) {
+            isolation: isolate;
+            --glint: calc(var(--glass-shine) * (1 + var(--glass-energy, 0) * .45));
+            --edge: rgb(255 255 255 / var(--glint));
+            --cool: rgb(200 228 255 / calc(var(--glint) * .75));
+            --lift: 0px;
             -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.45);
             backdrop-filter: blur(var(--glass-blur)) saturate(1.45);
             background-image: linear-gradient(145deg,
-                rgb(255 255 255 / calc(var(--glass-shine) * .28)),
-                transparent 42%, transparent 62%,
+                rgb(255 255 255 / calc(var(--glass-shine) * .28)), transparent 42%, transparent 62%,
                 rgb(185 219 255 / calc(var(--glass-shine) * .13)));
-            border-color: rgb(255 255 255 / calc(.12 + var(--glass-shine) * .35));
+            border-color: rgb(255 255 255 / calc(.1 + var(--glass-shine) * .14));
             box-shadow:
-                inset 0 1px 1px rgb(255 255 255 / calc(var(--glass-shine) * .52)),
-                inset 0 -1px 1px rgb(183 210 243 / calc(var(--glass-shine) * .18)),
-                0 6px 22px rgb(0 0 0 / .24);
+                inset 0 1px 2px rgb(255 255 255 / calc(var(--glint) * .33)),
+                inset 0 -2px 5px rgb(203 228 255 / calc(var(--glint) * .16)),
+                inset 0 0 0 2px rgb(255 255 255 / calc(var(--glint) * .06)),
+                0 2px 4px #0002,
+                0 calc(8px + var(--lift)) calc(22px + var(--lift)) -6px rgb(0 0 0 / var(--glass-shadow, .28));
         }
-        #grid[data-tile-finish="glass"] > .tile-edit-mode { border-color: #60a5fa; }
+        #grid[data-tile-finish="glass"] > .tile-edit-mode { border-color: #a7f3d0; }
+        :is(html:not([data-layout-loading]) #grid[data-tile-finish="glass"] > .tile, #glassPreview .glass-sample)::after {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+            inset: 0;
+            border-radius: inherit;
+            padding: 1.45px;
+            background: conic-gradient(from calc(var(--ambient-angle, -38deg) + var(--glass-angle, 0deg)),
+                var(--edge), transparent 17%, rgb(255 255 255 / calc(var(--glint) * .19)) 31%,
+                var(--cool) 49%, transparent 67%, transparent 76%, var(--edge));
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+        }
+        .glass-lens {
+            position: absolute;
+            z-index: -2;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            border-radius: inherit;
+        }
         @media (prefers-reduced-motion: no-preference) {
-            #grid[data-tile-finish="glass"] > .tile {
-                isolation: isolate;
-            }
-            #grid[data-tile-finish="glass"] > .tile::before {
+            :is(#grid[data-tile-finish="glass"] > .tile, #glassPreview .glass-sample)::before {
                 content: "";
                 position: absolute;
                 inset: 0;
                 z-index: -1;
                 border-radius: inherit;
                 pointer-events: none;
-                background: radial-gradient(circle 10rem at var(--glass-hover-x, 50%) var(--glass-hover-y, 50%),
-                    rgb(228 241 255 / calc(var(--glass-shine) * .28)),
-                    rgb(228 241 255 / calc(var(--glass-shine) * .08)) 56%, transparent);
-                opacity: 0;
-                transition: opacity .18s ease-out;
+                background:
+                    radial-gradient(ellipse 12rem 9rem at var(--glass-hover-x, 50%) var(--glass-hover-y, 50%),
+                        rgb(242 250 255 / calc(var(--glint) * .32)), transparent 90%),
+                    linear-gradient(calc(var(--ambient-angle, -38deg) + var(--glass-angle, 0deg)), rgb(255 255 255 / calc(var(--glint) * .16)), transparent 48%);
+                opacity: var(--glass-energy, 0);
             }
-            #grid[data-tile-finish="glass"]:not(.tile-grid-dragging) > .tile[data-glass-hover]::before {
-                opacity: 1;
+            :is(#grid[data-tile-finish="glass"] > .tile:not(.tile-edit-mode), #glassPreview .glass-sample)[data-flex] {
+                translate: var(--glass-x, 0px) var(--glass-y, 0px);
+                scale: var(--glass-sx, 1) var(--glass-sy, 1);
+                border-radius: calc(1.5rem + var(--glass-round, 0px));
             }
+        }
+        @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+            :is(#grid[data-tile-finish="glass"] > .tile, #glassPreview .glass-sample) {
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+                border: 1px solid currentColor;
+                box-shadow: none;
+            }
+        }
+        @supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+            :is(html:not([data-layout-loading]) #grid[data-tile-finish="glass"] > .tile, #glassPreview .glass-sample)::after { content: none; }
         }
         .instagram-card {
             display: flex;
@@ -493,6 +533,10 @@
     <template id="tileMaterialControls">
         <fieldset class="space-y-3">
             <legend class="text-sm font-semibold">All tiles</legend>
+            <div id="glassPreview" hidden>
+                <canvas aria-hidden="true"></canvas>
+                <button type="button" class="glass-sample" aria-label="Try the glass effect">Press to preview</button>
+            </div>
             <label class="block text-sm">
                 Tile finish
                 <select name="tileFinish" class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
@@ -518,6 +562,11 @@
                 Automatic text contrast
             </label>
             <div id="glassControls" class="space-y-3" hidden>
+                <div class="glass-presets" role="group" aria-label="Glass presets">
+                    <button type="button" data-preset="regular">Regular</button>
+                    <button type="button" data-preset="clear">Clear</button>
+                    <button type="button" data-preset="frosted">Frosted</button>
+                </div>
                 <div>
                     <div class="flex justify-between text-sm">
                         <label for="glassOpacity">Glass opacity</label>
@@ -539,6 +588,21 @@
                     </div>
                     <input id="glassShine" name="glassShine" type="range" min="0" max="100" class="w-full">
                 </div>
+                <div>
+                    <div class="flex justify-between text-sm">
+                        <label for="glassRefraction">Edge refraction</label>
+                        <output for="glassRefraction"></output>
+                    </div>
+                    <input id="glassRefraction" name="glassRefraction" type="range" min="0" max="100" class="w-full">
+                </div>
+                <div>
+                    <div class="flex justify-between text-sm">
+                        <label for="glassMotion">Motion</label>
+                        <output for="glassMotion"></output>
+                    </div>
+                    <input id="glassMotion" name="glassMotion" type="range" min="0" max="100" class="w-full">
+                </div>
+                <p class="editor-note">Set Motion to 0 for still glass. Device accessibility settings take priority.</p>
             </div>
         </fieldset>
     </template>
@@ -555,7 +619,7 @@
     </div>
 
     <script src="/visit.js?v=1" async></script>
-    <script src="/dashboard.js?v=15" defer></script>
+    <script src="/dashboard.js?v=16" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
 

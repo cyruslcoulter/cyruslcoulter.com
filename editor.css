@@ -68,7 +68,7 @@ body:has(#ownerPanels dialog[open]) { overflow: hidden; }
 }
 #ownerPanels input[type=checkbox]:checked { background: var(--mint); }
 #ownerPanels input[type=checkbox]:checked::before { transform: translateX(100%); background: #13342b; }
-#ownerPanels dialog:not(#visitorLogDialog) button, [data-editing] #editorDock button, .tile-editor-tools button {
+#ownerPanels dialog:not(#visitorLogDialog) button:where(:not(.glass-sample)), [data-editing] #editorDock button, .tile-editor-tools button {
     display: inline-flex; justify-content: center; align-items: center; gap: .45rem;
     font: 550 .875rem/1.2 Inter, system-ui, sans-serif;
     color: var(--ink);
@@ -80,7 +80,7 @@ body:has(#ownerPanels dialog[open]) { overflow: hidden; }
     box-shadow: none;
 }
 #ownerPanels [hidden], [data-editing] #editorDock [hidden] { display: none !important; }
-#ownerPanels dialog:not(#visitorLogDialog) button:hover, [data-editing] #editorDock button:hover {
+#ownerPanels dialog:not(#visitorLogDialog) button:where(:not(.glass-sample)):hover, [data-editing] #editorDock button:hover {
     background: #393d46;
 }
 #ownerPanels dialog:not(#visitorLogDialog) [type=submit], [data-editing] #editorDock #editBtn {
@@ -220,10 +220,38 @@ body:has(#ownerPanels dialog[open]) { overflow: hidden; }
         transition: background-color .15s, border-color .15s, transform .15s, color .15s;
     }
     #ownerPanels input[type=checkbox]::before { transition: transform .15s; }
-    :is(#ownerPanels, #editorDock, .tile-editor-tools) button:not(:disabled):active { transform: scale(.97); }
+    :is(#ownerPanels, #editorDock, .tile-editor-tools) button:not(:disabled,.glass-sample):active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
     :is(#ownerPanels, #editorDock, .tile-editor-tools) * { transition: none; animation: none; }
 }
 @keyframes editor-arrive { from { opacity: 0; transform: translateY(.55rem); } }
 @keyframes editor-fade { from { opacity: 0; } }
+
+#glassPreview {
+    position: sticky; z-index: 3; top: -.85rem; isolation: isolate;
+    background: radial-gradient(ellipse at 18% 100%, #ffac62, transparent 57%),
+        linear-gradient(110deg,#371951 10%,#616dde 49%,#7fe0de 61%,#194268);
+    padding: .95rem 13%; border-radius: 1rem; box-shadow: 0 0 0 .45rem var(--surface);
+    overflow: hidden;
+}
+#glassPreview > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#ownerPanels dialog #glassPreview .glass-sample {
+    position: relative; width: 100%; min-height: 4.2rem;
+    background-color: rgb(var(--tile-tint) / var(--tile-fill-opacity));
+    border-radius: calc(1.5rem + var(--glass-round, 0px)); border: 1px solid transparent; display: grid; place-items: center;
+    border-color: #ffffff45; color: inherit; font-size: .86rem;
+    text-shadow: 0 1px 3px #0005; transition: none;
+}
+#ownerPanels dialog .glass-presets {
+    display: grid; grid-template-columns: repeat(3,1fr); gap: .25rem;
+    background: var(--field); padding: .25rem; border-radius: .85rem;
+}
+#ownerPanels dialog:not(#visitorLogDialog) .glass-presets button {
+    background: transparent; font-size: .8rem; min-height: 2.3rem; padding: .35rem;
+}
+#ownerPanels dialog:not(#visitorLogDialog) .glass-presets button[aria-pressed=true] { background: #24443c; color: var(--mint); }
+#ownerPanels dialog:not(#visitorLogDialog) .glass-presets button:hover { background: #303841; }
+@media (max-height: 570px) {
+    #glassPreview { position: relative; top: 0; }
+}
