@@ -324,7 +324,7 @@ test('cursor gallery previews all 49 choices, cancels, publishes and turns off',
     assert.equal(layout.appearance.mooseCursor, true);
     await page.reload();
     await page.waitForFunction(() => getComputedStyle(document.documentElement).cursor.includes('data:image/svg+xml'));
-    assert.equal(await page.locator('#privacyLink').evaluate(el => getComputedStyle(el).cursor), 'pointer');
+    assert.equal(await page.locator('footer a').evaluate(el => getComputedStyle(el).cursor), 'pointer');
     await page.click('#editBtn');
     await page.fill('#ownerPassword', password);
     await page.click('#unlockBtn');
@@ -339,27 +339,18 @@ test('cursor gallery previews all 49 choices, cancels, publishes and turns off',
     assert.equal(await root.getAttribute('data-moose-cursor'), null);
 });
 
-test('Privacy follows the wallpaper without tile contrast and clears the mobile dock', async t => {
-    const { page, layout } = await fixture(t, 390);
-    layout.tileMaterial = { autoTextContrast: false };
-    const link = page.locator('#privacyLink');
-    const expected = async ink => page.waitForFunction(value =>
-        getComputedStyle(document.querySelector('#privacyLink')).color === value, ink);
-    for (const [fill, ink] of [['white', 'rgb(0, 0, 0)'], ['black', 'rgb(180, 180, 187)']]) {
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="810">
-            <rect width="100%" height="100%" fill="${fill}"/></svg>`;
-        layout.backgrounds = [{ dataUrl: 'data:image/svg+xml,' + encodeURIComponent(svg), alt: '' }];
-        await page.reload();
-        await page.waitForSelector('#editBtn:enabled');
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await expected(ink);
-        const rect = await link.boundingBox();
-        assert.ok(rect.y + rect.height <= (await page.locator('#editBtn').boundingBox()).y);
-        assert.equal(await link.evaluate(el => getComputedStyle(el).webkitTextFillColor), 'rgba(0, 0, 0, 0)');
-        await link.focus();
-        assert.equal(await link.evaluate(el => getComputedStyle(el).webkitTextFillColor), ink);
-        assert.equal(await link.getAttribute('href'), '/privacy.html');
-    }
+test('Privacy retains its original solid underlined text and cursor controls work on phones', async t => {
+    const { page } = await fixture(t, 390);
+    const link = page.locator('footer a');
+    assert.equal(await link.getAttribute('href'), '/privacy.html');
+    assert.equal(await link.innerText(), 'Privacy');
+    assert.deepEqual(await link.evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.fontSize, css.color, css.webkitTextFillColor, css.textDecorationLine];
+    }), ['12px', 'rgb(161, 161, 170)', 'rgb(161, 161, 170)', 'underline']);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const rect = await link.boundingBox();
+    assert.ok(rect.y + rect.height <= (await page.locator('#editBtn').boundingBox()).y);
     await page.click('#editBtn');
     await page.fill('#ownerPassword', password);
     await page.click('#unlockBtn');

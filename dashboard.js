@@ -1827,7 +1827,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         const manualTint = [1, 3, 5].map(index =>
             parseInt(material.tileColor.slice(index, index + 2), 16)
         );
-        const photo = backgroundPhoto();
+        const usesPhoto = matchesPhoto || (material.autoTextContrast && opacity < 1);
+        const photo = usesPhoto ? backgroundPhoto() : null;
         const tint = matchesPhoto && requestedBackgroundSource ? photo?.tint ?? [22, 22, 22] : manualTint;
         const dimming = (appearanceDialog.open ? fields.backgroundDimming.valueAsNumber : appearance.backgroundDimming) / 100;
         const shine = glass && !accessible ? material.glassShine / 100 : 0;
@@ -1848,7 +1849,7 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         });
         paintContrast?.(material.autoTextContrast || accessible ? {
             photo, tint, opacity, glass, dimming, blur, shine,
-        } : null, immediate, { photo, dimming });
+        } : null, immediate);
     }
 
     const presets = {
@@ -1935,7 +1936,7 @@ async function waitForInitialTileArtwork() {
 }
 
 async function startDashboard() {
-    const contrast = import('/tile-contrast.js?v=5').catch(() => undefined);
+    const contrast = import('/tile-contrast.js?v=4').catch(() => undefined);
     const initial = await initialDashboard;
     if (initial) {
         applySharedLayout(initial.layout);

@@ -146,8 +146,6 @@ function chooseTextStyle(preferred, fallback, backgrounds) {
 
 export function createTileContrastRenderer(grid, cards, titleColors) {
     const range = document.createRange();
-    const privacy = document.getElementById('privacyLink');
-    let backdrop;
     let state;
     let frame = null;
 
@@ -166,20 +164,6 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
     function render() {
         frame = null;
         const { clientWidth: width, clientHeight: height } = document.documentElement;
-        if (privacy && backdrop) {
-            const bounds = privacy.getBoundingClientRect();
-            if (bounds.bottom > 0 && bounds.top < height) {
-                // Sample the bare wallpaper, independent of tile tint, blur and contrast settings.
-                const sample = wallpaperSampler(backdrop, width, height);
-                const levels = textBackgrounds(range, privacy, bounds, width, height,
-                    (x, y) => luminance(sample(x, y)));
-                const { color, shadow } = chooseTextStyle('#b4b4bb', '#ffffff', levels);
-                privacy.style.setProperty('--privacy-ink', color);
-                privacy.toggleAttribute('data-mixed', Boolean(shadow));
-                privacy.style.textShadow = shadow;
-            }
-        }
-        if (!state) return;
         const sampleWallpaper = wallpaperSampler(state, width, height);
         const changes = [];
         for (const [tile, card] of cards) {
@@ -198,15 +182,14 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
     }
 
     function schedule() {
-        if ((state || backdrop) && frame === null) frame = requestAnimationFrame(render);
+        if (state && frame === null) frame = requestAnimationFrame(render);
     }
 
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     grid.addEventListener('input', schedule);
     document.fonts.addEventListener('loadingdone', schedule);
-    return (material, immediate = false, background) => {
-        backdrop = background;
+    return (material, immediate = false) => {
         if (!material && state) {
             if (frame !== null) cancelAnimationFrame(frame);
             frame = null;
@@ -218,7 +201,7 @@ export function createTileContrastRenderer(grid, cards, titleColors) {
             }
         }
         state = material;
-        if ((state || backdrop) && immediate) {
+        if (state && immediate) {
             if (frame !== null) cancelAnimationFrame(frame);
             render();
             return;
