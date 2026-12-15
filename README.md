@@ -6,7 +6,7 @@ The dashboard serves `dashboard.css` directly. If you add or change Tailwind uti
 npx --yes tailwindcss@3.4.17 --content './index.html,./dashboard.js,./visitor-messages.js' --output dashboard.css --minify
 ```
 
-To check the dashboard’s first paint and search appearance editor in clean Chromium sessions:
+Run the first-paint, layout, color control, report and privacy tests with Node 22+ and Chromium.
 
 ```sh
 npm install --no-save --package-lock=false playwright

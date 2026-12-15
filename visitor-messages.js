@@ -1,5 +1,3 @@
-import { mountVisitorAnalytics } from './visitor-analytics.js';
-
 const endpoint = '/api/messages';
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -252,10 +250,7 @@ export function mountVisitorLog(root, { onLock, onUnauthorized = onLock, ownerVe
     const inboxPanel = root.querySelector('[data-inbox-panel]');
     let session;
 
-    const analytics = mountVisitorAnalytics(visitsPanel, {
-        onLock: () => { close(); onLock?.(); },
-        onUnauthorized: () => { close(); onUnauthorized?.(); },
-    });
+    let analytics;
     const inbox = mountInbox(inboxPanel, () => {
         close();
         onUnauthorized?.();
@@ -274,7 +269,7 @@ export function mountVisitorLog(root, { onLock, onUnauthorized = onLock, ownerVe
         session = null;
         sections.hidden = true;
         select(false);
-        analytics.close();
+        analytics?.close();
     }
 
     visitsButton.addEventListener('click', () => select(false));
@@ -287,6 +282,20 @@ export function mountVisitorLog(root, { onLock, onUnauthorized = onLock, ownerVe
             close();
             const opened = session = { password };
             if (ownerVerified) sections.hidden = false;
+            if (!analytics) {
+                visitsPanel.textContent = 'Loading visitor analytics…';
+                try {
+                    const { mountVisitorAnalytics } = await import('./visitor-analytics.js?v=2');
+                    if (session !== opened) return false;
+                    analytics = mountVisitorAnalytics(visitsPanel, {
+                        onLock: () => { close(); onLock?.(); },
+                        onUnauthorized: () => { close(); onUnauthorized?.(); },
+                    });
+                } catch {
+                    if (session === opened) visitsPanel.textContent = 'Could not load analytics. Try reopening the log.';
+                    return false;
+                }
+            }
             const loaded = await analytics.open(password);
             if (session !== opened) return false;
             if (loaded) sections.hidden = false;

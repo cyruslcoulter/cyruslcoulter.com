@@ -43,7 +43,6 @@
     </script>
     <link rel="stylesheet" href="/dashboard.css">
     <link rel="modulepreload" href="/tile-contrast.js?v=4">
-    <link rel="stylesheet" href="/visitor-analytics.css">
     <link rel="stylesheet" href="/visitor-messages.css?v=2">
     <style>
         body {
@@ -303,9 +302,6 @@
             #grid[data-mobile-layout] .tile { overflow-wrap: anywhere; }
             #grid[data-mobile-layout] .tile:not(.tile-edit-mode) { overflow: auto; }
             #grid[data-mobile-layout] .tile > p { overflow: auto; }
-            #grid[data-mobile-layout] .tile-edit-mode { padding: 1.75rem .7rem 2.65rem; }
-            #grid[data-mobile-layout] .tile-editor-actions { right: .5rem; gap: .25rem .5rem; }
-            #grid[data-mobile-layout] .tile-editor-actions { flex-wrap: wrap; }
         }
         #searchPreview { overflow-wrap: anywhere; }
         #ownerDialog::backdrop, #searchAppearanceDialog::backdrop { background: #000a; }
@@ -326,23 +322,6 @@
         #grid > .tile { min-width: 0; }
         #grid > .tile-edit-mode { cursor: auto; transition: border .2s; }
         #grid.tile-grid-editing > .tile[data-tile-hidden] { border-color: #fbbf24; }
-        .tile-editor-actions {
-            position: absolute; bottom: .5rem; left: .75rem; right: 1.65rem;
-            display: flex; flex-wrap: wrap; gap: .15rem .35rem;
-        }
-        .tile-editor-actions > button { font-size: .7rem; }
-        [data-tile-hidden] .tile-visibility { color: #fde68a; }
-        .tile-editor-tools {
-            position: absolute; top: 3px; left: 1rem; right: 1.5rem;
-            display: flex; align-items: center; gap: .25rem;
-        }
-        .tile-move, .tile-instagram-action {
-            color: #bfdbfe; font-size: .7rem; line-height: 1;
-            background: #26344b; border-radius: .25rem; padding: .2rem .35rem;
-        }
-        .tile-move { cursor: grab; touch-action: none; user-select: none; }
-        .tile-instagram-action { cursor: pointer; }
-        .tile-move:active { cursor: grabbing; }
         #grid > .tile-moving { z-index: 3; opacity: .65; }
         .tile-drop-preview {
             position: absolute; box-sizing: border-box; z-index: 2; pointer-events: none;
@@ -363,7 +342,7 @@
 
     <div class="edit-controls" data-nosnippet>
         <p id="layoutStatus" role="status" class="text-sm text-zinc-300" hidden></p>
-        <div class="flex flex-wrap items-center gap-3">
+        <div id="editorDock" role="group" aria-label="Layout tools" class="flex flex-wrap items-center gap-3">
             <button type="button" id="editBtn" class="bg-zinc-800 hover:bg-zinc-700 px-6 py-3 rounded-full text-zinc-400 text-sm font-medium transition shadow-lg">
                 Edit Layout
             </button>
@@ -412,6 +391,34 @@
     </dialog>
 
     <div id="ownerPanels" data-nosnippet>
+    <dialog id="tileMenu" aria-labelledby="tileMenuHeading">
+        <h2 id="tileMenuHeading">Edit tile</h2>
+        <p data-tile-name></p>
+        <div class="tile-options">
+            <button type="button" data-action="style">Style</button>
+            <button type="button" data-action="text">Text</button>
+            <button type="button" data-action="link">Link</button>
+            <button type="button" data-action="photos">Photos</button>
+            <button type="button" data-action="instagram">Instagram</button>
+            <button type="button" data-action="visibility"></button>
+        </div>
+        <div class="panel-actions">
+            <button type="button" data-action="remove">Delete tile</button>
+            <button type="button" data-action="close" autofocus>Close</button>
+        </div>
+    </dialog>
+    <dialog id="tileText" aria-labelledby="tileTextHeading">
+        <form class="space-y-4">
+            <h2 id="tileTextHeading">Tile text</h2>
+            <label class="block text-sm">Title<textarea rows="1" name="heading"></textarea></label>
+            <label class="block text-sm">Body<textarea rows="6" name="body"></textarea></label>
+            <p class="editor-note">Use Link to change a web address or its display text.</p>
+            <div class="flex justify-end gap-2">
+                <button type="button" data-cancel>Cancel</button>
+                <button type="submit">Apply text</button>
+            </div>
+        </form>
+    </dialog>
     <dialog id="mobileLayout" aria-labelledby="mobileHeading">
         <form>
             <h2 class="text-lg font-semibold" id="mobileHeading">Mobile Layout</h2>
@@ -435,7 +442,7 @@
                 <output name="height"></output>
                 <button type="button" data-resize="1" aria-label="Increase height">+</button>
             </div>
-            <div class="mobile-row">
+            <div class="mobile-row panel-actions">
                 <button type="button" data-reset>Use desktop layout</button>
                 <button type="button" data-cancel>Cancel</button>
                 <button type="submit">Apply</button>
@@ -485,7 +492,7 @@
 
     <template id="tileMaterialControls">
         <fieldset class="space-y-3">
-            <legend class="text-sm font-semibold">Tiles</legend>
+            <legend class="text-sm font-semibold">All tiles</legend>
             <label class="block text-sm">
                 Tile finish
                 <select name="tileFinish" class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
@@ -500,7 +507,7 @@
                     <option value="background">Match background</option>
                 </select>
             </label>
-            <div id="manualTileColor">
+            <div id="manualTileColor" data-color-row>
                 <label class="flex items-center justify-between gap-3 text-sm">
                     Tile color
                     <input name="tileColor" type="color" class="h-8 w-14 cursor-pointer rounded bg-zinc-900">
@@ -547,35 +554,10 @@
     </dialog>
     </div>
 
-    <script>
-        function recordVisit() {
-            const source = document.referrer ? new URL(document.referrer).hostname : '';
-            fetch('/api/visitors', {
-                method: 'POST',
-                credentials: 'same-origin',
-                keepalive: true,
-                priority: 'low',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: crypto.randomUUID?.(),
-                    page: location.pathname,
-                    source,
-                    privacy: navigator.globalPrivacyControl === true || navigator.doNotTrack === '1',
-                }),
-            }).catch(() => {});
-        }
-        if (document.prerendering) {
-            document.addEventListener('prerenderingchange', recordVisit, { once: true });
-        } else {
-            recordVisit();
-        }
-        window.addEventListener('pageshow', event => {
-            if (event.persisted) recordVisit();
-        });
-    </script>
-    <script src="/dashboard.js?v=14" defer></script>
+    <script src="/visit.js?v=1" async></script>
+    <script src="/dashboard.js?v=15" defer></script>
     <script type="module">
-        import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js';
+        import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
 
         mountMessageForm(document.getElementById('messageLauncher'), document.getElementById('messageDialog'));
 
