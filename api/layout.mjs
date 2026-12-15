@@ -230,6 +230,12 @@ function normalizeTiles(tiles) {
                 return null;
             }
             entry.position = { column, row };
+            if (position.columns !== undefined) {
+                const { columns } = position;
+                if (!Number.isInteger(columns) || columns < 9 || columns > 10000 ||
+                    columns % 2 === 0 || column + Math.min(w, columns) - 1 > columns) return null;
+                entry.position.columns = columns;
+            }
         }
         if (tile.textStyle !== undefined) {
             const textStyle = normalizeTileTextStyle(tile.textStyle);

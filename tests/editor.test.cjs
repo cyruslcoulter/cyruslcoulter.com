@@ -360,3 +360,73 @@ test('Privacy retains its original solid underlined text and cursor controls wor
     assert.equal(await page.inputValue('[name=cursorStyle]'), 'planet');
     assert.ok(await page.locator('dialog[open]').evaluate(el => el.scrollWidth <= el.clientWidth));
 });
+
+test('drag tiles into both desktop margins and preserve the phone layout', async t => {
+    const { page, layout } = await fixture(t, 1920);
+    layout.tiles[0].mobile = { order: 1, width: 1, rows: 1 };
+    layout.tiles[1].mobile = { order: 0, width: 2, rows: 2 };
+    await page.reload();
+    await page.waitForSelector('#editBtn:enabled');
+    const center = page.locator('[data-tile-id="1"]');
+    const before = await center.boundingBox();
+    await page.click('#editBtn');
+    await page.fill('#ownerPassword', password);
+    await page.click('#unlockBtn');
+    await page.waitForSelector('.tile-move');
+    const grid = await page.locator('#grid').boundingBox();
+    assert.ok(grid.x < 60 && grid.width > 1800);
+    assert.ok(Math.abs((await center.boundingBox()).x - before.x) < 20);
+    const step = (grid.width + 16) / 11;
+
+    async function drag(handle, dx) {
+        const box = await handle.boundingBox();
+        await page.mouse.move(box.x + 5, box.y + 5);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 5 + dx, box.y + 5, { steps: 5 });
+        await page.mouse.up();
+    }
+    async function addAt(column) {
+        await page.click('#addBtn');
+        await page.getByRole('button', { name: 'Add tile', exact: true }).click();
+        const card = page.locator('.tile').last();
+        const id = await card.getAttribute('data-tile-id');
+        const x = grid.x + (column - 1) * step;
+        await drag(card.locator('.tile-move'), x - (await card.boundingBox()).x);
+        const placed = page.locator(`[data-tile-id="${id}"]`);
+        assert.ok(Math.abs((await placed.boundingBox()).x - x) < 1);
+        return placed;
+    }
+    const left = await addAt(1);
+    await drag(left.locator('.resizer'), step);
+    assert.ok(Math.abs((await left.boundingBox()).width - (2 * step - 16)) < 1);
+    const right = await addAt(11);
+    await drag(right.locator('.tile-move'), -8 * step); // occupied
+    const check = async () => {
+        assert.ok(Math.abs((await left.boundingBox()).x - grid.x) < 1);
+        assert.ok(Math.abs((await right.boundingBox()).x - grid.x - 10 * step) < 1);
+    };
+    await check();
+    await page.click('#editBtn');
+    await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+    await page.reload();
+    await page.waitForSelector('#editBtn:enabled');
+    await check();
+    for (const width of [1440, 1024, 390]) {
+        await page.setViewportSize({ width, height: 810 });
+        await page.waitForFunction(() => document.querySelector('#grid').clientWidth < innerWidth);
+        const boxes = await page.locator('#grid > .tile').evaluateAll(cards =>
+            cards.map(card => card.getBoundingClientRect().toJSON()));
+        for (const [i, a] of boxes.entries()) {
+            assert.ok(a.left >= 0 && a.right <= width);
+            for (const b of boxes.slice(i + 1)) {
+                assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+            }
+        }
+    }
+    await page.waitForSelector('#grid[data-mobile-layout]');
+    assert.equal(await page.locator('#grid > .tile').first().getAttribute('data-tile-id'), '2');
+    assert.equal((await page.locator('[data-tile-id="2"]').boundingBox()).height, 316);
+    await page.setViewportSize({ width: 1920, height: 810 });
+    await page.waitForSelector('#grid:not([data-mobile-layout])');
+    await check();
+});

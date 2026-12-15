@@ -361,6 +361,7 @@
         [contenteditable="plaintext-only"] { white-space: pre-wrap; }
         [contenteditable]:focus { outline: none; border-bottom: 1px solid #60a5fa; }
         #grid { position: relative; }
+        #grid.tile-grid-editing, #grid[data-wide-layout] { max-width: none; }
         #grid.tile-grid-editing { padding-bottom: calc(120px + 150px + 1rem); }
         #grid.tile-grid-dragging { overflow: clip; }
         #grid > .tile { min-width: 0; }
@@ -623,7 +624,7 @@
     </div>
 
     <script src="/visit.js?v=1" async></script>
-    <script src="/dashboard.js?v=18" defer></script>
+    <script src="/dashboard.js?v=19" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
 
