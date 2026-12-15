@@ -135,9 +135,32 @@ function renderTileText(element, text, editing = isEditing) {
     element.append(text.slice(offset));
 }
 
+// Keep editor-only assets out of the public page's first paint.
+let editor;
+let editorReady;
+function prepareEditor() {
+    if (!editorReady) {
+        const sheets = ['/editor.css?v=1', '/visitor-analytics.css?v=2'].map(href => {
+            const sheet = document.createElement('link');
+            sheet.rel = 'stylesheet';
+            sheet.href = href;
+            document.head.append(sheet);
+            return sheet;
+        });
+        editorReady = import('/editor.js?v=1').then(module => {
+            editor = module.mountEditor(ownerPanels, {
+                backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton,
+            });
+        }).catch(() => {
+            editorReady = undefined;
+            sheets.forEach(sheet => sheet.remove());
+        });
+    }
+    return editorReady;
+}
+
 const linkDialog = document.createElement('dialog');
 linkDialog.setAttribute('aria-labelledby', 'tileLinkTitle');
-linkDialog.style.cssText = 'width:min(24rem,calc(100% - 2rem));background:#18181b;color:#ededed;border:1px solid #3f3f46;border-radius:1rem;padding:1.25rem';
 linkDialog.innerHTML = `
     <form class="space-y-4">
         <h2 id="tileLinkTitle" class="text-lg font-semibold">Tile link</h2>
@@ -366,7 +389,8 @@ function renderGallery(tile, card) {
     card.append(frame);
 
     let index = 0;
-    function showPhoto(step = 0) {
+    function showPhoto(step = 0, automatic = false) {
+        if (step && !automatic) card.dispatchEvent(new Event('galleryadvance', { bubbles: true }));
         index = (index + step + photos.length) % photos.length;
         image.src = photos[index].dataUrl;
         image.alt = photos[index].alt;
@@ -376,7 +400,7 @@ function renderGallery(tile, card) {
 
     if (tile.gallery?.mode === 'auto' && !reducedMotion.matches) {
         const timer = setInterval(() => {
-            if (!grid.hasAttribute('aria-busy')) showPhoto(1);
+            if (!grid.hasAttribute('aria-busy')) showPhoto(1, true);
         }, 5000);
         photoIntervals.push(timer);
         return;
@@ -450,7 +474,6 @@ function renderBackground() {
 
 const photoDialog = document.createElement('dialog');
 photoDialog.setAttribute('aria-labelledby', 'photoDialogTitle');
-photoDialog.style.cssText = linkDialog.style.cssText;
 photoDialog.innerHTML = `
     <form>
         <fieldset class="space-y-4">
@@ -638,7 +661,6 @@ function renderAppearance() {
 
 const appearanceDialog = document.createElement('dialog');
 appearanceDialog.setAttribute('aria-labelledby', 'appearanceTitle');
-appearanceDialog.style.cssText = linkDialog.style.cssText;
 appearanceDialog.innerHTML = `
     <form class="space-y-4">
         <h2 id="appearanceTitle" class="text-lg font-semibold">Appearance</h2>
@@ -921,10 +943,13 @@ function applyTileTextStyle(title, body, style = {}) {
 
 const tileStyleDialog = document.createElement('dialog');
 tileStyleDialog.setAttribute('aria-labelledby', 'tileStyleTitle');
-tileStyleDialog.style.cssText = linkDialog.style.cssText;
 tileStyleDialog.innerHTML = `
     <form class="space-y-4">
         <h2 id="tileStyleTitle" class="text-lg font-semibold">Tile style</h2>
+        <div data-preview>
+            <h3 class="mb-1 text-lg font-semibold"></h3>
+            <p class="whitespace-pre-wrap text-sm text-zinc-400"></p>
+        </div>
         <div class="grid grid-cols-2 gap-3">
             <label class="min-w-0 text-sm">
                 Title font
@@ -941,10 +966,7 @@ tileStyleDialog.innerHTML = `
         <fieldset class="space-y-2" data-colors>
             <legend class="text-sm font-medium">Colors</legend>
         </fieldset>
-        <div class="max-h-32 overflow-auto rounded-lg border border-zinc-700 p-3" data-preview>
-            <h3 class="mb-1 text-lg font-semibold"></h3>
-            <p class="whitespace-pre-wrap text-sm text-zinc-400"></p>
-        </div>
+        <p class="editor-note" data-contrast-note>Automatic contrast may adjust these colors on the site. Turn it off in Appearance for exact colors.</p>
         <div class="flex justify-end gap-2">
             <button type="button" data-cancel class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
             <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply style</button>
@@ -1018,7 +1040,7 @@ const tileColorFields = [
     ['linkColor', 'Link color', () => '#93c5fd'],
 ].map(([key, label, defaultColor]) => {
     const row = document.createElement('div');
-    row.className = 'flex items-center gap-3 text-sm';
+    row.dataset.colorRow = '';
     row.innerHTML = `
         <label class="flex flex-1 items-center justify-between gap-2">
             ${label}
@@ -1035,6 +1057,7 @@ const tileColorFields = [
     reset.addEventListener('click', () => {
         delete textStyleDraft[key];
         input.value = defaultColor(styleTile);
+        editor.syncColor(input);
         renderStylePreview();
     });
     tileStyleForm.querySelector('[data-colors]').append(row);
@@ -1056,11 +1079,21 @@ function openTileStyle(tile) {
     }
     for (const { key, input, defaultColor } of tileColorFields) {
         input.value = textStyleDraft[key] ?? defaultColor(tile);
+        editor.syncColor(input);
     }
-    tileStylePreview.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
+    tileStylePreview.style.backgroundColor = `rgb(${grid.style.getPropertyValue('--tile-tint')} / ${grid.style.getPropertyValue('--tile-fill-opacity')})`;
+    tileStyleForm.querySelector('[data-contrast-note]').hidden = (appearance.autoTextContrast ?? shared.tileMaterial?.autoTextContrast) === false;
     tileStylePreviewTitle.className = `mb-1 text-lg font-semibold ${tile.color}`;
-    renderTileText(tileStylePreviewTitle, tile.title, false);
-    renderTileText(tileStylePreviewBody, tile.content, false);
+    tileStylePreviewTitle.replaceChildren();
+    tileStylePreviewBody.replaceChildren();
+    renderTileText(tileStylePreviewTitle, tile.title || 'Title', false);
+    renderTileText(tileStylePreviewBody, tile.content || 'Body text', false);
+    if (!tileStylePreview.querySelector('a')) {
+        const sample = document.createElement('a');
+        sample.className = 'text-blue-300 underline';
+        sample.textContent = 'Link';
+        tileStylePreviewBody.append(' ', sample);
+    }
     renderStylePreview();
     tileStyleDialog.showModal();
 }
@@ -1396,7 +1429,6 @@ async function renderInstagram(tile, card, content) {
 }
 
 const tileKindDialog = document.createElement('dialog');
-tileKindDialog.style.cssText = linkDialog.style.cssText;
 tileKindDialog.setAttribute('aria-labelledby', 'tileKindTitle');
 tileKindDialog.innerHTML = `
     <form class="space-y-4">
@@ -1482,6 +1514,22 @@ kindForm.addEventListener('submit', event => {
     renderTiles();
 });
 
+const textDialog = document.getElementById('tileText');
+const textForm = textDialog.querySelector('form');
+function openTileText(tile) {
+    textForm.elements.heading.value = tile.title;
+    textForm.elements.body.value = tile.content;
+    textForm.onsubmit = event => {
+        event.preventDefault();
+        tile.title = textForm.elements.heading.value;
+        tile.content = textForm.elements.body.value;
+        textDialog.close();
+        renderTiles();
+    };
+    textDialog.showModal();
+}
+textForm.querySelector('[data-cancel]').addEventListener('click', () => textDialog.close());
+
 function renderTiles() {
     mobileButton.hidden = !isEditing || !tiles.length;
     cancelTileGesture?.();
@@ -1495,6 +1543,7 @@ function renderTiles() {
     for (const tile of tiles) {
         if (tile.hidden && !isEditing) continue;
         const card = document.createElement('div');
+        card.dataset.tileId = tile.id;
         card.className = isEditing ? 'tile tile-edit-mode' : 'tile';
         card.style.backgroundColor = `rgba(22, 22, 22, ${appearance.tileOpacity / 100})`;
 
@@ -1516,36 +1565,25 @@ function renderTiles() {
             title.addEventListener('input', () => { tile.title = title.innerText; });
             content.addEventListener('input', () => { tile.content = content.innerText; });
 
-            const linkButton = document.createElement('button');
-            linkButton.type = 'button';
-            linkButton.className = 'text-xs text-blue-300 underline';
-            linkButton.textContent = 'Link';
-            linkButton.addEventListener('click', () => openLinkEditor(tile));
-            const imageButton = document.createElement('button');
-            imageButton.type = 'button';
-            imageButton.className = linkButton.className;
-            imageButton.textContent = 'Photos';
-            imageButton.addEventListener('click', () => openPhotoEditor(tile));
-
-            const tileActions = document.createElement('div');
-            tileActions.className = 'tile-editor-actions';
-            const styleButton = galleryButton('Style', 'Style', linkButton.className, () => openTileStyle(tile));
-            const visibilityButton = galleryButton('', '', linkButton.className + ' tile-visibility', () => {
-                if (tile.hidden) delete tile.hidden;
-                else tile.hidden = true;
-                updateVisibility();
+            card.toggleAttribute('data-tile-hidden', Boolean(tile.hidden));
+            const options = editor.tileButton(tile, {
+                style: () => openTileStyle(tile),
+                link: () => openLinkEditor(tile),
+                photos: () => openPhotoEditor(tile),
+                instagram: () => openTileKind(tile),
+                text: () => openTileText(tile),
+                visibility() {
+                    if (tile.hidden) delete tile.hidden;
+                    else tile.hidden = true;
+                    card.toggleAttribute('data-tile-hidden', Boolean(tile.hidden));
+                    options.querySelector('span').textContent = tile.hidden ? 'Hidden' : 'Edit';
+                },
+                remove() {
+                    if (!confirm('Delete this tile from the draft?')) return;
+                    tiles = tiles.filter(item => item.id !== tile.id);
+                    renderTiles();
+                },
             });
-            function updateVisibility() {
-                const action = tile.hidden ? 'Show' : 'Hide';
-                card.toggleAttribute('data-tile-hidden', Boolean(tile.hidden));
-                visibilityButton.textContent = action;
-                visibilityButton.setAttribute('aria-label', `${action} ${tile.title || 'tile'}`);
-                visibilityButton.title = tile.hidden ? 'Show this tile on the public site' : 'Hide this tile from the public site';
-            }
-            updateVisibility();
-            tileActions.append(linkButton, imageButton, styleButton, visibilityButton);
-            card.append(tileActions);
-
             const moveHandle = document.createElement('button');
             moveHandle.type = 'button';
             moveHandle.className = 'tile-move';
@@ -1556,28 +1594,13 @@ function renderTiles() {
             moveHandle.addEventListener('keydown', event => moveTileWithKey(event, tile));
             const editorTools = document.createElement('div');
             editorTools.className = 'tile-editor-tools';
-            const instagramButton = galleryButton(
-                `Instagram for ${tile.title || 'tile'}`, 'Instagram', 'tile-instagram-action',
-                () => openTileKind(tile),
-            );
-            editorTools.append(moveHandle, instagramButton);
+            editorTools.append(moveHandle, options);
             card.append(editorTools);
 
             const resizeHandle = document.createElement('div');
             resizeHandle.className = 'resizer';
             resizeHandle.addEventListener('pointerdown', event => startTileGesture(event, tile, card, true));
             card.append(resizeHandle);
-
-            const removeButton = document.createElement('button');
-            removeButton.type = 'button';
-            removeButton.className = 'absolute top-2 right-2 text-zinc-600 hover:text-red-500 text-xs';
-            removeButton.textContent = '✕';
-            removeButton.setAttribute('aria-label', `Remove ${tile.title || 'tile'}`);
-            removeButton.addEventListener('click', () => {
-                tiles = tiles.filter(item => item.id !== tile.id);
-                renderTiles();
-            });
-            card.append(removeButton);
         }
 
         tileCards.set(tile, card);
@@ -1589,9 +1612,11 @@ function renderTiles() {
 
 function setEditing(editing) {
     isEditing = editing;
+    document.body.toggleAttribute('data-editing', editing);
     if (!editing) ownerPassword = '';
 
-    editButton.textContent = editing ? 'Finish & Save' : 'Edit Layout';
+    editButton.textContent = 'Edit Layout';
+    if (editing) editButton.innerHTML = '<span>Finish &amp; </span>Save';
     editButton.classList.toggle('bg-emerald-600', editing);
     editButton.classList.toggle('hover:bg-emerald-500', editing);
     editButton.classList.toggle('text-white', editing);
@@ -1608,6 +1633,7 @@ function setEditing(editing) {
 }
 
 function openOwnerDialog() {
+    prepareEditor();
     showMessage(ownerError);
     dialog.showModal();
 }
@@ -1626,6 +1652,8 @@ ownerForm.addEventListener('submit', async event => {
     showMessage(ownerError);
     try {
         const layout = await layoutRequest('POST', password);
+        await prepareEditor();
+        if (!editor) throw new Error('Editor could not load. Refresh and try again.');
         ownerPassword = password;
         if (!isEditing) {
             legacyTiles = readLegacyLayout();
@@ -1727,8 +1755,6 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
     const manualColor = document.getElementById('manualTileColor');
     const glassControls = document.getElementById('glassControls');
     const blurOutput = appearanceForm.querySelector('output[for="glassBlur"]');
-    appearanceDialog.style.width = 'min(27rem, calc(100% - 2rem))';
-    appearanceDialog.style.maxHeight = 'calc(100dvh - 2rem)';
     const paintContrast = createTileContrastRenderer?.(grid, tileCards, legacyTitleColors);
 
     const samples = new WeakMap();
@@ -1782,7 +1808,7 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         grid.style.setProperty('--glass-shine', material.glassShine / 100);
         paintContrast?.(material.autoTextContrast ? {
             photo, tint, opacity, glass,
-            dimming: appearance.backgroundDimming / 100,
+            dimming: (appearanceDialog.open ? fields.backgroundDimming.valueAsNumber : appearance.backgroundDimming) / 100,
             blur: glass ? material.glassBlur : 0,
             shine: glass ? material.glassShine / 100 : 0,
         } : null, immediate);
@@ -1793,6 +1819,8 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         solidOpacity.hidden = glass;
         glassControls.hidden = !glass;
         manualColor.hidden = fields.tileColorSource.value === 'background';
+        if (manualColor.hidden) editor.syncColor(fields.tileColor);
+        wallpaper.style.setProperty('--wallpaper-dimming', `${fields.backgroundDimming.value}%`);
         blurOutput.value = `${fields.glassBlur.value} px`;
         paintTiles();
     }
@@ -1803,6 +1831,7 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
             if (fields[field].type === 'checkbox') fields[field].checked = material[field];
             else fields[field].value = material[field];
         }
+        editor.syncColor(fields.tileColor);
         updateAppearanceSliders();
         syncControls();
     });
@@ -1812,7 +1841,10 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         Object.assign(appearance, readMaterial());
         paintTiles();
     });
-    appearanceDialog.addEventListener('close', () => paintTiles());
+    appearanceDialog.addEventListener('close', () => {
+        wallpaper.style.setProperty('--wallpaper-dimming', `${appearance.backgroundDimming}%`);
+        paintTiles();
+    });
 
     grid.addEventListener('dashboardlayoutchange', () => paintTiles());
     return paintTiles;
@@ -1869,6 +1901,7 @@ async function startDashboard() {
     if (background) showMessage(status, background.decoded ? '' : 'The background could not be loaded. Refresh to retry.');
     mountTileAppearance(contrastModule)(true);
     document.documentElement.removeAttribute('data-layout-loading');
+    document.dispatchEvent(new Event('dashboardready'));
     grid.removeAttribute('aria-busy');
     grid.inert = false;
     editButton.disabled = false;

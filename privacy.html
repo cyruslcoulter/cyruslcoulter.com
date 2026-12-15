@@ -11,8 +11,9 @@
         <a href="/">Back to dashboard</a>
         <h1>Privacy</h1>
         <p>The visitor log measures page views, sources, devices, browsers, IP addresses, and the approximate locations associated with those IPs. The private log keeps up to seven days of visits.</p>
-        <p>For U.S. visits, a first-party cookie can recognize a browser that has visited before. The cookie lasts up to 30 days. Global Privacy Control and Do Not Track turn off browser recognition.</p>
-        <button id="opt-out" type="button">Turn off browser recognition</button>
+        <p>The log also records a broad window size, how the page opened (such as a reload), and short campaign, medium and source labels from tagged links. Separate daily counts by device cover time the page was visible, scroll milestones, tile interactions, link clicks, photo navigation, Instagram opens and message form opens. These counts exclude link addresses, typed text and message contents and expire within seven days.</p>
+        <p>For U.S. visits, a first-party cookie can recognize a browser that has visited before. The cookie lasts up to 30 days. Global Privacy Control and Do Not Track turn off browser recognition, the additional visit details and interaction counts.</p>
+        <button id="opt-out" type="button">Turn off browser recognition and extra analytics</button>
         <p id="privacy-status" role="status"></p>
         <p>This choice is saved on this browser for one year. The site can still count page views without recognizing this browser.</p>
         <p>Messages go to the site owner’s private inbox. A name and email address are optional. The owner can use the email address you provide to reply.</p>
@@ -27,7 +28,7 @@
                     method: 'POST', credentials: 'same-origin', redirect: 'error',
                 });
                 if (!response.ok) throw new Error();
-                status.textContent = 'Browser recognition is off on this browser.';
+                status.textContent = 'Browser recognition and extra analytics are off on this browser.';
             } catch {
                 status.textContent = 'The preference could not be saved. Try again.';
                 button.disabled = false;
