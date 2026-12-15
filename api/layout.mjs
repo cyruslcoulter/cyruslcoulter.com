@@ -139,7 +139,8 @@ function normalizeAppearance(appearance) {
 
 function normalizeTileMaterial(appearance) {
     const { tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine, autoTextContrast } = appearance;
-    if ([tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine, autoTextContrast].every(value => value === undefined)) {
+    const { glassRefraction, glassMotion } = appearance;
+    if ([tileFinish, tileColorSource, tileColor, glassOpacity, glassBlur, glassShine, autoTextContrast, glassRefraction, glassMotion].every(value => value === undefined)) {
         return undefined;
     }
     if (
@@ -152,6 +153,11 @@ function normalizeTileMaterial(appearance) {
     ) return null;
     const material = { tileFinish, tileColorSource, tileColor: tileColor.toLowerCase(), glassOpacity, glassBlur, glassShine };
     if (autoTextContrast !== undefined) material.autoTextContrast = autoTextContrast;
+    for (const [name, value] of Object.entries({ glassRefraction, glassMotion })) {
+        if (value === undefined) continue;
+        if (!Number.isInteger(value) || value < 0 || value > 100) return null;
+        material[name] = value;
+    }
     return material;
 }
 
@@ -344,7 +350,10 @@ export async function PUT(request) {
     if (submittedSearch === null) return reply({ error: 'The search title or description could not be saved.' }, 400);
 
     try {
-        const missingSettings = [submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast, submittedSearch].includes(undefined);
+        const missingSettings = [
+            submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast,
+            submittedMaterial?.glassRefraction, submittedMaterial?.glassMotion, submittedSearch,
+        ].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;
         const previous = record === null ? {} : JSON.parse(record);
         const backgrounds = submittedBackgrounds ?? previous.backgrounds ?? [];

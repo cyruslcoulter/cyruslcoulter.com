@@ -190,3 +190,98 @@ test('interaction counts exclude typed data and respect privacy signals', async 
     await page.waitForTimeout(100);
     assert.equal(traffic.at(-1), latest);
 });
+
+for (const width of [390, 1200]) {
+    test('glass optics, press and appearance controls at ' + width + 'px', async t => {
+        const { page, layout } = await fixture(t, width);
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810">
+            <linearGradient id="g" x2="1" y2=".6"><stop stop-color="#5e224c"/>
+                <stop offset=".55" stop-color="#e38639"/><stop offset="1" stop-color="#699cab"/></linearGradient>
+            <rect width="100%" height="100%" fill="url(#g)"/>
+            <path stroke="#fcd7ad" stroke-width="16" d="M0 10 Q420 340 1200 40" fill="none"/>
+            <path stroke="#743c7b" stroke-width="60" d="M0 75 Q360 450 1200 180" fill="none"/>
+        </svg>`;
+        layout.backgrounds = [{ dataUrl: 'data:image/svg+xml,' + encodeURIComponent(svg), alt: '' }];
+        if (width < 768) layout.tiles[0].mobile = { width: 2, rows: 1, order: 0 };
+        layout.tileMaterial = {
+            tileFinish: 'glass', tileColor: '#161616', tileColorSource: 'manual',
+            glassOpacity: 24, glassBlur: 10, glassShine: 75, autoTextContrast: true,
+        };
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await page.reload();
+        const tile = page.locator('#grid > .tile').first();
+        const lens = tile.locator('.glass-lens');
+        await lens.waitFor();
+        const pixels = () => lens.evaluate(el => {
+            const ctx = el.getContext('2d');
+            return [2, el.height / 2].map(y => [...ctx.getImageData(el.width / 2, y, 1, 1).data]);
+        });
+        const [edge, center] = await pixels();
+        assert.ok(edge[3] > 0);
+        assert.equal(center[3], 0);
+        const rect = await tile.boundingBox();
+        const x = rect.x + rect.width - 28, y = rect.y + 20;
+        if (width < 768) await page.touchscreen.tap(x, y);
+        else {
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+        }
+        await page.waitForFunction(() => parseFloat(document.querySelector('.tile').style.getPropertyValue('--glass-round')) > 0);
+        if (width >= 768) {
+            await page.mouse.up();
+            await page.mouse.move(1, 1);
+        }
+        await page.waitForSelector('#grid [data-flex]', { state: 'detached' });
+        assert.ok(await tile.evaluate(el => el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth));
+        const link = tile.locator('a');
+        await link.evaluate(a => a.addEventListener('click', event => {
+            event.preventDefault();
+            a.dataset.clicked = 'yes';
+        }, { once: true }));
+        if (width < 768) await link.tap();
+        else await link.click();
+        assert.equal(await link.getAttribute('data-clicked'), 'yes');
+        await page.mouse.move(1, 1);
+        await page.waitForSelector('#grid [data-flex]', { state: 'detached' });
+        await page.evaluate(() => window.scrollBy(0, 40));
+        await page.waitForFunction(before => {
+            const el = document.querySelector('.tile .glass-lens');
+            return el && el.getContext('2d').getImageData(el.width / 2, 2, 1, 1).data[0] !== before;
+        }, edge[0]);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await tile.hover();
+        assert.equal(await tile.getAttribute('data-flex'), null);
+        await page.emulateMedia({ contrast: 'more' });
+        await lens.waitFor({ state: 'detached' });
+        assert.equal(await tile.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+        await page.emulateMedia({ contrast: 'no-preference', reducedMotion: 'no-preference' });
+        await lens.waitFor();
+        await page.click('#editBtn');
+        await page.fill('#ownerPassword', password);
+        await page.click('#unlockBtn');
+        const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
+        await appearance.click();
+        await page.locator('#glassPreview .glass-lens').waitFor();
+        await page.click('[data-preset=clear]');
+        assert.equal(await page.inputValue('#glassRefraction'), '85');
+        const sample = page.locator('.glass-sample');
+        await sample.focus();
+        await page.keyboard.down('Space');
+        await page.waitForSelector('.glass-sample[data-flex]');
+        await page.keyboard.up('Space');
+        await page.keyboard.press('Escape');
+        await appearance.click();
+        assert.equal(await page.inputValue('#glassRefraction'), '65');
+        await page.click('[data-preset=frosted]');
+        assert.equal(await page.inputValue('#glassBlur'), '28');
+        await page.fill('#glassMotion', '0');
+        await page.fill('#glassRefraction', '72');
+        await page.click('dialog[open] button[type=submit]');
+        await page.click('#editBtn');
+        await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+        assert.equal(layout.appearance.glassMotion, 0);
+        assert.equal(layout.appearance.glassRefraction, 72);
+        await tile.hover();
+        assert.equal(await tile.getAttribute('data-glass-hover'), null);
+    });
+}
