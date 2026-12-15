@@ -1165,6 +1165,7 @@ const tileArrowKeys = new Map([
 ]);
 let tileGridWidth = 0;
 let tileColumns = 1;
+const originalColumns = 7;
 let cancelTileGesture;
 
 // The CSS material is ready at first paint. Lens sampling never blocks the page.
@@ -1180,6 +1181,9 @@ function updateGlass(options) {
 }
 
 function placeTileCards() {
+    // Older layouts were capped at 72rem. Keep them unchanged until a wide move is saved.
+    const savedColumns = tiles.find(tile => tile.position?.columns)?.position.columns ?? originalColumns;
+    grid.toggleAttribute('data-wide-layout', savedColumns > originalColumns);
     const { width } = grid.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(grid).columnGap);
     tileGridWidth = width;
@@ -1197,18 +1201,46 @@ function placeTileCards() {
         grid.dispatchEvent(new Event('dashboardlayoutchange'));
         return;
     }
-    tileColumns = Math.max(1, Math.floor((width + gap) / (150 + gap)));
-    grid.style.gridTemplateColumns = `repeat(${tileColumns}, minmax(0, 1fr))`;
-
-    // Use the saved coordinates where they fit. Narrow screens pack the same tiles in order.
-    const usePositions = [...tileCards.keys()].every(tile => !tile.position ||
-        tile.position.column + Math.min(tile.w, tileColumns) - 1 <= tileColumns);
-    for (const [tile, card] of tileCards) {
-        const span = Math.max(1, Math.min(tile.w, tileColumns));
-        const position = usePositions ? tile.position : null;
-        card.style.gridColumn = position ? `${position.column} / span ${span}` : `span ${span}`;
-        card.style.gridRow = position ? `${position.row} / span ${tile.h}` : `span ${tile.h}`;
+    // Grow in pairs so the center stays fixed. The same tracks drive snapping and resizing.
+    const capacity = (width + gap) / (150 + gap);
+    const columns = capacity <= originalColumns ? Math.max(1, Math.floor(capacity))
+        : originalColumns + 2 * Math.round((capacity - originalColumns) / 2);
+    // On a smaller desktop, remove empty outer columns before falling back to auto placement.
+    let first = savedColumns, last = 1;
+    let automatic = false;
+    for (const tile of tileCards.keys()) {
+        if (!tile.position) {
+            automatic = true;
+            continue;
+        }
+        first = Math.min(first, tile.position.column);
+        last = Math.max(last, tile.position.column + Math.min(tile.w, columns) - 1);
     }
+    const centered = Math.floor((columns - savedColumns) / 2);
+    let offset = Math.max(0, centered);
+    if (columns < savedColumns && savedColumns > originalColumns && !phoneScreen.matches) {
+        offset = Math.max(1 - first, Math.min(columns - last, centered));
+    }
+    const usePositions = last + offset <= columns;
+
+    function arrange(count, shift, slots) {
+        tileColumns = count;
+        grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+        for (const [tile, card] of tileCards) {
+            const position = slots?.get(tile) ?? (usePositions ? tile.position : null);
+            const span = Math.min(tile.w, count);
+            card.style.gridColumn = position ? `${position.column + shift} / span ${span}` : `span ${span}`;
+            card.style.gridRow = position ? `${position.row} / span ${tile.h}` : `span ${tile.h}`;
+        }
+    }
+    // Resolve automatic placement in the original grid before opening the two margins.
+    // Measuring here does not mutate the draft or save positions until the user moves a tile.
+    let slots;
+    if (offset > 0 && savedColumns === originalColumns && automatic) {
+        arrange(originalColumns, 0);
+        slots = measureTileGrid().slots;
+    }
+    arrange(columns, offset, slots);
     grid.dispatchEvent(new Event('dashboardlayoutchange'));
 }
 
@@ -1249,7 +1281,10 @@ function commitTilePlacement(slots, tile, target) {
     if (target.w !== source.w) tile.w = target.w;
     if (target.h !== source.h) tile.h = target.h;
     slots.set(tile, target);
-    for (const [item, { column, row }] of slots) item.position = { column, row };
+    for (const [item, { column, row }] of slots) {
+        item.position = { column, row };
+        if (tileColumns > originalColumns) item.position.columns = tileColumns;
+    }
     tiles.sort((a, b) => a.position.row - b.position.row || a.position.column - b.position.column);
     const focused = document.activeElement;
     grid.append(...tiles.map(item => tileCards.get(item)));
