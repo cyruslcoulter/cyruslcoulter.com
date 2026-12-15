@@ -170,8 +170,8 @@ function groupAppearance(form, trigger) {
     const fields = form.elements;
     const sections = [
         ['Tiles', [fields.tileFinish.closest('fieldset'), fields.tileOpacity.parentElement]],
-        ['Page', [fields.title.parentElement, fields.subtitle.parentElement,
-            fields.backgroundDimming.parentElement, fields.mooseCursor.parentElement]],
+        ['Page', [fields.title.parentElement, fields.subtitle.parentElement, fields.backgroundDimming.parentElement]],
+        ['Cursor', [form.querySelector('#cursorPanel')]],
     ];
     const buttons = sections.map(([label, fields]) => {
         const button = document.createElement('button');
@@ -189,7 +189,9 @@ function groupAppearance(form, trigger) {
         for (const { button, group } of buttons) {
             group.hidden = button !== active;
             button.setAttribute('aria-pressed', String(button === active));
+            if (!group.hidden) group.querySelector('#cursorPanel')?.dispatchEvent(new Event('showpicker'));
         }
+        form.closest('dialog').scrollTop = 0;
     }
     form.querySelector('h2').after(switcher);
     trigger.addEventListener('click', () => show(buttons[0].button), true);

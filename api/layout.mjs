@@ -123,17 +123,21 @@ function normalizeBackgrounds(backgrounds) {
     return normalized;
 }
 
+const cursorPattern = /^(?:original|(?:trail|shades|beats|alpine|royal|pixel)-(?:timber|ice|moss|dusk|berry|slate)|camera|pad|planet|coffee|race|cube|peak|pine|lunar|record|bolt|gem)$/;
+
 function normalizeAppearance(appearance) {
     if (!appearance || typeof appearance !== 'object') return null;
-    const { title, subtitle, tileOpacity, backgroundDimming, mooseCursor } = appearance;
+    const { title, subtitle, tileOpacity, backgroundDimming, mooseCursor, cursorStyle } = appearance;
     if (
         typeof title !== 'string' || title.length > 100 ||
         typeof subtitle !== 'string' || subtitle.length > 160 ||
         (mooseCursor !== undefined && typeof mooseCursor !== 'boolean') ||
+        (cursorStyle !== undefined && (typeof cursorStyle !== 'string' || !cursorPattern.test(cursorStyle))) ||
         ![tileOpacity, backgroundDimming].every(value => Number.isInteger(value) && value >= 0 && value <= 100)
     ) return null;
     const normalized = { title, subtitle, tileOpacity, backgroundDimming };
     if (mooseCursor !== undefined) normalized.mooseCursor = mooseCursor;
+    if (cursorStyle !== undefined) normalized.cursorStyle = cursorStyle;
     return normalized;
 }
 
@@ -351,7 +355,7 @@ export async function PUT(request) {
 
     try {
         const missingSettings = [
-            submittedBackgrounds, submittedAppearance?.mooseCursor, submittedMaterial?.autoTextContrast,
+            submittedBackgrounds, submittedAppearance?.mooseCursor, submittedAppearance?.cursorStyle, submittedMaterial?.autoTextContrast,
             submittedMaterial?.glassRefraction, submittedMaterial?.glassMotion, submittedSearch,
         ].includes(undefined);
         const record = missingSettings && expected !== null ? await redis(['GET', redisKey()]) : null;

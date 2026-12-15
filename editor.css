@@ -139,7 +139,7 @@ body:has(#ownerPanels dialog[open]) { overflow: hidden; }
 }
 #ownerPanels dialog:not(#visitorLogDialog) .editor-swatches button:hover { outline: 2px solid var(--mint); }
 #ownerPanels .appearance-switch {
-    display: grid; grid-template-columns: 1fr 1fr; gap: .2rem;
+    display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .2rem;
     padding: .25rem; background: var(--field); border-radius: .9rem;
 }
 #ownerPanels dialog:not(#visitorLogDialog) .appearance-switch button { background: transparent; min-height: 2.3rem; }
@@ -254,4 +254,39 @@ body:has(#ownerPanels dialog[open]) { overflow: hidden; }
 #ownerPanels dialog:not(#visitorLogDialog) .glass-presets button:hover { background: #303841; }
 @media (max-height: 570px) {
     #glassPreview { position: relative; top: 0; }
+}
+
+#cursorPanel [data-current] { margin-left: auto; color: var(--mint); font-size: .79rem; }
+#cursorPanel .editor-note { margin-top: .45rem; }
+#cursorPanel h3 { font-size: .8rem; color: var(--soft); margin: 1rem 0 .45rem; }
+#cursorPanel [data-designs], #cursorPanel [data-coats] {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem;
+}
+#cursorPanel [data-coats] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#ownerPanels #cursorPanel button[data-choice] {
+    gap: .3rem; padding: .45rem .1rem; flex-direction: column;
+    color: #d2d5df; font-size: .7rem; font-weight: 500;
+    background: var(--field); border: 1px solid #ffffff0c;
+}
+#ownerPanels #cursorPanel [data-coats] button::before {
+    content: ""; width: 1.65rem; height: 1.65rem; border-radius: 50%;
+    background: var(--coat); box-shadow: inset 0 0 0 1px #fff3;
+}
+#ownerPanels #cursorPanel button[data-choice]:hover { background: #303841; }
+#ownerPanels #cursorPanel button[aria-pressed=true] {
+    color: var(--mint); background: #203b35; border-color: #77d8b6;
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+    #ownerPanels #cursorPanel [data-designs] button { cursor: var(--choice) 1 1, pointer; }
+}
+@media (max-width: 395px) {
+    #cursorPanel [data-designs] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 340px) {
+    #cursorPanel [data-designs], #cursorPanel [data-coats] { gap: .22rem; }
+    #ownerPanels #cursorPanel button[data-choice] { font-size: .64rem; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    #cursorPanel img { transition: transform .16s ease-out; }
+    #cursorPanel button:hover img { transform: translateY(-2px) rotate(-5deg); }
 }

@@ -285,3 +285,87 @@ for (const width of [390, 1200]) {
         assert.equal(await tile.getAttribute('data-glass-hover'), null);
     });
 }
+
+test('cursor gallery previews all 49 choices, cancels, publishes and turns off', async t => {
+    const { page, layout } = await fixture(t, 1200);
+    const root = page.locator('html');
+    const open = async () => {
+        await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+        await page.getByRole('button', { name: 'Cursor', exact: true }).click();
+    };
+    await page.click('#editBtn');
+    await page.fill('#ownerPassword', password);
+    await page.click('#unlockBtn');
+    await open();
+    await page.waitForSelector('[data-choice=original]');
+    const designs = page.locator('[data-designs] img');
+    const images = new Set();
+    for (const swatch of await page.locator('[data-coats] button').all()) {
+        await swatch.click();
+        const sources = await designs.evaluateAll(imgs => Promise.all(imgs.map(async img => {
+            await img.decode();
+            if (img.naturalWidth !== 32 || img.naturalHeight !== 32) throw Error('Wrong cursor dimensions');
+            return img.src;
+        })));
+        for (const source of sources) images.add(source);
+    }
+    assert.equal(images.size, 49);
+    await page.click('[data-choice=camera]');
+    assert.match(await root.evaluate(el => getComputedStyle(el).cursor), /data:image\/svg\+xml/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('html[data-moose-cursor]', { state: 'detached' });
+    await open();
+    await page.click('[data-choice=ice]');
+    await page.click('[data-choice=pixel]');
+    await page.click('dialog[open] button[type=submit]');
+    await page.click('#editBtn');
+    await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+    assert.equal(layout.appearance.cursorStyle, 'pixel-ice');
+    assert.equal(layout.appearance.mooseCursor, true);
+    await page.reload();
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).cursor.includes('data:image/svg+xml'));
+    assert.equal(await page.locator('#privacyLink').evaluate(el => getComputedStyle(el).cursor), 'pointer');
+    await page.click('#editBtn');
+    await page.fill('#ownerPassword', password);
+    await page.click('#unlockBtn');
+    await open();
+    await page.waitForSelector('[data-choice=pixel][aria-pressed=true]');
+    await page.uncheck('[name=mooseCursor]');
+    await page.click('dialog[open] button[type=submit]');
+    await page.click('#editBtn');
+    await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+    assert.equal(layout.appearance.mooseCursor, false);
+    assert.equal(layout.appearance.cursorStyle, 'pixel-ice');
+    assert.equal(await root.getAttribute('data-moose-cursor'), null);
+});
+
+test('Privacy follows the wallpaper without tile contrast and clears the mobile dock', async t => {
+    const { page, layout } = await fixture(t, 390);
+    layout.tileMaterial = { autoTextContrast: false };
+    const link = page.locator('#privacyLink');
+    const expected = async ink => page.waitForFunction(value =>
+        getComputedStyle(document.querySelector('#privacyLink')).color === value, ink);
+    for (const [fill, ink] of [['white', 'rgb(0, 0, 0)'], ['black', 'rgb(180, 180, 187)']]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="810">
+            <rect width="100%" height="100%" fill="${fill}"/></svg>`;
+        layout.backgrounds = [{ dataUrl: 'data:image/svg+xml,' + encodeURIComponent(svg), alt: '' }];
+        await page.reload();
+        await page.waitForSelector('#editBtn:enabled');
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await expected(ink);
+        const rect = await link.boundingBox();
+        assert.ok(rect.y + rect.height <= (await page.locator('#editBtn').boundingBox()).y);
+        assert.equal(await link.evaluate(el => getComputedStyle(el).webkitTextFillColor), 'rgba(0, 0, 0, 0)');
+        await link.focus();
+        assert.equal(await link.evaluate(el => getComputedStyle(el).webkitTextFillColor), ink);
+        assert.equal(await link.getAttribute('href'), '/privacy.html');
+    }
+    await page.click('#editBtn');
+    await page.fill('#ownerPassword', password);
+    await page.click('#unlockBtn');
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'Cursor', exact: true }).click();
+    await page.tap('[data-choice=planet]');
+    assert.equal(await page.inputValue('[name=cursorStyle]'), 'planet');
+    assert.ok(await page.locator('dialog[open]').evaluate(el => el.scrollWidth <= el.clientWidth));
+});

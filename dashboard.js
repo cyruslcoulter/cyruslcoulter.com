@@ -140,14 +140,14 @@ let editor;
 let editorReady;
 function prepareEditor() {
     if (!editorReady) {
-        const sheets = ['/editor.css?v=2', '/visitor-analytics.css?v=2'].map(href => {
+        const sheets = ['/editor.css?v=3', '/visitor-analytics.css?v=2'].map(href => {
             const sheet = document.createElement('link');
             sheet.rel = 'stylesheet';
             sheet.href = href;
             document.head.append(sheet);
             return sheet;
         });
-        editorReady = import('/editor.js?v=1').then(module => {
+        editorReady = import('/editor.js?v=2').then(module => {
             editor = module.mountEditor(ownerPanels, {
                 backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton,
             });
@@ -619,6 +619,7 @@ const defaultAppearance = {
     tileOpacity: 100,
     backgroundDimming: 72,
     mooseCursor: true,
+    cursorStyle: 'original',
 };
 let appearance = { ...defaultAppearance };
 const pageHeader = document.getElementById('pageHeader');
@@ -644,8 +645,34 @@ headerEditor.addEventListener('input', event => {
     if (event.target === headerSubtitleInput) appearance.subtitle = headerSubtitleInput.value.trim();
 });
 
+const finePointer = matchMedia('(any-hover: hover) and (any-pointer: fine)');
+let cursorModule;
+let cursorDraft;
+function loadCursors() {
+    return cursorModule ??= import('/cursors.js?v=1').catch(error => {
+        cursorModule = undefined;
+        throw error;
+    });
+}
+
+async function showCursor(enabled, style) {
+    const root = document.documentElement;
+    const version = cursorDraft = {};
+    root.toggleAttribute('data-moose-cursor', enabled);
+    if (!enabled || style === 'original' || !finePointer.matches) {
+        root.style.removeProperty('--site-cursor');
+        return;
+    }
+    try {
+        const { cursorImage } = await loadCursors();
+        if (version === cursorDraft) root.style.setProperty('--site-cursor', `url("${cursorImage(style)}")`);
+    } catch {
+        if (version === cursorDraft) root.style.removeProperty('--site-cursor');
+    }
+}
+
 function renderAppearance() {
-    document.documentElement.toggleAttribute('data-moose-cursor', appearance.mooseCursor);
+    showCursor(appearance.mooseCursor, appearance.cursorStyle);
     pageHeading.textContent = appearance.title;
     pageHeading.hidden = isEditing || !appearance.title;
     pageSubtitle.textContent = appearance.subtitle;
@@ -688,10 +715,19 @@ appearanceDialog.innerHTML = `
             </div>
             <input id="backgroundDimming" name="backgroundDimming" type="range" min="0" max="100" class="w-full">
         </div>
-        <label class="flex items-center gap-2 text-sm">
-            <input name="mooseCursor" type="checkbox" class="h-4 w-4 accent-emerald-500">
-            Moose cursor
-        </label>
+        <div id="cursorPanel">
+            <label class="flex items-center gap-2 text-sm">
+                <input name="mooseCursor" type="checkbox">
+                Custom cursor
+                <span data-current aria-live="polite"></span>
+            </label>
+            <input type="hidden" name="cursorStyle" value="original">
+            <p class="editor-note" data-cursor-note>Choose a design to turn it on. Visitors with a mouse or trackpad will see it.</p>
+            <h3>Moose colors</h3>
+            <div data-coats role="group" aria-label="Moose colors"></div>
+            <h3>Designs</h3>
+            <div data-designs role="group" aria-label="Cursor designs"></div>
+        </div>
         <div class="flex justify-end gap-2">
             <button type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
             <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply appearance</button>
@@ -702,11 +738,24 @@ ownerPanels.append(appearanceDialog);
 
 const appearanceForm = appearanceDialog.querySelector('form');
 const mooseCursorField = appearanceForm.elements.mooseCursor;
-mooseCursorField.addEventListener('change', () => {
-    document.documentElement.toggleAttribute('data-moose-cursor', mooseCursorField.checked);
+const cursorPanel = appearanceForm.querySelector('#cursorPanel');
+const cursorStyle = appearanceForm.elements.cursorStyle;
+let renderPicker;
+cursorPanel.addEventListener('showpicker', async () => {
+    try {
+        const { mountCursors } = await loadCursors();
+        renderPicker ??= mountCursors(cursorPanel, showCursor);
+        if (appearanceDialog.open) renderPicker();
+    } catch {
+        cursorPanel.querySelector('[data-cursor-note]').textContent = 'Cursor previews unavailable. Reopen this tab to retry.';
+    }
+});
+finePointer.addEventListener('change', () => {
+    if (appearanceDialog.open && renderPicker) renderPicker();
+    else showCursor(appearance.mooseCursor, appearance.cursorStyle);
 });
 appearanceDialog.addEventListener('close', () => {
-    document.documentElement.toggleAttribute('data-moose-cursor', appearance.mooseCursor);
+    showCursor(appearance.mooseCursor, appearance.cursorStyle);
 });
 
 function updateAppearanceSliders() {
@@ -726,6 +775,7 @@ appearanceForm.addEventListener('submit', event => {
         tileOpacity: fields.tileOpacity.valueAsNumber,
         backgroundDimming: fields.backgroundDimming.valueAsNumber,
         mooseCursor: mooseCursorField.checked,
+        cursorStyle: cursorStyle.value,
     };
     appearanceDialog.close();
     renderTiles();
@@ -1777,8 +1827,7 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         const manualTint = [1, 3, 5].map(index =>
             parseInt(material.tileColor.slice(index, index + 2), 16)
         );
-        const usesPhoto = matchesPhoto || (material.autoTextContrast && opacity < 1);
-        const photo = usesPhoto ? backgroundPhoto() : null;
+        const photo = backgroundPhoto();
         const tint = matchesPhoto && requestedBackgroundSource ? photo?.tint ?? [22, 22, 22] : manualTint;
         const dimming = (appearanceDialog.open ? fields.backgroundDimming.valueAsNumber : appearance.backgroundDimming) / 100;
         const shine = glass && !accessible ? material.glassShine / 100 : 0;
@@ -1799,7 +1848,7 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         });
         paintContrast?.(material.autoTextContrast || accessible ? {
             photo, tint, opacity, glass, dimming, blur, shine,
-        } : null, immediate);
+        } : null, immediate, { photo, dimming });
     }
 
     const presets = {
@@ -1886,7 +1935,7 @@ async function waitForInitialTileArtwork() {
 }
 
 async function startDashboard() {
-    const contrast = import('/tile-contrast.js?v=4').catch(() => undefined);
+    const contrast = import('/tile-contrast.js?v=5').catch(() => undefined);
     const initial = await initialDashboard;
     if (initial) {
         applySharedLayout(initial.layout);
