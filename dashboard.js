@@ -147,7 +147,7 @@ function prepareEditor() {
             document.head.append(sheet);
             return sheet;
         });
-        editorReady = import('/editor.js?v=2').then(module => {
+        editorReady = import('/editor.js?v=3').then(module => {
             editor = module.mountEditor(ownerPanels, {
                 backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton,
             });
@@ -616,6 +616,7 @@ addButton.after(backgroundButton);
 const defaultAppearance = {
     title: 'Cyrus L Coulter',
     subtitle: 'Personal Dashboard',
+    showHeaderFields: true,
     tileOpacity: 100,
     backgroundDimming: 72,
     mooseCursor: true,
@@ -674,13 +675,14 @@ async function showCursor(enabled, style) {
 function renderAppearance() {
     showCursor(appearance.mooseCursor, appearance.cursorStyle);
     pageHeading.textContent = appearance.title;
-    pageHeading.hidden = isEditing || !appearance.title;
+    const showFields = isEditing && appearance.showHeaderFields;
+    pageHeading.hidden = showFields || !appearance.title;
     pageSubtitle.textContent = appearance.subtitle;
-    pageSubtitle.hidden = isEditing || !appearance.subtitle;
-    pageHeader.hidden = !isEditing && pageHeading.hidden && pageSubtitle.hidden;
+    pageSubtitle.hidden = showFields || !appearance.subtitle;
+    pageHeader.hidden = !showFields && pageHeading.hidden && pageSubtitle.hidden;
 
-    headerEditor.hidden = !isEditing;
-    if (isEditing) {
+    headerEditor.hidden = !showFields;
+    if (showFields) {
         headerTitleInput.value = appearance.title;
         headerSubtitleInput.value = appearance.subtitle;
     }
@@ -700,6 +702,10 @@ appearanceDialog.innerHTML = `
             Subtitle
             <input name="subtitle" maxlength="160" type="text"
                 class="mt-1 w-full rounded-lg border border-zinc-600 bg-zinc-900 p-2">
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+            <input name="showHeaderFields" type="checkbox">
+            Show title and subtitle fields above tiles
         </label>
         <div class="space-y-1">
             <div class="flex justify-between text-sm">
@@ -772,6 +778,7 @@ appearanceForm.addEventListener('submit', event => {
     appearance = {
         title: fields.title.value.trim(),
         subtitle: fields.subtitle.value.trim(),
+        showHeaderFields: fields.showHeaderFields.checked,
         tileOpacity: fields.tileOpacity.valueAsNumber,
         backgroundDimming: fields.backgroundDimming.valueAsNumber,
         mooseCursor: mooseCursorField.checked,

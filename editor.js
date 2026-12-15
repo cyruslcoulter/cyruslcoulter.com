@@ -170,7 +170,8 @@ function groupAppearance(form, trigger) {
     const fields = form.elements;
     const sections = [
         ['Tiles', [fields.tileFinish.closest('fieldset'), fields.tileOpacity.parentElement]],
-        ['Page', [fields.title.parentElement, fields.subtitle.parentElement, fields.backgroundDimming.parentElement]],
+        ['Page', [fields.title.parentElement, fields.subtitle.parentElement,
+            fields.showHeaderFields.parentElement, fields.backgroundDimming.parentElement]],
         ['Cursor', [form.querySelector('#cursorPanel')]],
     ];
     const buttons = sections.map(([label, fields]) => {

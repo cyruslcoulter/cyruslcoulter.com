@@ -430,3 +430,38 @@ test('drag tiles into both desktop margins and preserve the phone layout', async
     await page.waitForSelector('#grid:not([data-mobile-layout])');
     await check();
 });
+
+test('header fields can be hidden and restored without losing the title or subtitle', async t => {
+    const { page, layout } = await fixture(t, 1200);
+    layout.appearance.title = 'My page';
+    layout.appearance.subtitle = 'My subtitle';
+    await page.reload();
+    const edit = async () => {
+        await page.click('#editBtn');
+        await page.fill('#ownerPassword', password);
+        await page.click('#unlockBtn');
+    };
+    const apply = async show => {
+        await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+        await page.getByRole('button', { name: 'Page', exact: true }).click();
+        await page.getByRole('checkbox', { name: 'Show title and subtitle fields above tiles' }).setChecked(show);
+        await page.getByRole('button', { name: 'Apply appearance', exact: true }).click();
+    };
+    const fields = page.locator('#pageHeader fieldset');
+    await edit();
+    await fields.waitFor();
+    await apply(false);
+    await fields.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#pageHeader h1').innerText(), 'My page');
+    await page.click('#editBtn');
+    await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+    assert.equal(layout.appearance.showHeaderFields, false);
+    await page.reload();
+    await edit();
+    await page.getByRole('button', { name: 'Finish & Save' }).waitFor();
+    assert.equal(await fields.isVisible(), false);
+    await apply(true);
+    await fields.waitFor();
+    assert.equal(await page.getByLabel('Page title', { exact: true }).inputValue(), 'My page');
+    assert.equal(await page.getByLabel('Page subtitle', { exact: true }).inputValue(), 'My subtitle');
+});
