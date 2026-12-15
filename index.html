@@ -42,7 +42,7 @@
             .catch(() => null);
     </script>
     <link rel="stylesheet" href="/dashboard.css">
-    <link rel="modulepreload" href="/tile-contrast.js?v=5">
+    <link rel="modulepreload" href="/tile-contrast.js?v=4">
     <link rel="stylesheet" href="/visitor-messages.css?v=2">
     <style>
         body {
@@ -59,30 +59,10 @@
                 cursor: text;
             }
         }
-        /* Leave room for the fixed controls even when the footer is at the left edge. */
-        footer { padding-bottom: calc(var(--launcher-bottom) + 2.75rem); }
-        #privacyLink {
-            display: inline-block;
-            position: relative;
-            font: 750 .95rem/2.75rem Inter, system-ui, sans-serif;
-            letter-spacing: .025em;
-            color: var(--privacy-ink, #fff);
+        /* Keep the link within reach above the fixed Edit Layout button. */
+        @media (max-width: 92rem) {
+            footer { padding-bottom: calc(var(--launcher-bottom) + 2.75rem); }
         }
-        #privacyLink::after {
-            content: "";
-            position: absolute;
-            inset: auto 0 .7rem;
-            border-bottom: 1px solid currentColor;
-        }
-        @media (forced-colors: none) and (prefers-contrast: no-preference) {
-            @supports (-webkit-text-stroke: 1px currentColor) {
-                #privacyLink:not(:hover,:focus,:active,[data-mixed]) {
-                    -webkit-text-fill-color: transparent;
-                    -webkit-text-stroke: .85px currentColor;
-                }
-            }
-        }
-        #privacyLink:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
         #wallpaper {
             position: fixed;
             inset: 0;
@@ -129,7 +109,7 @@
             grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
             grid-auto-rows: 150px;
             gap: 1rem;
-            padding-bottom: 3rem;
+            padding-bottom: 120px;
         }
         .tile {
             background: #161616;
@@ -643,7 +623,7 @@
     </div>
 
     <script src="/visit.js?v=1" async></script>
-    <script src="/dashboard.js?v=17" defer></script>
+    <script src="/dashboard.js?v=18" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
 
@@ -663,7 +643,7 @@
         logDialog.addEventListener('close', visitorLog.close);
     </script>
     <footer class="max-w-6xl mx-auto text-xs text-zinc-400">
-        <a id="privacyLink" href="/privacy.html">Privacy</a>
+        <a href="/privacy.html" class="underline">Privacy</a>
     </footer>
 </body>
 </html>
