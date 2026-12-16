@@ -1,5 +1,6 @@
 import {actionFor,keyName,keyEditor} from './solstice-controls.js';
-import {Match,sides,sites,goal,gear,groups,charms,clamp,wrap,dist} from './sunmarket.js';
+import {zones,cell} from './districts.js';
+import {Match,buySeconds,sides,sites,goal,gear,groups,charms,clamp,wrap,dist} from './sunmarket.js';
 import {profile,wheel} from './armory.js';
 import {renderer} from './fresco.js';
 
@@ -15,7 +16,21 @@ window.addEventListener('pointerdown',e=>{
 },true);
 let game=new Match(), mode='loading', draw, last, frame, sound=false, audio;
 let shooting=false,using=false,notice='',until=0,feed=[],finger=null;
-let shopTimer;
+let shopTimer,buyFrame,buyLeft,previousBuyTime;
+let queuedJump=false,ending=0;
+function buyTimer(now){
+    if(mode==='spawn'||mode==='shop'){
+        if(!document.hidden)buyLeft=Math.max(0,buyLeft-Math.max(0,now-previousBuyTime)/1000);
+        const seconds=Math.ceil(buyLeft);
+        label('remaining','0:'+String(seconds).padStart(2,'0'));
+        $('buyClock').classList.toggle('urgent',seconds<=5);
+        if(!seconds)return startRound();
+    }
+    previousBuyTime=now;
+    buyFrame=requestAnimationFrame(buyTimer);
+}
+document.addEventListener('visibilitychange',()=>{previousBuyTime=performance.now();});
+$('level').onchange=()=>{game.level=$('level').value;};
 let speed=1, captureAt=0;
 $('fast').onclick=()=>{
     speed=speed===1?5:1;
@@ -112,6 +127,11 @@ $('close').onclick=()=>setShop(false);
 wheel($('wheel'),categories,showStock);
 function spawn(){
     mode='spawn';
+    ending=0;
+    $('level').value=game.level;
+    buyLeft=buySeconds(game.round);
+    previousBuyTime=performance.now();
+    buyTimer(previousBuyTime);
     resetControls();
     $('arena').hidden=false;
     $('arena').classList.add('ready');
@@ -144,7 +164,7 @@ function refreshHints(){
     if(returnMode==='pause')$('summary').textContent=objective();
     const key=keyName;
     $('buyKey').textContent=key('buy');
-    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} move · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
+    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
 }
 const editor=keyEditor($('keyRows'),$('keyNote'),refreshHints);
 function renderPack(){
@@ -214,7 +234,7 @@ for(const id of ['rise','lower']){
 function spectatorHUD(){
     const free=game.view.free;
     const title=free?'Free flight':'Following '+game.view.name;
-    label('observerTitle',title+(!touch&&free?' · '+keyName('rise')+' up / '+keyName('lower')+' down':''));
+    label('observerTitle',title+(!touch&&free?' · '+keyName('jump')+' up / '+keyName('crouch')+' down':''));
     label('watch',(touch?'':keyName('watch')+' · ')+(free?'Follow':'Fly'));
     label('next',(touch?'':keyName('next')+' · ')+'Next');
     label('fast',(touch?'':keyName('fast')+' · ')+(speed===1?'5×':'1×'));
@@ -223,7 +243,9 @@ function spectatorHUD(){
 }
 
 function resetControls(){
-    keys.clear();shooting=false;using=false;finger=null;
+    keys.clear();queuedJump=false;
+    for(const id of ['run','duck'])$(id).setAttribute('aria-pressed','false');
+    shooting=false;using=false;finger=null;
     pad.x=pad.y=0;
     $('pad').firstElementChild.style.transform='';
 }
@@ -240,7 +262,7 @@ function popup(state,title,summary,next){
     $('panel').scrollTop=0;
 }
 function pause(){
-    if(mode==='play')popup('pause','Paused',objective(),'Resume');
+    if(mode==='play'&&!game.result)popup('pause','Paused',objective(),'Resume');
 }
 function lock(){
     if(!touch&&!document.pointerLockElement){
@@ -269,14 +291,19 @@ $('continue').onclick=()=>{
     $('panel').close();
     if(mode==='pause')return play();
     if(mode==='result'){
-        if(game.result.done)game=new Match();
+        if(game.result.done)game=new Match(game.level);
         else game.prepare();
         window.scrollTo(0,0);
     }
     if(mode==='help'){mode=helpFrom;preview();return;}
     spawn();
 };
-$('go').onclick=()=>{
+$('go').onclick=startRound;
+function startRound(){
+    if(mode!=='spawn'&&mode!=='shop')return;
+    cancelAnimationFrame(buyFrame);
+    clearTimeout(shopTimer);
+    $('level').blur();
     speed=1;
     $('fast').hidden=true;
     $('fast').textContent='Speed up 5×';
@@ -306,21 +333,24 @@ function swap(){
 }
 document.addEventListener('pointerlockchange',()=>{
     if(!document.pointerLockElement)pause();
-    else captureAt=performance.now();
+    else{
+        finger=null;
+        captureAt=performance.now();
+    }
 });
 window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 window.addEventListener('pagehide',pause);
 window.addEventListener('keydown',e=>{
     if(mode==='manage'&&!$('bindings').hidden&&editor.capture(e))return;
-    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.ctrlKey||e.metaKey||(e.altKey&&mode!=='play'))return;
     const a=actionFor(e.code);
     if(mode==='manage'){
-        if(!$('loadout').hidden&&a==='inventory'&&!e.repeat){e.preventDefault();done();}
+        if(!$('loadout').hidden&&a==='inventory'){e.preventDefault();if(!e.repeat)done();}
         return;
     }
     if(mode==='spawn'||mode==='shop'){
-        if(e.repeat)return;
+        if(e.repeat){if(a==='inventory')e.preventDefault();return;}
         if(a==='buy'||(mode==='shop'&&e.code==='Escape')){
             e.preventDefault();
             setShop(mode==='spawn');
@@ -329,7 +359,7 @@ window.addEventListener('keydown',e=>{
         }
         return;
     }
-    if(mode!=='play')return;
+    if(mode!=='play'||game.result)return;
     if(a||e.code==='Space')e.preventDefault();
     if(e.repeat)return;
     if(a==='pause'||e.code==='Escape')return pause();
@@ -342,6 +372,7 @@ window.addEventListener('keydown',e=>{
         if(a==='fast')$('fast').click();
         return;
     }
+    if(a==='jump')queuedJump=true;
     if(a==='reload')game.reload();
     if(a==='cycle')swap();
     if(a==='cast')game.use();
@@ -349,7 +380,10 @@ window.addEventListener('keydown',e=>{
     const slot=['primary','secondary','blade'].indexOf(a);
     if(slot>=0)game.switch(slot);
 });
-window.addEventListener('keyup',e=>keys.delete(actionFor(e.code)));
+window.addEventListener('keyup',e=>{
+    if(mode==='play'&&e.code==='AltLeft')e.preventDefault();
+    keys.delete(actionFor(e.code));
+});
 
 $('arena').oncontextmenu=e=>e.preventDefault();
 $('view').onpointerdown=e=>{
@@ -357,7 +391,11 @@ $('view').onpointerdown=e=>{
     if(!game.me.hp&&e.pointerType==='mouse'&&e.button===2)return observe();
     if(e.button===2)return focus();
     if(e.button!==0)return;
-    if(e.pointerType==='mouse')shooting=true;
+    if(e.pointerType==='mouse'){
+        shooting=true;
+        // A timer expiry has no user activation for pointer lock.
+        if(!document.pointerLockElement)lock();
+    }
     if(!document.pointerLockElement){
         $('view').setPointerCapture(e.pointerId);
         finger={id:e.pointerId,x:e.clientX,y:e.clientY};
@@ -402,6 +440,15 @@ for(const id of ['pad','shoot','use']){
         if(id==='shoot'){shooting=false;finger=null;}
     };
 }
+$('jump').onpointerdown=e=>{e.preventDefault();queuedJump=true;};
+for(const [id,action,other] of [['run','sprint','crouch'],['duck','crouch','sprint']]){
+    $(id).onclick=()=>{
+        keys.delete(other);
+        if(keys.has(action))keys.delete(action);else keys.add(action);
+        $('run').setAttribute('aria-pressed',String(keys.has('sprint')));
+        $('duck').setAttribute('aria-pressed',String(keys.has('crouch')));
+    };
+}
 $('load').onclick=()=>game.reload();
 $('charm').onclick=()=>game.use();
 $('focus').onclick=focus;
@@ -416,6 +463,7 @@ function processEvents(){
             case 'hurt':fx.hurt=.27;fx.from=e.from;tone(103,.17);break;
             case 'notice':notice=e.text;until=game.t+2;tone(920,.32);break;
             case 'ko':{
+                if(e.b===game.me)resetControls();
                 const line=document.createElement('div');
                 line.textContent=e.a.name+'  ›  '+e.b.name;
                 line.style.color=e.a.team===game.team?'#8affe9':'#ff9e8a';
@@ -436,7 +484,10 @@ function hud(){
     const count=t=>game.units.filter(u=>u.team===t&&u.hp).length;
     label('ours',String(count(game.team)));
     label('theirs',String(count(1-game.team)));
-    const time=Math.ceil(game.time);
+    const location=zones[cell(game.view.x,game.view.y)];
+    const pace=p.hp?(p.jump?'Airborne':p.duck>.5?'Crouched':p.sprinting&&p.blend>.1?'Sprint':''):'';
+    label('location',location+(pace?' · '+pace:''));
+    const time=Math.max(0,Math.ceil(game.time));
     label('clock',Math.floor(time/60)+':'+String(time%60).padStart(2,'0'));
     const goal=game.lit?(game.team?'Extinguish ':'Protect ')+game.lit.id:game.team?'Guard A + B':'Light A or B';
     label('mission',goal+'  ·  '+game.wins.join(' – '));
@@ -459,11 +510,13 @@ function hud(){
 function tick(now){
     if(mode!=='play')return;
     let dt=Math.min(.12,Math.max(0,(now-last)/1000));last=now;
+    const realDt=dt;
     dt*=speed;
     fx.hurt=Math.max(0,fx.hurt-dt);fx.hit=Math.max(0,fx.hit-dt);
     const key=k=>Number(keys.has(k));
     const input={x:key('right')-key('left')+pad.x,y:key('forward')-key('back')+pad.y,
-        turn:key('turnRight')-key('turnLeft'),tilt:key('up')-key('down'),lift:key('rise')-key('lower'),
+        turn:key('turnRight')-key('turnLeft'),tilt:key('up')-key('down'),lift:key('rise')+key('jump')-key('lower')-key('crouch'),
+        jump:queuedJump||keys.has('jump'),crouch:keys.has('crouch'),sprint:keys.has('sprint'),
         fire:shooting||keys.has('fire'),use:using||keys.has('use')};
     if(!game.me.hp)game.fly(dt/speed,input);
     while(dt>0&&!game.result){
@@ -471,10 +524,12 @@ function tick(now){
         game.step(t,input);
         dt-=t;
     }
+    if(realDt>0)queuedJump=false;
     processEvents();
-    draw(game,fx);
+    if(game.result)ending+=realDt;
+    draw(game,fx,game.t+ending);
     hud();
-    if(game.result){
+    if(game.result&&ending>=.92){
         const {won,why,done}=game.result;
         const title=(done?'Match ':'Round ')+(won?'won':'lost');
         const score=game.wins.join(' – ')+'  ·  '+game.kos+' eliminations, '+game.deaths+' deaths.';
@@ -488,5 +543,6 @@ try {
 } catch(error) {
     console.error(error);
     $('loading').innerHTML='<p>Sunmarket could not load.</p><button>Try again</button> <a href="/arcade.html">Arcade</a>';
+    if(error.message.includes('WebGL'))$('loading').querySelector('p').textContent=error.message;
     $('loading').querySelector('button').onclick=()=>location.reload();
 }

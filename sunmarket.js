@@ -1,58 +1,54 @@
-// Sunmarket. Coordinates are in courtyard tiles. Sun runs north, Moon guards the shrines.
-export const W=35, H=29;
-export const map=new Uint8Array(W*H);
-function block(x,y,w,h,type=1){
-    for(let i=0;i<h;i++) map.fill(type,(y+i)*W+x,(y+i)*W+x+w);
-}
-block(0,0,W,H);
-block(1,1,W-2,H-2,0);
-for(const rect of [
-    [1,1,7,3],[11,3,3,3],[21,3,4,2],[29,1,5,5],
-    [4,6,4,2],[11,6,5,4],[18,5,3,3],[24,4,2,6],[29,7,3,2],
-    [1,11,4,3],[8,10,4,6],[14,13,3,3],[19,10,3,5],[24,12,2,6],[30,14,4,2],
-    [4,16,3,5],[7,18,6,3],[14,18,2,5],[18,18,5,3],[28,18,3,4],
-    [1,24,4,4],[8,23,3,5],[19,23,5,2],[26,24,3,4],[32,23,2,5],
-    [6,12,1,1,2],[3,8,1,1,2],[9,5,1,1,2],[12,12,1,1,2],[15,4,1,1,2],
-    [17,9,1,1,2],[22,8,1,1,2],[27,7,1,1,2],[31,11,1,1,2],[28,13,1,1,2],
-    [2,18,1,1,2],[6,23,1,1,2],[11,17,1,1,2],[18,16,1,1,2],[26,20,1,1,2],
-    [24,17,1,1,2],[13,24,1,1,2],[21,21,1,1,2],[30,22,1,1,2]
-]) block(...rect);
-export const sites=[{x:5.5,y:9.5,id:'A'},{x:29.5,y:11.5,id:'B'}];
+import {W,H,map,roofs,ceiling,cell,ground,groundAt,adjacent,paths,sites} from './districts.js';
+export {W,H,map,sites};
+export const roundSeconds=115, shrineSeconds=45;
+export const buySeconds=round=>round===1||round===4?45:30;
+export const difficulties={
+    Easy:{reaction:1.15,chance:.37,delay:.78},
+    Normal:{reaction:.78,chance:.53,delay:.60},
+    Hard:{reaction:.48,chance:.68,delay:.47},
+    Expert:{reaction:.32,chance:.81,delay:.38}
+};
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export const angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const key=p=>Math.floor(p.x)+Math.floor(p.y)*W;
+const key=p=>cell(p.x,p.y);
 const rand=()=>Math.random()-.5;
 export const sides=['Sun','Moon'];
 export const goal=['Hold E at A or B to light a shrine. Protect it until sunrise.','Guard A and B. Hold E at a lit shrine to extinguish it.'];
-// The first grid surface intersected by a ray. Unnormalized rays keep the projected depth.
-export function cast(p,dx,dy){
-    let x=Math.floor(p.x),y=Math.floor(p.y);
-    const ix=dx<0?-1:1, iy=dy<0?-1:1;
-    const sx=1/Math.max(.000001,Math.abs(dx)), sy=1/Math.max(.000001,Math.abs(dy));
-    let ax=(dx<0?p.x-x:x+1-p.x)*sx, ay=(dy<0?p.y-y:y+1-p.y)*sy;
-    for(;;){
-        const side=ax<ay;
-        const d=side?ax:ay;
-        if(side){x+=ix;ax+=sx;}else{y+=iy;ay+=sy;}
-        const tile=map[y*W+x];
-        if(tile!==0){
-            let u=side?p.y+dy*d:p.x+dx*d;
-            u-=Math.floor(u);
-            if(side?dx<0:dy>0) u=1-u;
-            return {d,side,x,y,u,tile};
-        }
+export const feet=p=>groundAt(p)+(p.jump||0);
+export const eye=p=>p.eye??(feet(p)+.79-(p.duck||0)*.31);
+
+// Traverse only the cells between the two entities. Test the entire vertical
+// interval inside each cell so a balcony, roof or stair can block the segment.
+export function visible(p,b,z=feet(b)+.65){
+    const start=eye(p),dx=b.x-p.x,dy=b.y-p.y;
+    let x=p.x|0,y=p.y|0;
+    const ix=dx<0?-1:1,iy=dy<0?-1:1;
+    const sx=1/Math.max(.000001,Math.abs(dx)),sy=1/Math.max(.000001,Math.abs(dy));
+    let ax=(dx<0?p.x-x:x+1-p.x)*sx,ay=(dy<0?p.y-y:y+1-p.y)*sy;
+    let t=0;
+    while(t<1){
+        const k=y*W+x,end=Math.min(1,ax,ay);
+        const lo=start+(z-start)*t,hi=start+(z-start)*end;
+        const low=Math.min(lo,hi),high=Math.max(lo,hi);
+        if(low<(map[k]?roofs[k]:ground(x+.5,y+.5))||
+            (ceiling[k]&&low<ceiling[k]+.18&&high>ceiling[k]))return false;
+        if(ax<ay){x+=ix;ax+=sx;}else{y+=iy;ay+=sy;}
+        t=end;
     }
+    return true;
 }
 export function move(p,dx,dy){
     const free=(x,y)=>{
-        const a=Math.floor(x-.22), b=Math.floor(x+.22), c=Math.floor(y-.22)*W, d=Math.floor(y+.22)*W;
-        return !(map[c+a]||map[c+b]||map[d+a]||map[d+b]);
+        const a=cell(x-.2,y-.2), b=cell(x+.2,y-.2), c=cell(x-.2,y+.2), d=cell(x+.2,y+.2);
+        const k=key(p);
+        return adjacent(k,a)&&adjacent(k,b)&&adjacent(k,c)&&adjacent(k,d);
     };
-    if(free(p.x+dx,p.y)) p.x+=dx;
-    if(free(p.x,p.y+dy)) p.y+=dy;
+    if(free(p.x+dx,p.y))p.x+=dx;
+    if(free(p.x,p.y+dy))p.y+=dy;
 }
+
 // Breadth-first distance fields shared by every courier with the same destination.
 const fields=new Map(), neighbors=[-W,1,W,-1];
 function route(p,target){
@@ -63,7 +59,7 @@ function route(p,target){
         for(let i=0;i<queue.length;i++){
             const n=queue[i];
             for(const j of neighbors){
-                if(map[n+j]===0 && costs[n+j]===9999){
+                if(adjacent(n,n+j) && costs[n+j]===9999){
                     costs[n+j]=costs[n]+1;
                     queue.push(n+j);
                 }
@@ -76,7 +72,7 @@ function route(p,target){
     let next=here;
     for(let i=0;i<4;i++){
         const j=here+neighbors[(i+p.bias)%4];
-        if(costs[j]<costs[next]) next=j;
+        if(adjacent(here,j)&&costs[j]<costs[next]) next=j;
     }
     return {x:next%W+.5,y:Math.floor(next/W)+.5};
 }
@@ -84,7 +80,6 @@ function route(p,target){
 // Name, price, impact, delay, capacity, scatter, rays, focus, refill.
 export const groups=['Pistols','SMG / Rifles','Shotguns','Scoped','Heavy','Melee'];
 const roles=['Pistol','Auto pistol','Heavy pistol','SMG','Rifle','Rapid rifle','Shotgun','Repeating shotgun','Auto shotgun','Scout rifle','Scoped rifle','Sniper rifle','Light MG','Rapid MG','Heavy MG','Blade'];
-const paths=[[3,15],[13,16],[17,14],[23,15],[28,16]].map(([x,y])=>({x:x+.5,y:y+.5})).filter(p=>!map[key(p)]);
 export const gear=[
     ['Finch',0,26,.28,12,.018,1,1.22,1.05],
     ['Hornet',350,18,.126,19,.043,1,1.16,1.24],
@@ -112,7 +107,8 @@ export const charms=[
 ];
 const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
 export class Match {
-    constructor(){
+    constructor(level="Normal"){
+        this.level=level;
         this.flipped=false;
         this.wins=[0,0];
         this.round=0;
@@ -127,9 +123,8 @@ export class Match {
         this.team=this.round<=3?0:1;
         this.lit=null;
         this.result=null;
-        this.time=80;
+        this.time=roundSeconds;
         this.t=0;
-        this.bursts=[];
         this.ping=0;
         this.cloud=null;
         this.events=[];
@@ -140,13 +135,13 @@ export class Match {
         this.units=calls.map((name,id)=>{
             const i=id%5, team=id<5?this.team:1-this.team;
             // Two couriers lead each squad into the street, clear of the central sightline.
-            const x=17.5+[0,-1.22,1.12,-3,3][i];
-            const y=(team?2.5:26.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
+            const x=30.5+[0,-1.22,1.12,-3,3][i];
+            const y=(team?3.5:48.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
             return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
-                charge:0,hit:0,think:0,target:null,spot:0,flash:0,
+                jump:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,think:0,target:null,spot:0,flash:0,
                 heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
-                decision:0,bias:0,pace:2.4,action:'travel',scan:0,
-                via:Math.random()<.38?paths[Math.floor(Math.random()*paths.length)]:null,
+                decision:0,bias:0,pace:1.22,action:'travel',scan:0,
+                via:Math.random()<.53?paths[Math.floor(Math.random()*paths.length)]:null,
                 site:team?sites[(i+this.guardOffset)%2]:i===this.scout?sites[1-sites.indexOf(this.plan)]:this.plan};
         });
         const p=this.me=this.units[0];
@@ -221,7 +216,7 @@ export class Match {
     use(){
         const p=this.me;
         if(p.hp<=0||p.charm===null) return;
-        if(p.charm===0) this.cloud={x:p.x,y:p.y,end:this.t+5};
+        if(p.charm===0) this.cloud={x:p.x,y:p.y,z:groundAt(p),end:this.t+5};
         if(p.charm===1) this.ping=6;
         if(p.charm===2) p.hp=Math.min(100,p.hp+45);
         this.emit('notice',{text:charms[p.charm][2]});
@@ -229,7 +224,7 @@ export class Match {
     }
     clear(a,b){
         const dx=b.x-a.x,dy=b.y-a.y;
-        if(cast(a,dx,dy).d<1) return false;
+        if(!visible(a,b,eye(b)))return false;
         if(this.cloud){
             const u=clamp(((this.cloud.x-a.x)*dx+(this.cloud.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
             if(Math.hypot(this.cloud.x-a.x-u*dx,this.cloud.y-a.y-u*dy)<1.55&&dist(a,b)>1.9) return false;
@@ -245,7 +240,10 @@ export class Match {
         if(b===this.me) this.emit('hurt',{from:angle(b,a)});
         if(a===this.me) this.emit('hit',{kill:!b.hp});
         if(!b.hp){
-            this.bursts.push({x:b.x,y:b.y,team:b.team,time:this.t});
+            b.fallAt=this.t;
+            b.fallSide=Math.random()<.5?-1:1;
+            b.hit=b.flash=b.charge=0;
+            b.target=null;
             if(a===this.me){this.kos++;this.cash+=250;}
             if(b===this.me){this.deaths++;b.zoom=false;this.freeCamera();}
             this.emit('ko',{a,b});
@@ -265,12 +263,12 @@ export class Match {
         for(let i=0;i<g.rays;i++){
             const yaw=p.face+rand()*spread*2, pitch=p.pitch+rand()*spread;
             const dx=Math.cos(yaw),dy=Math.sin(yaw);
-            let closest=s===2?1.38:cast(p,dx,dy).d, hit=null, high=false;
+            let closest=s===2?1.38:60, hit=null, high=false;
             for(const b of this.units){
                 if(!b.hp||b.team===p.team) continue;
                 const x=b.x-p.x,y=b.y-p.y,z=x*dx+y*dy;
-                const h=.68+pitch*z;
-                if(z<=0||z>=closest||Math.abs(x*dy-y*dx)>(s===2 ? .52 : .29)||h<0||h>.99) continue;
+                const h=eye(p)+pitch*z-feet(b);
+                if(z<=0||z>=closest||Math.abs(x*dy-y*dx)>(s===2 ? .52 : .29)||h<0||h>.99||!visible(p,b,feet(b)+h)) continue;
                 hit=b; closest=z; high=h>.76;
             }
             if(hit) hits.set(hit,(hits.get(hit)||0)+Math.round(g.power*(high?1.65:1)));
@@ -281,7 +279,15 @@ export class Match {
         const p=this.me;
         p.face=wrap(p.face+input.turn*dt*(p.zoom?1.05:2.5));
         p.pitch=clamp(p.pitch+input.tilt*dt,-.52,.52);
-        const factor=dt*(p.zoom?1.9:p.slot===2?4.45:3.8)/Math.max(1,Math.hypot(input.x,input.y));
+        p.duck+=(Number(!!input.crouch)-p.duck)*(1-Math.exp(-16*dt));
+        if(input.jump&&!p.jump&&!p.jumpHeld){p.vertical=3.15;p.zoom=false;}
+        p.jumpHeld=!!input.jump;
+        p.vertical-=9.8*dt;
+        p.jump=Math.max(0,p.jump+p.vertical*dt);
+        if(!p.jump)p.vertical=0;
+        p.sprinting=!!input.sprint&&!input.crouch&&!p.zoom;
+        const speed=input.crouch?1.04:p.zoom?1.42:p.sprinting?3.48:2.14;
+        const factor=dt*speed/Math.max(1,Math.hypot(input.x,input.y));
         const c=Math.cos(p.face),s=Math.sin(p.face);
         move(p,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor);
         const moving=Math.hypot(input.x,input.y)>.1;
@@ -297,9 +303,10 @@ export class Match {
         if(input.fire&&!input.use) this.fire(moving);
     }
     bot(p,dt){
+        const skill=difficulties[p.team===this.team?'Normal':this.level];
         p.think-=dt;
         p.decision-=dt;
-        const urgent=!!this.lit&&p.team===1&&this.time<8;
+        const urgent=!!this.lit&&p.team===1&&this.time<11;
         if(p.think<=0){
             p.think=.105+Math.random()*.11;
             let closest=15,target=null;
@@ -309,7 +316,7 @@ export class Match {
                 if(d<closest&&this.clear(p,b)){target=b;closest=d;}
             }
             if(target!==p.target){
-                p.wait=.38+Math.random()*.38;
+                p.wait=skill.reaction+Math.random()*.32;
                 p.decision=0;
             }
             p.target=target;
@@ -319,14 +326,14 @@ export class Match {
         if(p.decision<=0){
             p.decision=seeing ? .6+Math.random()*1.3:2+Math.random()*3;
             p.bias=Math.floor(Math.random()*4);
-            p.pace=1.95+Math.random()*.95;
+            p.pace=1.1+Math.random()*.32;
             p.scan=rand()*2.3;
             if(seeing){
                 const choices=p.hp<33?['back','left','right','hold']:['forward','left','right','hold','back'];
                 p.action=choices[Math.floor(Math.random()*choices.length)];
             }else{
                 p.action='travel';
-                if(!this.lit&&this.t>12&&this.time>19&&!p.charge&&Math.random()<(p.team ? .24:.085)){
+                if(!this.lit&&this.t>36&&this.time>32&&!p.charge&&Math.random()<(p.team ? .07:.025)){
                     p.site=sites[1-sites.indexOf(p.site)];
                     p.via=null;
                 }
@@ -337,9 +344,9 @@ export class Match {
         if(seeing&&!urgent){
             p.face=angle(p,foe);
             if(p.wait===0){
-                p.wait=.32+Math.random()*.32;
+                p.wait=skill.delay+Math.random()*.28;
                 p.flash=.13; p.spot=1.3;
-                if(Math.random()<.65-dist(p,foe)*.024) this.hurt(p,foe,14+Math.floor(Math.random()*14));
+                if(Math.random()<skill.chance-dist(p,foe)*.016) this.hurt(p,foe,14+Math.floor(Math.random()*14));
                 if(dist(this.view,p)<11)this.emit('bot');
             }
             if(!near){
@@ -355,8 +362,11 @@ export class Match {
             p.face=wrap((p.team?1:-1)*Math.PI/2+p.scan);
             return;
         }
-        if(p.via&&(this.lit||this.t>13||dist(p,p.via)<.9))p.via=null;
+        if(p.via&&(this.lit||this.t>43||dist(p,p.via)<.9))p.via=null;
         const waypoint=route(p,p.via||site);
+        // Center on the corridor before a turn, instead of rubbing along a corner.
+        if(Math.abs(waypoint.x-p.x)>.5&&Math.abs(waypoint.y-p.y)>.25)waypoint.x=(p.x|0)+.5;
+        else if(Math.abs(waypoint.y-p.y)>.5&&Math.abs(waypoint.x-p.x)>.25)waypoint.y=(p.y|0)+.5;
         p.face=angle(p,waypoint);
         move(p,Math.cos(p.face)*p.pace*dt,Math.sin(p.face)*p.pace*dt);
     }
@@ -364,7 +374,7 @@ export class Match {
         if(this.me.hp)return;
         const p=this.view;
         this.view={free:true,x:p.x,y:p.y,team:this.team,face:p===this.me?p.face:p.heading??p.face,
-            pitch:p.pitch||0,eye:p.eye??.8};
+            pitch:p.pitch||0,eye:eye(p),glide:.65};
     }
     follow(next=1){
         if(this.me.hp)return;
@@ -379,26 +389,28 @@ export class Match {
         cam.face=wrap(cam.face+(input.turn||0)*dt*2.2);
         cam.pitch=clamp(cam.pitch+(input.tilt||0)*dt,-1.25,.52);
         const fwd=input.y||0,right=input.x||0;
-        const scale=5*dt/Math.max(1,Math.hypot(fwd,right));
+        const scale=(input.sprint?10:5)*dt/Math.max(1,Math.hypot(fwd,right));
         const c=Math.cos(cam.face),s=Math.sin(cam.face);
         cam.x=clamp(cam.x+(c*fwd-s*right)*scale,1.02,W-1.02);
         cam.y=clamp(cam.y+(s*fwd+c*right)*scale,1.02,H-1.02);
-        const eye=clamp(cam.eye+(input.lift||0)*dt*3,.18,8);
+        const rise=Math.min(dt,cam.glide);
+        cam.glide=input.lift?0:Math.max(0,cam.glide-dt);
+        const eye=clamp(cam.eye+(input.lift?input.lift*dt*3:rise*1.45),.18,12);
         cam.pitch=clamp(cam.pitch-(eye-cam.eye)*.14,-1.25,.52);
         cam.eye=eye;
     }
     interact(p,dt,using){
         const site=this.lit||sites.find(s=>dist(s,p)<1.62);
-        if(!using||!site||dist(site,p)>=1.62||p.team!==(this.lit?1:0)){
+        if(!using||!site||p.jump||dist(site,p)>=1.62||p.team!==(this.lit?1:0)){
             p.charge=0;return;
         }
-        p.charge+=dt/(this.lit?3:1.75);
+        p.charge+=dt/(this.lit?5:3);
         if(p.charge>=1){
             p.charge=0;
             if(this.lit) this.finish(1,'Shrine extinguished');
             else{
                 this.lit=site;
-                this.time=23;
+                this.time=shrineSeconds;
                 this.emit('notice',{text:'Shrine '+site.id+' lit'});
                 if(p===this.me) this.cash+=300;
             }
@@ -407,7 +419,6 @@ export class Match {
     step(dt,input){
         if(this.result) return;
         this.t+=dt; this.time-=dt;
-        while(this.bursts.length&&this.t-this.bursts[0].time>.48)this.bursts.shift();
         if(this.cloud?.end<=this.t) this.cloud=null;
         this.ping=Math.max(0,this.ping-dt);
         for(const p of this.units){
@@ -420,15 +431,20 @@ export class Match {
                 for(const other of this.units){
                     if(!other.hp||p===other) continue;
                     const gap=dist(p,other);
-                    if(gap>0&&gap<.58){
-                        const push=Math.min((.58-gap)*.5,dt*1.9)/gap;
+                    if(gap>0&&gap<.49){
+                        const push=Math.min((.49-gap)*.5,dt*.6)/gap;
                         move(p,(p.x-other.x)*push,(p.y-other.y)*push);
                     }
                 }
             }
             const travel=Math.hypot(p.x-ox,p.y-oy);
-            p.phase=(p.phase+travel*4.5)%(2*Math.PI);
-            p.blend+=(Math.min(1,travel/(dt*1.8||1))-p.blend)*(1-Math.exp(-dt*14));
+            // One stride consists of two planted steps. Turning in place adds no steps.
+            p.phase=(p.phase+travel*2*Math.PI/(p===this.me?1.5:.94))%(2*Math.PI);
+            if(travel>.00001){
+                p.dirX=(p.x-ox)/travel;
+                p.dirY=(p.y-oy)/travel;
+            }
+            p.blend+=(Math.min(1,travel/(dt*.8||1))-p.blend)*(1-Math.exp(-dt*14));
             p.heading=wrap(p.heading+wrap(p.face-p.heading)*(1-Math.exp(-dt*10)));
             this.interact(p,dt,p===this.me?input.use:!p.target?.hp||!!(this.lit&&this.time<7));
             if(this.result) return;
