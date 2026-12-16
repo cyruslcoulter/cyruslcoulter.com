@@ -465,3 +465,28 @@ test('header fields can be hidden and restored without losing the title or subti
     assert.equal(await page.getByLabel('Page title', { exact: true }).inputValue(), 'My page');
     assert.equal(await page.getByLabel('Page subtitle', { exact: true }).inputValue(), 'My subtitle');
 });
+
+test('Games opens a separate arcade with nine playable games on mobile', async t => {
+    const { page } = await fixture(t, 390);
+    const games = await page.locator('#gameLauncher').boundingBox();
+    const message = await page.locator('#messageLauncher').boundingBox();
+    assert.equal(games.x, message.x);
+    assert.equal(games.width, message.width);
+    assert.ok(games.y + games.height < message.y);
+    await page.tap('#gameLauncher');
+    await page.waitForSelector('.game');
+    const links = await page.locator('.game').evaluateAll(cards => cards.map(card => card.hash));
+    assert.equal(new Set(links).size, 9);
+    for (const hash of links) {
+        await page.tap('.game[href="' + hash + '"]');
+        await page.tap('#start');
+        await page.tap('#pause');
+        assert.equal(await page.innerText('#start'), 'Resume');
+        await page.tap('#start');
+        await page.waitForSelector('#pause');
+        await page.tap('#back');
+        await page.waitForSelector('.game');
+    }
+    await page.tap('#back');
+    await page.waitForSelector('#messageLauncher');
+});

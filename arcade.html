@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#101019">
+    <title>Arcade · Cyrus Coulter</title>
+    <link rel="stylesheet" href="/arcade.css">
+    <script type="module" src="/arcade.js"></script>
+</head>
+<body>
+    <main>
+        <nav>
+            <a href="/" id="back"><span aria-hidden="true">←</span> <span id="destination">Back to site</span></a>
+            <button id="sound" aria-pressed="false">Sound off</button>
+        </nav>
+        <section id="lobby">
+            <h1><canvas id="banner" width="540" height="76">Arcade</canvas><span>Arcade</span></h1>
+            <div id="games"></div>
+        </section>
+        <section id="room" hidden>
+            <header>
+                <h2 id="name"></h2>
+                <button id="pause" hidden>Pause</button>
+            </header>
+            <div class="stats">
+                <span>Score <b id="score"></b></span>
+                <strong id="status"></strong>
+                <span>Best <b id="best"></b></span>
+            </div>
+            <div id="screen">
+                <canvas width="360" height="360" id="board" tabindex="0" aria-describedby="help"></canvas>
+                <div id="overlay">
+                    <div>
+                        <h3 id="headline"></h3>
+                        <p id="hint"></p>
+                        <button id="start">Play</button>
+                    </div>
+                </div>
+            </div>
+            <div id="inputs">
+                <div id="controls"></div>
+                <p id="help"></p>
+            </div>
+        </section>
+        <noscript>Enable JavaScript to play.</noscript>
+    </main>
+</body>
+</html>
