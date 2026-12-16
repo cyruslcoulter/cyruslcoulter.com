@@ -75,14 +75,16 @@ function route(p,target){
     if(here===end) return target;
     let next=here;
     for(let i=0;i<4;i++){
-        const j=here+neighbors[(i+p.id)%4];
+        const j=here+neighbors[(i+p.bias)%4];
         if(costs[j]<costs[next]) next=j;
     }
     return {x:next%W+.5,y:Math.floor(next/W)+.5};
 }
 
 // Name, price, impact, delay, capacity, scatter, rays, focus, refill.
-export const groups=['Sidearms','Repeaters','Scatter','Lances','Heavy','Close'];
+export const groups=['Pistols','SMG / Rifles','Shotguns','Scoped','Heavy','Melee'];
+const roles=['Pistol','Auto pistol','Heavy pistol','SMG','Rifle','Rapid rifle','Shotgun','Repeating shotgun','Auto shotgun','Scout rifle','Scoped rifle','Sniper rifle','Light MG','Rapid MG','Heavy MG','Blade'];
+const paths=[[3,15],[13,16],[17,14],[23,15],[28,16]].map(([x,y])=>({x:x+.5,y:y+.5})).filter(p=>!map[key(p)]);
 export const gear=[
     ['Finch',0,26,.28,12,.018,1,1.22,1.05],
     ['Hornet',350,18,.126,19,.043,1,1.16,1.24],
@@ -101,16 +103,17 @@ export const gear=[
     ['Atlas',3050,40,.16,54,.037,1,1.36,2.6],
     ['Gale',0,68,.44,0,0,1,1,0],
 ].map(([name,cost,power,delay,cap,spread,rays,zoom,load],id)=>({
-    name,cost,power,delay,cap,spread,rays,zoom,load,id,group:Math.floor(id/3),slot:id<3?1:id===15?2:0
+    name,role:roles[id],cost,power,delay,cap,spread,rays,zoom,load,id,group:Math.floor(id/3),slot:id<3?1:id===15?2:0
 }));
 export const charms=[
-    ['Veil',300,'Hide in mist for 5s'],
-    ['Pulse',400,'Reveal rivals for 6s'],
-    ['Nectar',500,'Restore 45 health'],
+    ['Smoke',300,'Hide in mist for 5s'],
+    ['Radar',400,'Reveal rivals for 6s'],
+    ['Health kit',500,'Restore 45 health'],
 ];
 const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
 export class Match {
     constructor(){
+        this.flipped=false;
         this.wins=[0,0];
         this.round=0;
         this.cash=1600;
@@ -131,6 +134,8 @@ export class Match {
         this.cloud=null;
         this.events=[];
         this.plan=sites[Math.random()<.5?0:1];
+        this.guardOffset=Math.floor(Math.random()*2);
+        this.scout=1+Math.floor(Math.random()*4);
         const prev=this.me;
         this.units=calls.map((name,id)=>{
             const i=id%5, team=id<5?this.team:1-this.team;
@@ -138,8 +143,11 @@ export class Match {
             const x=17.5+[0,-1.22,1.12,-3,3][i];
             const y=(team?2.5:26.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
             return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
-                charge:0,walk:0,hit:0,think:0,target:null,spot:0,flash:0,
-                site:team?sites[i%2]:i===3?sites[1-sites.indexOf(this.plan)]:this.plan};
+                charge:0,hit:0,think:0,target:null,spot:0,flash:0,
+                heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
+                decision:0,bias:0,pace:2.4,action:'travel',scan:0,
+                via:Math.random()<.38?paths[Math.floor(Math.random()*paths.length)]:null,
+                site:team?sites[(i+this.guardOffset)%2]:i===this.scout?sites[1-sites.indexOf(this.plan)]:this.plan};
         });
         const p=this.me=this.units[0];
         this.view=p;
@@ -147,7 +155,7 @@ export class Match {
         p.zoom=false;
         p.bloom=0;
         p.refill=0;
-        p.slots=prev?.hp>0?[...prev.slots]:[null,0,15];
+        p.slots=prev?.hp>0?[...prev.slots]:this.flipped?[0,null,15]:[null,0,15];
         p.shield=prev?.hp>0?prev.shield:0;
         p.charm=prev?.hp>0?prev.charm:null;
         this.budget=this.cash;
@@ -158,13 +166,22 @@ export class Match {
         const p=this.me;
         p.ammo=p.slots.map(id=>gear[id]?.cap||0);
         p.reserve=p.ammo.map(n=>n*4);
-        p.slot=p.slots[0]===null?1:0;
+        const main=Number(this.flipped);
+        p.slot=p.slots[main]===null?1-main:main;
+    }
+    swapSlots(){
+        const p=this.me;
+        if(!p.hp)return;
+        this.flipped=!this.flipped;
+        for(const a of [p.slots,p.ammo,p.reserve,this.base.slots])[a[0],a[1]]=[a[1],a[0]];
+        if(p.slot<2)p.slot=1-p.slot;
     }
     buy(type,id){
         const p=this.me;
         const next={slots:[...p.slots],shield:p.shield,charm:p.charm};
         if(type==='gear'){
-            const s=gear[id].slot;
+            if(!gear[id]||gear[id].slot===2)return false;
+            const s=this.flipped?1-gear[id].slot:gear[id].slot;
             next.slots[s]=next.slots[s]===id?this.base.slots[s]:id;
         }else if(type==='shield') next.shield=p.shield===50?this.base.shield:50;
         else next.charm=p.charm===id?this.base.charm:id;
@@ -230,7 +247,7 @@ export class Match {
         if(!b.hp){
             this.bursts.push({x:b.x,y:b.y,team:b.team,time:this.t});
             if(a===this.me){this.kos++;this.cash+=250;}
-            if(b===this.me){this.deaths++;b.zoom=false;}
+            if(b===this.me){this.deaths++;b.zoom=false;this.freeCamera();}
             this.emit('ko',{a,b});
         }
     }
@@ -268,7 +285,6 @@ export class Match {
         const c=Math.cos(p.face),s=Math.sin(p.face);
         move(p,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor);
         const moving=Math.hypot(input.x,input.y)>.1;
-        if(moving) p.walk+=dt;
         p.bloom=Math.max(0,p.bloom-dt*.076);
         if(p.refill){
             p.refill=Math.max(0,p.refill-dt);
@@ -282,44 +298,94 @@ export class Match {
     }
     bot(p,dt){
         p.think-=dt;
+        p.decision-=dt;
+        const urgent=!!this.lit&&p.team===1&&this.time<8;
         if(p.think<=0){
-            p.think=.12+Math.random()*.09;
+            p.think=.105+Math.random()*.11;
             let closest=15,target=null;
             for(const b of this.units){
-                if(!b.hp||b.team===p.team) continue;
+                if(!b.hp||b.team===p.team)continue;
                 const d=dist(p,b);
                 if(d<closest&&this.clear(p,b)){target=b;closest=d;}
             }
-            if(target!==p.target) p.wait=.38+Math.random()*.38;
+            if(target!==p.target){
+                p.wait=.38+Math.random()*.38;
+                p.decision=0;
+            }
             p.target=target;
         }
         const foe=p.target;
+        const seeing=foe?.hp&&this.clear(p,foe);
+        if(p.decision<=0){
+            p.decision=seeing ? .6+Math.random()*1.3:2+Math.random()*3;
+            p.bias=Math.floor(Math.random()*4);
+            p.pace=1.95+Math.random()*.95;
+            p.scan=rand()*2.3;
+            if(seeing){
+                const choices=p.hp<33?['back','left','right','hold']:['forward','left','right','hold','back'];
+                p.action=choices[Math.floor(Math.random()*choices.length)];
+            }else{
+                p.action='travel';
+                if(!this.lit&&this.t>12&&this.time>19&&!p.charge&&Math.random()<(p.team ? .24:.085)){
+                    p.site=sites[1-sites.indexOf(p.site)];
+                    p.via=null;
+                }
+            }
+        }
         const site=this.lit||p.site;
         const near=dist(p,site)<1.5;
-        const urgent=this.lit&&p.team===1&&this.time<7;
-        if(foe?.hp&&!urgent&&this.clear(p,foe)){
+        if(seeing&&!urgent){
             p.face=angle(p,foe);
             if(p.wait===0){
                 p.wait=.32+Math.random()*.32;
                 p.flash=.13; p.spot=1.3;
                 if(Math.random()<.65-dist(p,foe)*.024) this.hurt(p,foe,14+Math.floor(Math.random()*14));
-                if(dist(this.view,p)<11) this.emit('bot');
+                if(dist(this.view,p)<11)this.emit('bot');
             }
-            if(!near&&dist(p,foe)>4){
-                const f=Math.sin(this.t*3+p.id)*dt*.86;
-                move(p,-Math.sin(p.face)*f,Math.cos(p.face)*f);
-                p.walk+=dt;
+            if(!near){
+                const side=Number(p.action==='right')-Number(p.action==='left');
+                const advance=Number(p.action==='forward'&&dist(p,foe)>2)-Number(p.action==='back');
+                const rate=dt*p.pace*.54;
+                const c=Math.cos(p.face),s=Math.sin(p.face);
+                move(p,(c*advance-s*side)*rate,(s*advance+c*side)*rate);
             }
             return;
         }
-        if(near && ((p.team===0&&!this.lit)||(p.team===1&&this.lit))) return;
-        if(!this.lit&&p.team===1&&this.t>24&&Math.floor(this.t/12+p.id)%2) p.site=sites[1-sites.indexOf(p.site)];
-        if(near) {p.face=wrap((p.team?1:-1)*Math.PI/2+Math.sin(this.t+p.id));return;}
-        const waypoint=route(p,site);
+        if(near){
+            p.face=wrap((p.team?1:-1)*Math.PI/2+p.scan);
+            return;
+        }
+        if(p.via&&(this.lit||this.t>13||dist(p,p.via)<.9))p.via=null;
+        const waypoint=route(p,p.via||site);
         p.face=angle(p,waypoint);
-        const speed=(2.12+(p.id%5)*.16)*dt;
-        move(p,Math.cos(p.face)*speed,Math.sin(p.face)*speed);
-        p.walk+=dt;
+        move(p,Math.cos(p.face)*p.pace*dt,Math.sin(p.face)*p.pace*dt);
+    }
+    freeCamera(){
+        if(this.me.hp)return;
+        const p=this.view;
+        this.view={free:true,x:p.x,y:p.y,team:this.team,face:p===this.me?p.face:p.heading??p.face,
+            pitch:p.pitch||0,eye:p.eye??.8};
+    }
+    follow(next=1){
+        if(this.me.hp)return;
+        const live=this.units.filter(b=>b.hp);
+        if(!live.length)return;
+        const i=live.indexOf(this.view);
+        this.view=live[i<0?0:(i+next+live.length)%live.length];
+    }
+    fly(dt,input){
+        const cam=this.view;
+        if(!cam.free)return;
+        cam.face=wrap(cam.face+(input.turn||0)*dt*2.2);
+        cam.pitch=clamp(cam.pitch+(input.tilt||0)*dt,-1.25,.52);
+        const fwd=input.y||0,right=input.x||0;
+        const scale=5*dt/Math.max(1,Math.hypot(fwd,right));
+        const c=Math.cos(cam.face),s=Math.sin(cam.face);
+        cam.x=clamp(cam.x+(c*fwd-s*right)*scale,1.02,W-1.02);
+        cam.y=clamp(cam.y+(s*fwd+c*right)*scale,1.02,H-1.02);
+        const eye=clamp(cam.eye+(input.lift||0)*dt*3,.18,8);
+        cam.pitch=clamp(cam.pitch-(eye-cam.eye)*.14,-1.25,.52);
+        cam.eye=eye;
     }
     interact(p,dt,using){
         const site=this.lit||sites.find(s=>dist(s,p)<1.62);
@@ -347,6 +413,7 @@ export class Match {
         for(const p of this.units){
             if(!p.hp) continue;
             for(const k of ['wait','hit','flash','spot']) p[k]=Math.max(0,p[k]-dt);
+            const ox=p.x,oy=p.y;
             if(p===this.me) this.input(dt,input);
             else {
                 this.bot(p,dt);
@@ -359,11 +426,14 @@ export class Match {
                     }
                 }
             }
+            const travel=Math.hypot(p.x-ox,p.y-oy);
+            p.phase=(p.phase+travel*4.5)%(2*Math.PI);
+            p.blend+=(Math.min(1,travel/(dt*1.8||1))-p.blend)*(1-Math.exp(-dt*14));
+            p.heading=wrap(p.heading+wrap(p.face-p.heading)*(1-Math.exp(-dt*10)));
             this.interact(p,dt,p===this.me?input.use:!p.target?.hp||!!(this.lit&&this.time<7));
             if(this.result) return;
         }
-        const allies=this.units.filter(p=>p.hp&&p.team===this.team);
-        if(!this.view.hp) this.view=allies[0]||this.units.find(p=>p.hp)||this.me;
+        if(!this.me.hp&&!this.view.free&&!this.view.hp)this.freeCamera();
         if(!this.units.some(p=>p.hp&&p.team===1)) this.finish(0,'Moon team eliminated');
         else if(!this.lit&&!this.units.some(p=>p.hp&&p.team===0)) this.finish(1,'Sun team eliminated');
         else if(this.time<=0) this.finish(this.lit?0:1,this.lit?'Sunrise':'Shrines defended');

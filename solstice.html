@@ -16,7 +16,16 @@
     <div id="score"><b id="ours"></b><strong id="clock"></strong><b id="theirs"></b></div>
     <div id="mission"></div>
     <button id="pause" aria-label="Pause"></button>
-    <button id="fast" hidden>Speed up 5×</button>
+    <button id="pack" class="phone">Gear</button>
+    <div id="spectator" hidden>
+        <div id="observerTitle"></div>
+        <div id="watchBar">
+            <button id="watch"></button>
+            <button id="next">Next</button>
+            <button id="fast">Speed up 5×</button>
+        </div>
+        <div id="flight"><button id="rise" aria-label="Fly up">↑</button><button id="lower" aria-label="Fly down">↓</button></div>
+    </div>
     <div id="feed"></div>
     <div id="prompt"></div>
     <div id="health"></div>
@@ -34,13 +43,13 @@
 <section id="supply" hidden>
     <nav>
         <a href="/arcade.html">← Arcade</a>
-        <div><button id="sound">Sound off</button> <button id="help">How to play</button></div>
+        <div><button id="items">Inventory</button> <button id="binding">Keys</button> <button id="sound">Sound off</button> <button id="help">Help</button></div>
     </nav>
     <div id="brief">
         <small>Sunmarket &nbsp; / &nbsp; Round <span id="round"></span> &nbsp; / &nbsp; <span id="side"></span></small>
         <h1 id="objective"></h1>
         <div id="actions">
-            <button id="buy" aria-expanded="false" aria-controls="store"><kbd>B</kbd> <span id="buyLabel">Buy</span> <span id="purse"></span></button>
+            <button id="buy" aria-expanded="false" aria-controls="store"><kbd id="buyKey">B</kbd> <span id="buyLabel">Buy</span> <span id="purse"></span></button>
             <button id="go" class="cta">Start round &nbsp; →</button>
         </div>
     </div>
@@ -58,17 +67,32 @@
     <div id="belt" aria-label="Equipped gear"></div>
 </section>
 <noscript>Enable JavaScript to play Solstice.</noscript>
+<dialog id="manager" aria-labelledby="sectionTitle">
+    <div class="manageHead"><div><small>Solstice &nbsp; / &nbsp; Sunmarket</small><h2 id="sectionTitle"></h2></div><button id="done">Done</button></div>
+    <div id="loadout">
+        <div id="pockets"></div>
+        <button class="cta" id="exchange">Swap primary and secondary</button>
+        <p id="extras"></p>
+    </div>
+    <div id="bindings">
+        <p id="keyNote" role="status"></p>
+        <div id="keyRows"></div>
+        <button id="defaults">Reset to defaults</button>
+    </div>
+</dialog>
 <dialog id="panel">
     <small>Solstice &nbsp; / &nbsp; Sunmarket</small>
     <h2 id="headline"></h2>
     <p id="summary"></p>
     <div id="guide">
-        <p>At spawn, press B or tap Buy to choose gear. Start round when ready. First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
+        <p>At spawn, open Buy to choose gear. Select Start round when ready. First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
         <p><b>Sun</b> lights either shrine. Keep it lit for 23 seconds. <b>Moon</b> guards both shrines and can put out the light. Eliminate the other team to win, unless Moon still has a lit shrine to extinguish.</p>
         <p>On the map, you’re the white arrow. Mint marks allies. Red marks spotted rivals. Earn coins from rounds and eliminations. Survivors keep their gear.</p>
-        <p class="desktop"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> fire · <b>Right click</b> focus · <b>R</b> refill · <b>1 / 2 / 3</b> primary, sidearm, blade · <b>Q</b> swap · <b>F</b> cast charm · <b>Hold E</b> use shrine · <b>P</b> pause.</p>
-        <p class="desktop">Without mouse capture, drag to look or use arrow keys to aim and Space to fire.</p>
-        <p class="phone">Move with the left pad. Drag anywhere else to look. Drag Fire to aim while firing. Stand by the shrine and hold E. Landscape works best.</p>
+        <p class="desktop" id="keyboardGuide"></p>
+        <p class="desktop">Mouse to look, left click to fire, right click to focus. Without mouse capture, drag to look.</p>
+        <p class="phone">Move with the left pad. Drag to look. Drag Fire to aim while firing. Hold E at a shrine. Use Gear to swap your inventory slots.</p>
+        <p>After elimination, fly through the map or follow a living player. The next round returns you to your team.</p>
+        <div class="manageLinks"><button id="pausedItems">Inventory</button> <button id="pausedKeys">Keybinds</button></div>
         <label>Look sensitivity <input type="range" min="0.3" max="2.3" step=".1" value="1" id="sense"></label>
     </div>
     <button class="cta" id="continue">Resume</button>

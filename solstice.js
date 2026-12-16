@@ -1,3 +1,4 @@
+import {actionFor,keyName,keyEditor} from './solstice-controls.js';
 import {Match,sides,sites,goal,gear,groups,charms,clamp,wrap,dist} from './sunmarket.js';
 import {profile,wheel} from './armory.js';
 import {renderer} from './fresco.js';
@@ -47,7 +48,7 @@ function updateGear(){
     if(p.charm!==null)worn.push(p.charm+16);
     if(p.shield)worn.push(19);
     $('belt').innerHTML=worn.map(id=>{
-        const name=gear[id]?.name||charms[id-16]?.[0]||'Mantle';
+        const name=gear[id]?.role||charms[id-16]?.[0]||'Armor';
         return `<span>${profile(id)}${name}</span>`;
     }).join('');
 }
@@ -84,12 +85,12 @@ function showStock(group){
     }
     if(group===5){
         charms.forEach(([label,cost,info],id)=>item('charm',id,label,cost,info,p.charm===id));
-        item('shield',0,'Mantle',450,'50 armor',p.shield===50);
+        item('shield',0,'Armor',450,'50 armor',p.shield===50);
     }else{
         for(const g of gear.filter(g=>g.group===group)){
             const power=g.power+(g.rays>1?'×'+g.rays:'');
             const info=power+' hit · '+g.cap+' shots · '+(g.zoom>1.7?g.zoom+'×':(1/g.delay).toFixed(1)+'/s');
-            item('gear',g.id,g.name,g.cost,info,p.slots[g.slot]===g.id);
+            item('gear',g.id,g.role,g.cost,g.name+' · '+info,p.slots.includes(g.id));
         }
     }
 }
@@ -114,6 +115,9 @@ function spawn(){
     resetControls();
     $('arena').hidden=false;
     $('arena').classList.add('ready');
+    $('arena').classList.remove('watching');
+    $('pad').hidden=false;
+    $('spectator').hidden=true;
     $('supply').hidden=false;
     $('store').hidden=true;
     $('buy').setAttribute('aria-expanded','false');
@@ -121,7 +125,7 @@ function spawn(){
     $('buyLabel').textContent='Buy';
     $('round').textContent=game.round;
     $('side').textContent=sides[game.team];
-    $('objective').textContent=goal[game.team];
+    $('objective').textContent=objective();
     fx.hit=fx.hurt=0;
     updateGear();
     preview();
@@ -132,6 +136,91 @@ $('view').addEventListener('pointerdown',e=>{
     finger={id:e.pointerId,x:e.clientX,y:e.clientY};
 });
 window.addEventListener('resize',()=>requestAnimationFrame(preview));
+
+let returnMode;
+function objective(){return goal[game.team].replace('Hold E','Hold '+(touch?'E':keyName('use')));}
+function refreshHints(){
+    $('objective').textContent=objective();
+    if(returnMode==='pause')$('summary').textContent=objective();
+    const key=keyName;
+    $('buyKey').textContent=key('buy');
+    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} move · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
+}
+const editor=keyEditor($('keyRows'),$('keyNote'),refreshHints);
+function renderPack(){
+    const p=game.me;
+    $('pockets').replaceChildren();
+    p.slots.forEach((id,i)=>{
+        const g=gear[id];
+        const row=document.createElement('button');
+        row.disabled=!g||!p.hp||game.result;
+        row.setAttribute('aria-pressed',String(i===p.slot));
+        const title=['Primary','Secondary','Melee'][i];
+        row.innerHTML=`${g?profile(id):'<span></span>'}<span><small>${title}</small>
+            <strong>${g?.role||'Empty'}</strong>${g?.name||'Buy gear at spawn'} ${g?.cap?' · '+p.ammo[i]+' / '+p.reserve[i]:''}</span>
+            <kbd>${keyName(['primary','secondary','blade'][i])}</kbd>`;
+        row.onclick=()=>{game.switch(i);renderPack();};
+        $('pockets').append(row);
+    });
+    $('extras').textContent=`Armor ${p.shield} · ${charms[p.charm]?.[0]||'No utility item'} · ${game.cash} coins`;
+    $('exchange').disabled=!p.hp;
+    updateGear();
+    draw(game,fx);
+}
+function manage(section){
+    if($('manager').open)return;
+    returnMode=mode;
+    mode='manage';
+    resetControls();
+    cancelAnimationFrame(frame);
+    if(document.pointerLockElement)document.exitPointerLock();
+    const pack=section==='inventory';
+    $('sectionTitle').textContent=pack?'Inventory':'Keybinds';
+    $('loadout').hidden=!pack;
+    $('bindings').hidden=pack;
+    if(pack)renderPack();else editor.open();
+    $('manager').showModal();
+    $('manager').scrollTop=0;
+}
+function done(){
+    $('manager').close();
+    if(returnMode==='play')play();
+    else{
+        mode=returnMode;
+        if(mode==='shop')showStock(category);
+        preview();
+    }
+}
+$('exchange').onclick=()=>{game.swapSlots();renderPack();};
+$('done').onclick=done;
+$('defaults').onclick=()=>editor.reset();
+$('manager').oncancel=e=>{e.preventDefault();done();};
+for(const id of ['pausedItems','items','pack'])$(id).onclick=()=>manage('inventory');
+for(const id of ['pausedKeys','binding'])$(id).onclick=()=>manage('keys');
+refreshHints();
+function observe(){
+    if(game.me.hp)return;
+    resetControls();
+    if(game.view.free)game.follow();
+    else game.freeCamera();
+}
+$('watch').onclick=observe;
+$('next').onclick=()=>game.follow();
+for(const id of ['rise','lower']){
+    const el=$(id);
+    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys.add(id);};
+    el.onlostpointercapture=()=>keys.delete(id);
+}
+function spectatorHUD(){
+    const free=game.view.free;
+    const title=free?'Free flight':'Following '+game.view.name;
+    label('observerTitle',title+(!touch&&free?' · '+keyName('rise')+' up / '+keyName('lower')+' down':''));
+    label('watch',(touch?'':keyName('watch')+' · ')+(free?'Follow':'Fly'));
+    label('next',(touch?'':keyName('next')+' · ')+'Next');
+    label('fast',(touch?'':keyName('fast')+' · ')+(speed===1?'5×':'1×'));
+    $('flight').hidden=!free;
+    $('pad').hidden=!free;
+}
 
 function resetControls(){
     keys.clear();shooting=false;using=false;finger=null;
@@ -151,7 +240,7 @@ function popup(state,title,summary,next){
     $('panel').scrollTop=0;
 }
 function pause(){
-    if(mode==='play')popup('pause','Paused',goal[game.team],'Resume');
+    if(mode==='play')popup('pause','Paused',objective(),'Resume');
 }
 function lock(){
     if(!touch&&!document.pointerLockElement){
@@ -193,17 +282,17 @@ $('go').onclick=()=>{
     $('fast').textContent='Speed up 5×';
     fx.hit=fx.hurt=0;
     feed=[];
-    notice=touch?'Drag to look · Hold Fire':'WASD to move · Mouse to look · P to pause';
+    notice=touch?'Drag to look · Hold Fire':keyName('inventory')+' inventory · Mouse to look · '+keyName('pause')+' pause';
     until=3.8;
     $('feed').replaceChildren();
     play();
 };
 function aim(dx,dy){
-    const p=game.me;
-    if(!p.hp||(mode!=='play'&&mode!=='spawn'))return;
+    const p=game.view;
+    if((p!==game.me&&!p.free)||(mode!=='play'&&mode!=='spawn'))return;
     const k=(touch ? .0055 : .0026)*Number($('sense').value)/(p.zoom?gear[p.slots[p.slot]].zoom:1);
     p.face=wrap(p.face+dx*k);
-    p.pitch=clamp(p.pitch-dy*k,-.52,.52);
+    p.pitch=clamp(p.pitch-dy*k,p.free?-1.25:-.52,.52);
     if(mode==='spawn')preview();
 }
 function focus(){
@@ -223,29 +312,49 @@ window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 window.addEventListener('pagehide',pause);
 window.addEventListener('keydown',e=>{
+    if(mode==='manage'&&!$('bindings').hidden&&editor.capture(e))return;
     if(e.altKey||e.ctrlKey||e.metaKey)return;
+    const a=actionFor(e.code);
+    if(mode==='manage'){
+        if(!$('loadout').hidden&&a==='inventory'&&!e.repeat){e.preventDefault();done();}
+        return;
+    }
     if(mode==='spawn'||mode==='shop'){
-        if(!e.repeat && (e.code==='KeyB'||(mode==='shop'&&e.code==='Escape'))){
+        if(e.repeat)return;
+        if(a==='buy'||(mode==='shop'&&e.code==='Escape')){
             e.preventDefault();
             setShop(mode==='spawn');
+        }else if(a==='inventory'){
+            e.preventDefault();manage('inventory');
         }
         return;
     }
     if(mode!=='play')return;
-    if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
+    if(a||e.code==='Space')e.preventDefault();
     if(e.repeat)return;
-    keys.add(e.code);
-    if(e.code==='KeyP'||e.code==='Escape')pause();
-    if(e.code==='KeyR')game.reload();
-    if(e.code==='KeyQ')swap();
-    if(e.code==='KeyF')game.use();
-    if(e.code==='KeyZ')focus();
-    if(/^Digit[123]$/.test(e.code))game.switch(Number(e.code[5])-1);
+    if(a==='pause'||e.code==='Escape')return pause();
+    if(a==='inventory')return manage('inventory');
+    if(!a)return;
+    keys.add(a);
+    if(!game.me.hp){
+        if(a==='watch')observe();
+        if(a==='next')game.follow();
+        if(a==='fast')$('fast').click();
+        return;
+    }
+    if(a==='reload')game.reload();
+    if(a==='cycle')swap();
+    if(a==='cast')game.use();
+    if(a==='focus')focus();
+    const slot=['primary','secondary','blade'].indexOf(a);
+    if(slot>=0)game.switch(slot);
 });
-window.addEventListener('keyup',e=>keys.delete(e.code));
+window.addEventListener('keyup',e=>keys.delete(actionFor(e.code)));
+
 $('arena').oncontextmenu=e=>e.preventDefault();
 $('view').onpointerdown=e=>{
     if(mode!=='play')return;
+    if(!game.me.hp&&e.pointerType==='mouse'&&e.button===2)return observe();
     if(e.button===2)return focus();
     if(e.button!==0)return;
     if(e.pointerType==='mouse')shooting=true;
@@ -331,18 +440,21 @@ function hud(){
     label('clock',Math.floor(time/60)+':'+String(time%60).padStart(2,'0'));
     const goal=game.lit?(game.team?'Extinguish ':'Protect ')+game.lit.id:game.team?'Guard A + B':'Light A or B';
     label('mission',goal+'  ·  '+game.wins.join(' – '));
+    $('spectator').hidden=!!p.hp;
+    $('arena').classList.toggle('watching',!p.hp);
+    if(!p.hp)spectatorHUD();
     label('health',p.hp?'♥ '+p.hp+'   ◈ '+p.shield:game.view.hp&&game.view.team===game.team?'Spectating '+game.view.name:'Team out');
     $('fast').hidden=!!p.hp;
     const ammo=g.cap?p.ammo[p.slot]+' / '+p.reserve[p.slot]:'';
-    label('ammo',p.hp?(p.refill?'Refilling…':g.name+'  '+ammo)+(p.charm!==null?'  ·  '+charms[p.charm][0]:''):'');
+    label('ammo',p.hp?(p.refill?'Refilling…':g.role+'  '+ammo)+(p.charm!==null?'  ·  '+charms[p.charm][0]:''):'');
     const near=sites.find(s=>dist(p,s)<1.62&&(!game.lit||game.lit===s));
     let text=game.t<until?notice:'';
-    if(g.cap&&!p.ammo[p.slot]&&!p.refill)text=p.reserve[p.slot]?'Refill '+(touch?'':'[R]'):'Swap gear '+(touch?'':'[Q]');
-    if(near&&game.team===Number(!!game.lit))text=(p.charge?Math.floor(p.charge*100)+'%':'Hold E')+' · '+(game.team?'Extinguish ':'Light ')+near.id;
+    if(g.cap&&!p.ammo[p.slot]&&!p.refill)text=p.reserve[p.slot]?'Refill '+(touch?'':'['+keyName('reload')+']'):'Swap gear '+(touch?'':'['+keyName('cycle')+']');
+    if(near&&game.team===Number(!!game.lit))text=(p.charge?Math.floor(p.charge*100)+'%':'Hold '+(touch?'E':keyName('use')))+' · '+(game.team?'Extinguish ':'Light ')+near.id;
     label('prompt',p.hp?text:'');
     $('charm').hidden=p.charm===null;
     $('use').hidden=!near||game.team!==Number(!!game.lit);
-    $('touch').hidden=!p.hp;
+    $('touch').hidden=false;
 }
 function tick(now){
     if(mode!=='play')return;
@@ -350,9 +462,10 @@ function tick(now){
     dt*=speed;
     fx.hurt=Math.max(0,fx.hurt-dt);fx.hit=Math.max(0,fx.hit-dt);
     const key=k=>Number(keys.has(k));
-    const input={x:key('KeyD')-key('KeyA')+pad.x,y:key('KeyW')-key('KeyS')+pad.y,
-        turn:key('ArrowRight')-key('ArrowLeft'),tilt:key('ArrowUp')-key('ArrowDown'),
-        fire:shooting||keys.has('Space'),use:using||keys.has('KeyE')};
+    const input={x:key('right')-key('left')+pad.x,y:key('forward')-key('back')+pad.y,
+        turn:key('turnRight')-key('turnLeft'),tilt:key('up')-key('down'),lift:key('rise')-key('lower'),
+        fire:shooting||keys.has('fire'),use:using||keys.has('use')};
+    if(!game.me.hp)game.fly(dt/speed,input);
     while(dt>0&&!game.result){
         const t=Math.min(dt,1/60);
         game.step(t,input);

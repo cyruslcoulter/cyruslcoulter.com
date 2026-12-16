@@ -24,7 +24,7 @@ h1 { font:bold italic clamp(21px,2.5vw,35px)/1.1 Georgia,serif; text-shadow:0 2p
 #buy { background:#24182ef5; border-color:#ffda87a6; }
 #purse { margin-left:.6em; color:var(--gold); }
 #buy kbd { font:700 13px system-ui; margin-right:.4em; padding:2px 6px; border:1px solid #fff8; border-radius:4px; }
-.touch kbd { display:none; }
+.touch #buy kbd,.touch #pockets kbd { display:none; }
 #belt { position:absolute; inset:auto 0 max(15px,env(safe-area-inset-bottom)); font-size:.88rem; color:#ffefc9; font-weight:700; flex-wrap:wrap; }
 #belt span { display:flex; align-items:center; gap:4px; text-shadow:0 1px 4px #201329; }
 #belt svg { width:58px; }
@@ -126,7 +126,6 @@ dialog a { display:block; text-align:center; padding:6px; font-size:.9rem; }
 #prompt { top:64%; padding:6px 12px; border-radius:8px; background:#20112cdb; }
 #prompt:empty { display:none; }
 #arena #pause { pointer-events:auto; top:12px; right:max(14px,env(safe-area-inset-right)); background:#18132bbe; font-weight:bold; }
-#arena #fast { pointer-events:auto; bottom:72px; left:50%; transform:translateX(-50%); background:#21112ae6; color:var(--gold); }
 #feed { top:66px; right:15px; font-size:.84rem; text-align:right; }
 #feed div { background:#1c1533c0; margin:3px 0; padding:3px 9px; border-radius:5px; }
 #health,#ammo { bottom:max(20px,env(safe-area-inset-bottom)); padding:.5em .9em; background:#170f24cc; border-radius:12px; font-size:clamp(16px,2vw,23px); }
@@ -177,4 +176,59 @@ dialog a { display:block; text-align:center; padding:6px; font-size:.9rem; }
     #shopHead { margin-bottom:5px; }
     #tip { margin-top:5px; }
     #shop { gap:4px; }
+}
+
+#supply nav div { display:flex; gap:5px; }
+#manager { padding:0 20px 20px; width:min(95vw,620px); }
+.manageHead { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:#21182f; padding-top:16px; z-index:1; }
+#manager h2 { font-size:1.8rem; margin:.15em 0 .4em; }
+.manageLinks { display:flex; gap:8px; margin-bottom:16px; }
+#keyNote { position:sticky; top:85px; padding:8px 0 12px; background:#21182f; z-index:1; }
+#keyRows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-bottom:16px; }
+#keyRows button,#pockets button { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:.85rem; text-align:left; }
+#keyRows button[aria-pressed=true],#pockets button[aria-pressed=true] { border-color:var(--gold); }
+#manager kbd { border:1px solid #ffeab655; padding:4px 7px; font:bold 13px system-ui; border-radius:6px; color:var(--gold); }
+#pockets { display:grid; gap:8px; }
+#pockets button { display:grid; grid-template-columns:24% 1fr auto; gap:14px; }
+#pockets button:disabled { cursor:default; opacity:.7; }
+#pockets span,#pockets strong,#pockets small { display:block; }
+#pockets strong { font-size:1.1rem; }
+#pockets small { font-size:.67rem; }
+#pockets svg { width:100%; color:var(--gold); }
+#extras { margin:8px 0; }
+#arena #pack { pointer-events:auto; top:12px; right:calc(64px + max(14px,env(safe-area-inset-right))); background:#18132bbe; padding:9px; }
+#arena #spectator { inset:auto 0 max(14px,env(safe-area-inset-bottom)); font-size:.86rem; }
+#observerTitle { background:#18132bde; margin:auto auto 5px; padding:6px 14px; border-radius:12px; width:fit-content; }
+#watchBar { display:flex; justify-content:center; gap:5px; }
+#spectator button { pointer-events:auto; background:#1b132af5; color:var(--gold); touch-action:none; }
+#flight { display:none; }
+.touch #flight { display:grid; gap:10px; position:absolute; right:max(15px,env(safe-area-inset-right)); bottom:82px; }
+#flight button { width:54px; height:54px; border-radius:50%; font-size:20px; }
+#arena.watching :is(#health,#ammo,#pack,#prompt),.watching #touch button { display:none; }
+#arena.watching #feed { max-width:32%; }
+#shop b { line-height:1.08; }
+
+@media(max-width:620px) {
+    #supply nav button,#supply nav a { font-size:11px; padding:7px 8px; }
+    #supply nav { padding-inline:5px; gap:2px; }
+    #supply nav div { gap:2px; }
+    #keyRows { grid-template-columns:1fr; }
+    #arena #pack { top:62px; right:10px; font-size:12px; }
+    #arena #feed { top:105px; }
+    #arena #spectator { font-size:.72rem; }
+    #observerTitle { max-width:65vw; }
+    #pockets button { gap:8px; }
+}
+@media(max-height:520px) and (orientation:landscape) {
+
+    #arena #spectator { font-size:12px; }
+    #observerTitle { max-width:47vw; }
+    #keyNote { font-size:12px; top:78px; }
+}
+
+@media(max-width:560px) and (orientation:portrait) {
+    .touch #arena #spectator { bottom:max(12px,env(safe-area-inset-bottom)); }
+    .touch .watching #touch #pad { bottom:96px; }
+    .touch #flight { bottom:96px; }
+    .touch #ammo { max-width:65vw; }
 }
