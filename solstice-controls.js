@@ -2,14 +2,15 @@ const actions={
     forward:['Move forward','KeyW'],back:['Move back','KeyS'],left:['Move left','KeyA'],right:['Move right','KeyD'],
     turnLeft:['Look left','ArrowLeft'],turnRight:['Look right','ArrowRight'],up:['Look up','ArrowUp'],down:['Look down','ArrowDown'],
     primary:['Primary','Digit1'],secondary:['Secondary','Digit2'],blade:['Blade','Digit3'],cycle:['Cycle gear','KeyQ'],
-    fire:['Fire','Space'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Use shrine','KeyE'],
-    buy:['Buy','KeyB'],inventory:['Inventory','KeyI'],pause:['Pause','KeyP'],
-    watch:['Free / follow','KeyV'],next:['Next player','KeyN'],rise:['Fly up','KeyX'],lower:['Fly down','ShiftLeft'],fast:['Spectator speed','KeyT']
+    jump:['Jump / fly up','Space'],crouch:['Crouch / fly down','AltLeft'],sprint:['Sprint / fly faster','ShiftLeft'],
+    fire:['Fire','Enter'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Use shrine','KeyE'],
+    buy:['Buy','KeyB'],inventory:['Inventory','Tab'],pause:['Pause','Escape'],
+    watch:['Free / follow','KeyV'],next:['Next player','KeyN'],fast:['Spectator speed','KeyT']
 };
-const storageKey='solstice.controls.v1';
+const storageKey='solstice.controls.v2';
 const defaults=()=>Object.fromEntries(Object.entries(actions).map(([a,row])=>[a,row[1]]));
 let bindings=defaults(), pending=null;
-const allowed=/^(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right)|Enter|Tab|Backquote|Bracket(Left|Right)|Backslash|Slash|Period|Comma|Semicolon|Quote|Minus|Equal|Numpad[0-9])$/;
+const allowed=/^(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Space|Escape|AltLeft|Shift(Left|Right)|Enter|Tab|Backquote|Bracket(Left|Right)|Backslash|Slash|Period|Comma|Semicolon|Quote|Minus|Equal|Numpad[0-9])$/;
 try{
     const saved=JSON.parse(sessionStorage.getItem(storageKey));
     if(saved&&Object.keys(actions).every(k=>typeof saved[k]==='string'&&allowed.test(saved[k]))){
@@ -17,7 +18,7 @@ try{
         if(new Set(Object.values(candidate)).size===Object.keys(actions).length)bindings=candidate;
     }
 }catch{ /* The current page still works when session storage is disabled. */ }
-const names={ArrowUp:'↑',ArrowRight:'→',ArrowDown:'↓',ArrowLeft:'←',ShiftLeft:'L Shift',ShiftRight:'R Shift',Backquote:'`',Backslash:'\\',BracketLeft:'[',BracketRight:']',Slash:'/',Period:'.',Comma:',',Semicolon:';',Quote:"'",Minus:'-',Equal:'='};
+const names={AltLeft:'L Alt',Escape:'Esc',ArrowUp:'↑',ArrowRight:'→',ArrowDown:'↓',ArrowLeft:'←',ShiftLeft:'L Shift',ShiftRight:'R Shift',Backquote:'`',Backslash:'\\',BracketLeft:'[',BracketRight:']',Slash:'/',Period:'.',Comma:',',Semicolon:';',Quote:"'",Minus:'-',Equal:'='};
 export const keyName=a=>names[bindings[a]]||bindings[a].replace(/^(Key|Digit)/,'');
 export const actionFor=code=>Object.keys(actions).find(a=>bindings[a]===code);
 export function keyEditor(box,message,changed){
@@ -56,8 +57,8 @@ export function keyEditor(box,message,changed){
             e.preventDefault();
             if(e.repeat)return true;
             if(e.code==='Escape'){this.open();return true;}
-            if(e.ctrlKey||e.metaKey||e.altKey||!allowed.test(e.code)){
-                message.textContent='Choose a letter, number, arrow, Shift, Space or punctuation.';
+            if(e.ctrlKey||e.metaKey||(e.altKey&&e.code!=='AltLeft')||!allowed.test(e.code)){
+                message.textContent='Choose a letter, number, arrow, Shift, Space, left Alt or punctuation.';
                 return true;
             }
             const other=actionFor(e.code);
