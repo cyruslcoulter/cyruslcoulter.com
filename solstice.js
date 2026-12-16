@@ -1,4 +1,5 @@
 import {Match,sides,sites,goal,gear,groups,charms,clamp,wrap,dist} from './sunmarket.js';
+import {profile,wheel} from './armory.js';
 import {renderer} from './fresco.js';
 
 const $=id=>document.getElementById(id);
@@ -7,14 +8,14 @@ const fx={hit:0,hurt:0,kill:false,from:0};
 let touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
 document.body.classList.toggle('touch',touch);
 window.addEventListener('pointerdown',e=>{
-    if(mode!=='shop')return;
+    if(mode!=='shop'&&mode!=='spawn')return;
     touch=e.pointerType==='touch';
     document.body.classList.toggle('touch',touch);
 },true);
-let game=new Match(), mode='shop', draw, last, frame, sound=false, audio;
+let game=new Match(), mode='loading', draw, last, frame, sound=false, audio;
 let shooting=false,using=false,notice='',until=0,feed=[],finger=null;
 let shopTimer;
-let speed=1;
+let speed=1, captureAt=0;
 $('fast').onclick=()=>{
     speed=speed===1?5:1;
     $('fast').textContent=speed===1?'Speed up 5×':'Normal speed';
@@ -36,58 +37,102 @@ $('sound').onclick=()=>{
     $('sound').textContent=sound?'Sound on':'Sound off';
     tone(650);
 };
-function shop(){
-    mode='shop';
-    $('arena').hidden=true;
-    $('store').hidden=false;
-    $('objective').textContent=goal[game.team];
-    $('round').textContent=game.round;
-    $('side').textContent=sides[game.team];
-    $('standings').textContent=game.wins.join(' – ')+'  /  First to 4';
+const categories=[...groups.slice(0,5),'Extras'];
+let category=1;
+function updateGear(){
     const p=game.me;
+    $('cash').textContent=game.cash;
+    $('purse').textContent='◆ '+game.cash;
+    const worn=p.slots.filter(id=>id!==null);
+    if(p.charm!==null)worn.push(p.charm+16);
+    if(p.shield)worn.push(19);
+    $('belt').innerHTML=worn.map(id=>{
+        const name=gear[id]?.name||charms[id-16]?.[0]||'Mantle';
+        return `<span>${profile(id)}${name}</span>`;
+    }).join('');
+}
+function showStock(group){
+    category=group;
+    const p=game.me;
+    $('category').textContent=categories[group];
+    Array.from($('wheel').children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===group)));
     const grid=$('shop');
     grid.replaceChildren();
-    function item(section,type,id,label,cost,info,selected){
+    clearTimeout(shopTimer);
+    $('tip').textContent='Select a purchase again to undo.';
+    function item(type,id,label,cost,info,selected){
         const b=document.createElement('button');
         b.setAttribute('aria-pressed',String(selected));
-        b.innerHTML=`<div>${label}<span>${info}</span></div><em>${selected?'✓ Equipped':cost||'Free'}</em>`;
+        const icon=type==='gear'?id:type==='shield'?19:id+16;
+        b.innerHTML=`${profile(icon)}<span><b>${label}</b><span>${info}</span></span><em>${selected?'Equipped':cost?'◆ '+cost:'Free'}</em>`;
         b.onclick=()=>{
             if(game.buy(type,id)){
                 tone(780);
-                const y=scrollY;
-                shop();
-                grid.querySelectorAll('button')[b.dataset.index]?.focus({preventScroll:true});
-                scrollTo(0,y);
+                const ix=Array.from(grid.children).indexOf(b);
+                showStock(group);
+                updateGear();
+                grid.children[ix].focus({preventScroll:true});
+                preview();
             }else{
                 tone(160);
-                $('cash').textContent='Not enough coins';
+                $('tip').textContent='Not enough coins';
                 clearTimeout(shopTimer);
-                shopTimer=setTimeout(balance,1200);
+                shopTimer=setTimeout(()=>{ $('tip').textContent='Select a purchase again to undo.'; },1400);
             }
         };
-        b.dataset.index=grid.querySelectorAll('button').length;
-        section.append(b);
+        grid.append(b);
     }
-    for(let i=0;i<6;i++){
-        const section=document.createElement('div');
-        section.className='group';
-        section.innerHTML='<b>'+(i===5?'Charms & armor':groups[i])+'</b>';
-        grid.append(section);
-        if(i===5){
-            charms.forEach(([label,cost,info],id)=>item(section,'charm',id,label,cost,info,p.charm===id));
-            item(section,'shield',0,'Mantle',450,'50 armor',p.shield===50);
-        }else{
-            for(const g of gear.filter(g=>g.group===i)){
-                const power=g.power+(g.rays>1?'×'+g.rays:'');
-                const info=power+' hit · '+g.cap+' shots · '+(g.zoom>1.7?g.zoom+'×':(1/g.delay).toFixed(1)+'/s');
-                item(section,'gear',g.id,g.name,g.cost,info,p.slots[g.slot]===g.id);
-            }
+    if(group===5){
+        charms.forEach(([label,cost,info],id)=>item('charm',id,label,cost,info,p.charm===id));
+        item('shield',0,'Mantle',450,'50 armor',p.shield===50);
+    }else{
+        for(const g of gear.filter(g=>g.group===group)){
+            const power=g.power+(g.rays>1?'×'+g.rays:'');
+            const info=power+' hit · '+g.cap+' shots · '+(g.zoom>1.7?g.zoom+'×':(1/g.delay).toFixed(1)+'/s');
+            item('gear',g.id,g.name,g.cost,info,p.slots[g.slot]===g.id);
         }
     }
-    balance();
-    $('cart').textContent=[...p.slots.filter(n=>n!==null).map(n=>gear[n].name),charms[p.charm]?.[0],p.shield?p.shield+' armor':''].filter(Boolean).join(' · ');
 }
-function balance(){ $('cash').textContent=game.cash+' coins'; }
+function preview(){
+    if(mode!=='spawn'&&mode!=='shop')return;
+    draw(game,fx);
+}
+function setShop(open){
+    mode=open?'shop':'spawn';
+    $('store').hidden=!open;
+    $('supply').classList.toggle('open',open);
+    $('buy').setAttribute('aria-expanded',String(open));
+    $('buyLabel').textContent=open?'Back':'Buy';
+    if(open)showStock(category);
+    else $('buy').focus({preventScroll:true});
+}
+$('buy').onclick=()=>setShop(mode==='spawn');
+$('close').onclick=()=>setShop(false);
+wheel($('wheel'),categories,showStock);
+function spawn(){
+    mode='spawn';
+    resetControls();
+    $('arena').hidden=false;
+    $('arena').classList.add('ready');
+    $('supply').hidden=false;
+    $('store').hidden=true;
+    $('buy').setAttribute('aria-expanded','false');
+    $('supply').classList.remove('open');
+    $('buyLabel').textContent='Buy';
+    $('round').textContent=game.round;
+    $('side').textContent=sides[game.team];
+    $('objective').textContent=goal[game.team];
+    fx.hit=fx.hurt=0;
+    updateGear();
+    preview();
+}
+$('view').addEventListener('pointerdown',e=>{
+    if(mode!=='spawn')return;
+    $('view').setPointerCapture(e.pointerId);
+    finger={id:e.pointerId,x:e.clientX,y:e.clientY};
+});
+window.addEventListener('resize',()=>requestAnimationFrame(preview));
+
 function resetControls(){
     keys.clear();shooting=false;using=false;finger=null;
     pad.x=pad.y=0;
@@ -110,19 +155,25 @@ function pause(){
 }
 function lock(){
     if(!touch&&!document.pointerLockElement){
+        captureAt=Infinity;
         try{ $('view').requestPointerLock?.()?.catch(()=>{}); }catch{ /* Drag and arrow keys remain available. */ }
     }
 }
 function play(){
     mode='play';
-    $('store').hidden=true;
-    $('arena').hidden=false;
+    $('supply').hidden=true;
+    $('arena').classList.remove('ready');
+    resetControls();
     lock();
-    draw??=renderer($('view'),$('radar'));
+
     last=performance.now();
     frame=requestAnimationFrame(tick);
 }
-$('help').onclick=()=>popup('help','How to play','','Got it');
+let helpFrom;
+$('help').onclick=()=>{
+    helpFrom=mode;
+    popup('help','How to play','','Got it');
+};
 $('pause').onclick=pause;
 $('panel').oncancel=e=>{e.preventDefault();$('continue').click();};
 $('continue').onclick=()=>{
@@ -133,7 +184,8 @@ $('continue').onclick=()=>{
         else game.prepare();
         window.scrollTo(0,0);
     }
-    shop();
+    if(mode==='help'){mode=helpFrom;preview();return;}
+    spawn();
 };
 $('go').onclick=()=>{
     speed=1;
@@ -148,10 +200,11 @@ $('go').onclick=()=>{
 };
 function aim(dx,dy){
     const p=game.me;
-    if(!p.hp||mode!=='play')return;
+    if(!p.hp||(mode!=='play'&&mode!=='spawn'))return;
     const k=(touch ? .0055 : .0026)*Number($('sense').value)/(p.zoom?gear[p.slots[p.slot]].zoom:1);
     p.face=wrap(p.face+dx*k);
     p.pitch=clamp(p.pitch-dy*k,-.52,.52);
+    if(mode==='spawn')preview();
 }
 function focus(){
     const p=game.me;
@@ -164,12 +217,21 @@ function swap(){
 }
 document.addEventListener('pointerlockchange',()=>{
     if(!document.pointerLockElement)pause();
+    else captureAt=performance.now();
 });
 window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 window.addEventListener('pagehide',pause);
 window.addEventListener('keydown',e=>{
-    if(mode!=='play'||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(mode==='spawn'||mode==='shop'){
+        if(!e.repeat && (e.code==='KeyB'||(mode==='shop'&&e.code==='Escape'))){
+            e.preventDefault();
+            setShop(mode==='spawn');
+        }
+        return;
+    }
+    if(mode!=='play')return;
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
     if(e.repeat)return;
     keys.add(e.code);
@@ -193,7 +255,8 @@ $('view').onpointerdown=e=>{
     }
 };
 document.addEventListener('mousemove',e=>{
-    if(document.pointerLockElement)aim(e.movementX,e.movementY);
+    // Ignore the cursor being recentered by the browser when capture begins.
+    if(document.pointerLockElement&&performance.now()-captureAt>60)aim(e.movementX,e.movementY);
 });
 function drag(e){
     if(finger?.id!==e.pointerId)return;
@@ -305,4 +368,12 @@ function tick(now){
         popup('result',title,why+'. '+score+(game.round===3?' Switch sides and guard the shrines.':''),done?'New match':'Next round');
     }else frame=requestAnimationFrame(tick);
 }
-shop();
+try {
+    draw=await renderer($('view'),$('radar'));
+    $('loading').hidden=true;
+    spawn();
+} catch(error) {
+    console.error(error);
+    $('loading').innerHTML='<p>Sunmarket could not load.</p><button>Try again</button> <a href="/arcade.html">Arcade</a>';
+    $('loading').querySelector('button').onclick=()=>location.reload();
+}
