@@ -1,0 +1,369 @@
+// Sunmarket. Coordinates are in courtyard tiles. Sun runs north, Moon guards the shrines.
+export const W=35, H=29;
+export const map=new Uint8Array(W*H);
+function block(x,y,w,h,type=1){
+    for(let i=0;i<h;i++) map.fill(type,(y+i)*W+x,(y+i)*W+x+w);
+}
+block(0,0,W,H);
+block(1,1,W-2,H-2,0);
+for(const rect of [
+    [1,1,7,3],[11,3,3,3],[21,3,4,2],[29,1,5,5],
+    [4,6,4,2],[11,6,5,4],[18,5,3,3],[24,4,2,6],[29,7,3,2],
+    [1,11,4,3],[8,10,4,6],[14,13,3,3],[19,10,3,5],[24,12,2,6],[30,14,4,2],
+    [4,16,3,5],[7,18,6,3],[14,18,2,5],[18,18,5,3],[28,18,3,4],
+    [1,24,4,4],[8,23,3,5],[19,23,5,2],[26,24,3,4],[32,23,2,5],
+    [6,12,1,1,2],[3,8,1,1,2],[9,5,1,1,2],[12,12,1,1,2],[15,4,1,1,2],
+    [17,9,1,1,2],[22,8,1,1,2],[27,7,1,1,2],[31,11,1,1,2],[28,13,1,1,2],
+    [2,18,1,1,2],[6,23,1,1,2],[11,17,1,1,2],[18,16,1,1,2],[26,20,1,1,2],
+    [24,17,1,1,2],[13,24,1,1,2],[21,21,1,1,2],[30,22,1,1,2]
+]) block(...rect);
+export const sites=[{x:5.5,y:9.5,id:'A'},{x:29.5,y:11.5,id:'B'}];
+export const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+export const angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
+export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const key=p=>Math.floor(p.x)+Math.floor(p.y)*W;
+const rand=()=>Math.random()-.5;
+export const sides=['Sun','Moon'];
+export const goal=['Hold E at A or B to light a shrine. Protect it until sunrise.','Guard A and B. Hold E at a lit shrine to extinguish it.'];
+// The first grid surface intersected by a ray. Unnormalized rays keep the projected depth.
+export function cast(p,dx,dy){
+    let x=Math.floor(p.x),y=Math.floor(p.y);
+    const ix=dx<0?-1:1, iy=dy<0?-1:1;
+    const sx=1/Math.max(.000001,Math.abs(dx)), sy=1/Math.max(.000001,Math.abs(dy));
+    let ax=(dx<0?p.x-x:x+1-p.x)*sx, ay=(dy<0?p.y-y:y+1-p.y)*sy;
+    for(;;){
+        const side=ax<ay;
+        const d=side?ax:ay;
+        if(side){x+=ix;ax+=sx;}else{y+=iy;ay+=sy;}
+        const tile=map[y*W+x];
+        if(tile!==0){
+            let u=side?p.y+dy*d:p.x+dx*d;
+            u-=Math.floor(u);
+            if(side?dx<0:dy>0) u=1-u;
+            return {d,side,x,y,u,tile};
+        }
+    }
+}
+export function move(p,dx,dy){
+    const free=(x,y)=>{
+        const a=Math.floor(x-.22), b=Math.floor(x+.22), c=Math.floor(y-.22)*W, d=Math.floor(y+.22)*W;
+        return !(map[c+a]||map[c+b]||map[d+a]||map[d+b]);
+    };
+    if(free(p.x+dx,p.y)) p.x+=dx;
+    if(free(p.x,p.y+dy)) p.y+=dy;
+}
+// Breadth-first distance fields shared by every courier with the same destination.
+const fields=new Map(), neighbors=[-W,1,W,-1];
+function route(p,target){
+    const end=key(target);
+    if(!fields.has(end)){
+        const costs=new Int16Array(map.length).fill(9999), queue=[end];
+        costs[end]=0;
+        for(let i=0;i<queue.length;i++){
+            const n=queue[i];
+            for(const j of neighbors){
+                if(map[n+j]===0 && costs[n+j]===9999){
+                    costs[n+j]=costs[n]+1;
+                    queue.push(n+j);
+                }
+            }
+        }
+        fields.set(end,costs);
+    }
+    const costs=fields.get(end), here=key(p);
+    if(here===end) return target;
+    let next=here;
+    for(let i=0;i<4;i++){
+        const j=here+neighbors[(i+p.id)%4];
+        if(costs[j]<costs[next]) next=j;
+    }
+    return {x:next%W+.5,y:Math.floor(next/W)+.5};
+}
+
+// Name, price, impact, delay, capacity, scatter, rays, focus, refill.
+export const groups=['Sidearms','Repeaters','Scatter','Lances','Heavy','Close'];
+export const gear=[
+    ['Finch',0,26,.28,12,.018,1,1.22,1.05],
+    ['Hornet',350,18,.126,19,.043,1,1.16,1.24],
+    ['Vesper',650,56,.5,7,.012,1,1.48,1.42],
+    ['Firefly',900,17,.086,28,.043,1,1.2,1.36],
+    ['Kestrel',1450,30,.146,24,.023,1,1.4,1.55],
+    ['Cicada',2050,23,.098,32,.026,1,1.42,1.67],
+    ['Bloom',850,16,.86,6,.152,9,1.08,1.55],
+    ['Briar',1550,14,.5,9,.13,8,1.1,1.8],
+    ['Tempest',2200,16,.38,12,.15,7,1.15,2.05],
+    ['Needle',1100,48,.42,10,.008,1,1.95,1.32],
+    ['Sundial',1950,76,.7,8,.01,1,2.65,1.7],
+    ['Eclipse',3200,122,1.48,4,.006,1,3.35,2.2],
+    ['Ox',1350,27,.17,48,.058,1,1.2,2.4],
+    ['Monsoon',2550,21,.093,68,.052,1,1.2,2.8],
+    ['Atlas',3050,40,.16,54,.037,1,1.36,2.6],
+    ['Gale',0,68,.44,0,0,1,1,0],
+].map(([name,cost,power,delay,cap,spread,rays,zoom,load],id)=>({
+    name,cost,power,delay,cap,spread,rays,zoom,load,id,group:Math.floor(id/3),slot:id<3?1:id===15?2:0
+}));
+export const charms=[
+    ['Veil',300,'Hide in mist for 5s'],
+    ['Pulse',400,'Reveal rivals for 6s'],
+    ['Nectar',500,'Restore 45 health'],
+];
+const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
+export class Match {
+    constructor(){
+        this.wins=[0,0];
+        this.round=0;
+        this.cash=1600;
+        this.kos=0;
+        this.deaths=0;
+        this.events=[];
+        this.prepare();
+    }
+    prepare(){
+        this.round++;
+        this.team=this.round<=3?0:1;
+        this.lit=null;
+        this.result=null;
+        this.time=80;
+        this.t=0;
+        this.bursts=[];
+        this.ping=0;
+        this.cloud=null;
+        this.events=[];
+        this.plan=sites[Math.random()<.5?0:1];
+        const prev=this.me;
+        this.units=calls.map((name,id)=>{
+            const i=id%5, team=id<5?this.team:1-this.team;
+            const x=17.5+[0,-2,2,-3,3][i],y=(team?2.5:26.5)+(i>2?(team?-1:1):0);
+            return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
+                charge:0,walk:0,hit:0,think:0,target:null,spot:0,flash:0,
+                site:team?sites[i%2]:i===3?sites[1-sites.indexOf(this.plan)]:this.plan};
+        });
+        const p=this.me=this.units[0];
+        this.view=p;
+        p.pitch=0;
+        p.zoom=false;
+        p.bloom=0;
+        p.refill=0;
+        p.slots=prev?.hp>0?[...prev.slots]:[null,0,15];
+        p.shield=prev?.hp>0?prev.shield:0;
+        p.charm=prev?.hp>0?prev.charm:null;
+        this.budget=this.cash;
+        this.base={slots:[...p.slots],shield:p.shield,charm:p.charm};
+        this.equip();
+    }
+    equip(){
+        const p=this.me;
+        p.ammo=p.slots.map(id=>gear[id]?.cap||0);
+        p.reserve=p.ammo.map(n=>n*4);
+        p.slot=p.slots[0]===null?1:0;
+    }
+    buy(type,id){
+        const p=this.me;
+        const next={slots:[...p.slots],shield:p.shield,charm:p.charm};
+        if(type==='gear'){
+            const s=gear[id].slot;
+            next.slots[s]=next.slots[s]===id?this.base.slots[s]:id;
+        }else if(type==='shield') next.shield=p.shield===50?this.base.shield:50;
+        else next.charm=p.charm===id?this.base.charm:id;
+        let cost=next.shield!==this.base.shield?450:0;
+        if(next.charm!==this.base.charm) cost+=charms[next.charm][1];
+        next.slots.forEach((n,i)=>{if(n!==this.base.slots[i])cost+=gear[n].cost;});
+        if(cost>this.budget) return false;
+        Object.assign(p,next);
+        this.equip();
+        this.cash=this.budget-cost;
+        return true;
+    }
+    emit(type,data={}){ this.events.push({type,...data}); }
+    finish(team,why){
+        const won=this.team===team;
+        this.wins[won?0:1]++;
+        this.result={won,why,done:this.wins.includes(4)};
+        this.cash=Math.min(9000,this.cash+(won?1650:1350));
+        this.emit('end');
+    }
+    switch(slot){
+        const p=this.me;
+        if(p.hp<=0||p.slots[slot]==null||p.slot===slot) return;
+        p.slot=slot;
+        p.zoom=false;
+        p.refill=0;
+        p.wait=.23;
+        p.bloom=0;
+    }
+    reload(){
+        const p=this.me, s=p.slot;
+        if(p.hp<=0||p.refill||!p.reserve[s]||p.ammo[s]===gear[p.slots[s]].cap) return;
+        p.refill=gear[p.slots[s]].load;
+        p.zoom=false;
+        this.emit('reload');
+    }
+    use(){
+        const p=this.me;
+        if(p.hp<=0||p.charm===null) return;
+        if(p.charm===0) this.cloud={x:p.x,y:p.y,end:this.t+5};
+        if(p.charm===1) this.ping=6;
+        if(p.charm===2) p.hp=Math.min(100,p.hp+45);
+        this.emit('notice',{text:charms[p.charm][2]});
+        p.charm=null;
+    }
+    clear(a,b){
+        const dx=b.x-a.x,dy=b.y-a.y;
+        if(cast(a,dx,dy).d<1) return false;
+        if(this.cloud){
+            const u=clamp(((this.cloud.x-a.x)*dx+(this.cloud.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
+            if(Math.hypot(this.cloud.x-a.x-u*dx,this.cloud.y-a.y-u*dy)<1.55&&dist(a,b)>1.9) return false;
+        }
+        return true;
+    }
+    hurt(a,b,dmg){
+        if(b.hp<=0) return;
+        const absorb=Math.min(b.shield,Math.ceil(dmg*.6));
+        b.shield-=absorb;
+        b.hp=Math.max(0,b.hp-dmg+absorb);
+        b.hit=.17;
+        if(b===this.me) this.emit('hurt',{from:angle(b,a)});
+        if(a===this.me) this.emit('hit',{kill:!b.hp});
+        if(!b.hp){
+            this.bursts.push({x:b.x,y:b.y,team:b.team,time:this.t});
+            if(a===this.me){this.kos++;this.cash+=250;}
+            if(b===this.me){this.deaths++;b.zoom=false;}
+            this.emit('ko',{a,b});
+        }
+    }
+    fire(moving){
+        const p=this.me,s=p.slot,g=gear[p.slots[s]];
+        if(p.wait||p.refill) return;
+        if(g.cap&&!p.ammo[s]) return this.reload();
+        if(g.cap) p.ammo[s]--;
+        p.wait=g.delay;
+        p.flash=.12;
+        const spread=g.spread*(p.zoom ? .42 : 1)*(moving?1.6:1)+p.bloom;
+        p.bloom=Math.min(.07,p.bloom+(s===2?0:.013));
+        this.emit('fire',{g});
+        const hits=new Map();
+        for(let i=0;i<g.rays;i++){
+            const yaw=p.face+rand()*spread*2, pitch=p.pitch+rand()*spread;
+            const dx=Math.cos(yaw),dy=Math.sin(yaw);
+            let closest=s===2?1.38:cast(p,dx,dy).d, hit=null, high=false;
+            for(const b of this.units){
+                if(!b.hp||b.team===p.team) continue;
+                const x=b.x-p.x,y=b.y-p.y,z=x*dx+y*dy;
+                const h=.68+pitch*z;
+                if(z<=0||z>=closest||Math.abs(x*dy-y*dx)>(s===2 ? .52 : .29)||h<0||h>.99) continue;
+                hit=b; closest=z; high=h>.76;
+            }
+            if(hit) hits.set(hit,(hits.get(hit)||0)+Math.round(g.power*(high?1.65:1)));
+        }
+        for(const [b,dmg] of hits) this.hurt(p,b,dmg);
+    }
+    input(dt,input){
+        const p=this.me;
+        p.face=wrap(p.face+input.turn*dt*(p.zoom?1.05:2.5));
+        p.pitch=clamp(p.pitch+input.tilt*dt,-.52,.52);
+        const factor=dt*(p.zoom?1.9:p.slot===2?4.45:3.8)/Math.max(1,Math.hypot(input.x,input.y));
+        const c=Math.cos(p.face),s=Math.sin(p.face);
+        move(p,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor);
+        const moving=Math.hypot(input.x,input.y)>.1;
+        if(moving) p.walk+=dt;
+        p.bloom=Math.max(0,p.bloom-dt*.076);
+        if(p.refill){
+            p.refill=Math.max(0,p.refill-dt);
+            if(!p.refill){
+                const k=p.slot, amount=Math.min(gear[p.slots[k]].cap-p.ammo[k],p.reserve[k]);
+                p.ammo[k]+=amount;
+                p.reserve[k]-=amount;
+            }
+        }
+        if(input.fire&&!input.use) this.fire(moving);
+    }
+    bot(p,dt){
+        p.think-=dt;
+        if(p.think<=0){
+            p.think=.12+Math.random()*.09;
+            let closest=15,target=null;
+            for(const b of this.units){
+                if(!b.hp||b.team===p.team) continue;
+                const d=dist(p,b);
+                if(d<closest&&this.clear(p,b)){target=b;closest=d;}
+            }
+            if(target!==p.target) p.wait=.38+Math.random()*.38;
+            p.target=target;
+        }
+        const foe=p.target;
+        const site=this.lit||p.site;
+        const near=dist(p,site)<1.5;
+        const urgent=this.lit&&p.team===1&&this.time<7;
+        if(foe?.hp&&!urgent&&this.clear(p,foe)){
+            p.face=angle(p,foe);
+            if(p.wait===0){
+                p.wait=.32+Math.random()*.32;
+                p.flash=.13; p.spot=1.3;
+                if(Math.random()<.65-dist(p,foe)*.024) this.hurt(p,foe,14+Math.floor(Math.random()*14));
+                if(dist(this.view,p)<11) this.emit('bot');
+            }
+            if(!near&&dist(p,foe)>4){
+                const f=Math.sin(this.t*3+p.id)*dt*.86;
+                move(p,-Math.sin(p.face)*f,Math.cos(p.face)*f);
+                p.walk+=dt;
+            }
+            return;
+        }
+        if(near && ((p.team===0&&!this.lit)||(p.team===1&&this.lit))) return;
+        if(!this.lit&&p.team===1&&this.t>24&&Math.floor(this.t/12+p.id)%2) p.site=sites[1-sites.indexOf(p.site)];
+        if(near) {p.face=wrap((p.team?1:-1)*Math.PI/2+Math.sin(this.t+p.id));return;}
+        const waypoint=route(p,site);
+        p.face=angle(p,waypoint);
+        const speed=(2.12+(p.id%5)*.16)*dt;
+        move(p,Math.cos(p.face)*speed,Math.sin(p.face)*speed);
+        p.walk+=dt;
+    }
+    interact(p,dt,using){
+        const site=this.lit||sites.find(s=>dist(s,p)<1.62);
+        if(!using||!site||dist(site,p)>=1.62||p.team!==(this.lit?1:0)){
+            p.charge=0;return;
+        }
+        p.charge+=dt/(this.lit?3:1.75);
+        if(p.charge>=1){
+            p.charge=0;
+            if(this.lit) this.finish(1,'Shrine extinguished');
+            else{
+                this.lit=site;
+                this.time=23;
+                this.emit('notice',{text:'Shrine '+site.id+' lit'});
+                if(p===this.me) this.cash+=300;
+            }
+        }
+    }
+    step(dt,input){
+        if(this.result) return;
+        this.t+=dt; this.time-=dt;
+        while(this.bursts.length&&this.t-this.bursts[0].time>.48)this.bursts.shift();
+        if(this.cloud?.end<=this.t) this.cloud=null;
+        this.ping=Math.max(0,this.ping-dt);
+        for(const p of this.units){
+            if(!p.hp) continue;
+            for(const k of ['wait','hit','flash','spot']) p[k]=Math.max(0,p[k]-dt);
+            if(p===this.me) this.input(dt,input);
+            else {
+                this.bot(p,dt);
+                for(const other of this.units){
+                    if(!other.hp||p===other) continue;
+                    const gap=dist(p,other);
+                    if(gap>0&&gap<.58){
+                        const push=Math.min((.58-gap)*.5,dt*1.9)/gap;
+                        move(p,(p.x-other.x)*push,(p.y-other.y)*push);
+                    }
+                }
+            }
+            this.interact(p,dt,p===this.me?input.use:!p.target?.hp||!!(this.lit&&this.time<7));
+            if(this.result) return;
+        }
+        const allies=this.units.filter(p=>p.hp&&p.team===this.team);
+        if(!this.view.hp) this.view=allies[0]||this.units.find(p=>p.hp)||this.me;
+        if(!this.units.some(p=>p.hp&&p.team===1)) this.finish(0,'Moon team eliminated');
+        else if(!this.lit&&!this.units.some(p=>p.hp&&p.team===0)) this.finish(1,'Sun team eliminated');
+        else if(this.time<=0) this.finish(this.lit?0:1,this.lit?'Sunrise':'Shrines defended');
+    }
+}

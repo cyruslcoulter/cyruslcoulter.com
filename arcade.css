@@ -86,3 +86,18 @@ h3 { letter-spacing: -.035em; font-size: 1.55rem; }
     #hint,#help { font-size: .85rem; }
     main:has(#room:not([hidden])) { padding-bottom: 0; }
 }
+
+.feature {
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+    padding:clamp(16px,4vw,46px); margin-bottom:18px; border-radius:16px;
+    background:#2b1231 url(/solstice.svg) center / cover;
+    aspect-ratio: 10 / 3; box-shadow:inset 0 0 0 1px #ffffff26;
+}
+.feature small { font-size:clamp(10px,1.6vw,14px); font-weight:750; letter-spacing:.13em; text-transform:uppercase; color:#ffd07a; }
+.feature strong { color:#fff1ca; text-transform:uppercase; font:italic 1000 clamp(30px,8vw,90px)/1.13 Georgia,serif; letter-spacing:-.066em; text-shadow:0 .045em #b73542; }
+.feature span { margin-top:1em; font-size:clamp(12px,1.6vw,16px); border-radius:32px; padding:.58em 1.1em; background:#ffcf67; color:#27142f; font-weight:800; }
+.feature:hover span { background:#fff1cd; }
+@media (max-width:600px) {
+    .feature { min-height:146px; background-position:76% center; margin-bottom:11px; border-radius:12px; aspect-ratio:auto; }
+    .feature small { letter-spacing:.055em; }
+}
