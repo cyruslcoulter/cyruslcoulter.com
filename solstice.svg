@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" fill="none">
+<defs>
+ <linearGradient id="sky" x2=".18" y2="1"><stop stop-color="#482150"/><stop offset=".48" stop-color="#f25348"/><stop offset=".84" stop-color="#ffbc56"/><stop offset="1" stop-color="#ffe789"/></linearGradient>
+ <linearGradient id="fade"><stop stop-color="#160f2b"/><stop offset=".25" stop-color="#281134" stop-opacity=".96"/><stop offset=".61" stop-color="#712648" stop-opacity="0"/></linearGradient>
+ <linearGradient id="gold" x2=".75" y2=".8"><stop stop-color="#ffef99"/><stop offset=".4" stop-color="#ffb136"/><stop offset="1" stop-color="#cb4f23"/></linearGradient>
+ <filter id="paint"><feTurbulence type="fractalNoise" baseFrequency=".44 .21" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+ <g id="tower" fill="currentColor">
+ <path d="M0 0V-110l-7-10H0q0-18 16-26l3-22 2 22q17 11 17 26h7l-7 10V0M-5-103h49v5H-5"/>
+ <path d="M12-83q6-14 13 0v12H12" fill="#ffb856"/>
+ </g>
+ <path id="city" d="M0 0v-72l43-2v23h15v-9h15v11h32v-44h36v6h12v-9h18v30h60v30h12q23-50 54-5h31v-37h24v-16h25v30h10v-11h13V0Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h1200v360H0z"/>
+<g fill="#ffad60" opacity=".57">
+ <path d="M218 83 750 15 489 63l160-14-205 29ZM753 43l214-37-132 29 55-1-170 20ZM392 142l411-61-201 40 58-3-165 23ZM1200 40l-140 67 140-39Z"/>
+ <path d="M355 194l462-80-29 19 202-43-321 80Z"/>
+</g>
+<circle cx="853" cy="169" r="156" fill="#ffcf60"/>
+<circle cx="853" cy="169" r="143" fill="#ffeb93"/>
+<path fill="#fffacd" d="M746 118l302-47-88 21 42-3-183 31 34-12ZM534 215l270-66-30 15 74-13Z"/>
+<g color="#cc4743" fill="currentColor"><use href="#city" x="352" y="302"/><use href="#tower" x="566" y="249"/><use href="#tower" x="1078" y="283"/><use href="#city" x="862" y="295"/></g>
+<g color="#762548" fill="currentColor">
+ <use href="#city" x="403" y="346"/><use href="#tower" x="662" y="313"/><use href="#tower" transform="translate(1154 319) scale(1.4)"/><use href="#city" x="905" y="343"/>
+ <path d="M0 304h1200v56H0z"/>
+</g>
+<path d="M524 161q94 65 159 33M680 187q78 70 161 44" stroke="#571d43" stroke-width="3"/>
+<path d="m551 179 3 24 14-17m12 5 6 24 13-19m12 2 12 22 9-20m15-1 15 19 7-21m26 2 3 25 14-15m14 8 7 23 10-17" fill="#a12d45"/>
+<!-- The courier's windblown sash -->
+<path fill="#871345" d="M925 220Q777 126 681 91l41 2L516 34q140 16 284 48L746 56q168 23 246 96L1200 15v92l-200 135Z"/>
+<path fill="#ed2840" d="M904 174 790 97l13 17-158-48 75 31-187-52 65 31L451 8l289 52-53-14q132 16 217 85l-26-33 72 57 250-126-99 65 99-38v25l-207 115Z"/>
+<path fill="#ff7940" d="m592 53 203 30-60-17q73 5 135 57L771 89l33 12Zm430 97 178-112-40 34Z"/>
+<!-- Cloak, feathered headdress and gilded falcon mask -->
+<path fill="#17132e" d="m691 360 117-101 85-42l-19-49-18-43 27-58 72-30 60 16 89-39-37 41 75-24-113 92-9 85 180 74v78Z"/>
+<path fill="#16405b" d="m713 360 81-72 127-57 66 33-113 6-96 73 19-35Zm259-92 79-18 149 77-104-34 48 67h-71Zm-99-146 25-55 64-19 65 21-63-4-33 18 13-21Z"/>
+<path fill="#137989" d="m883 98 29-42 55-12-42 20 44-7Zm109-6 81-48-37 38 92-51-103 84Zm-173 187-43 43 86-48-31 26 76-48Zm223 2 79 27 38 52-50-8Z"/>
+<path fill="#cf2540" d="m851 219 45-57 44 52 90-42 41 40-86 45-114 14-60 29Z"/>
+<path fill="#ff6335" d="m816 293 37-70 51-30 45 27 90-39-64 49 68-25-76 39-68-17Z"/>
+<path fill="#5e163e" d="m849 258 49-37 66 31 87-41-35 38-70 24-50-36Z"/>
+<path fill="url(#gold)" d="m820 83 61 49 113-46-33 45 36-14-46 54 7 17-29-4-50 48-2-40-38-57 27 10Z"/>
+<path fill="#25162f" d="m898 140 68-32-36 48-30 6Zm-61-35 40 36-2 21Z"/>
+
+<path fill="#fff5b4" d="m907 143 37-17-21 21Zm-55-13 16 10 3 7Zm25 63 8-46 7 31-13 50Z"/>
+<path fill="#ffc763" d="m974 81 117-64-71 62 27-8-62 43Zm-169 206-110 73h-18l81-61-14 17Zm263-42 132 37v16Z"/>
+<path fill="#ef7639" d="m1016 64 12-7-33 38-9-7Zm-105 100 39-10-46 21 12-8Z"/>
+<path fill="#a94536" d="m855 342 39-54 97-13 59 85h-33l-50-53Z"/>
+<path fill="url(#gold)" d="m930 294 33-38 40 32-34 40Z"/>
+<path fill="#173654" d="m943 292 22-25 22 21-18 24Z"/>
+<path fill="#6cffe1" d="m953 292 13-19 9 17-6 16Z"/>
+<g fill="#fff599"><path d="m686 60 5 14 14 5-14 4-5 16-3-16-12-4 12-4Zm446 105 4 19 16 5-16 5-5 17-4-17-14-4 14-6Z"/>
+<path d="m628 245 16-13-8 12Zm98 28 41-21-11 13Zm125-223-42-29 23 4Zm234 149 23-32-6 26Zm30-78 72-38-18 19Z"/></g>
+<path fill="url(#fade)" d="M0 0h1200v360H0z"/>
+<path filter="url(#paint)" opacity=".25" style="mix-blend-mode:overlay" d="M0 0h1200v360H0z"/>
+</svg>
