@@ -9,6 +9,7 @@
 <script type="module" src="/solstice.js"></script>
 </head>
 <body>
+<div id="loading" role="status"><small>Loading Sunmarket…</small></div>
 <main id="arena" hidden>
     <canvas id="view" aria-label="First-person view of Sunmarket"></canvas>
     <canvas id="radar" width="210" height="174" aria-label="Map of both shrines"></canvas>
@@ -30,28 +31,39 @@
         <button id="charm">Cast</button>
     </div>
 </main>
-<section id="store">
-    <nav><a href="/arcade.html">← &nbsp;Arcade</a><div><button id="sound">Sound off</button> <button id="help">How to play</button></div></nav>
-    <div class="cover">
-        <small>Sunmarket &nbsp; / &nbsp; 5v5 vs bots</small>
-        <h1>Solstice</h1>
-        <p id="objective"></p>
+<section id="supply" hidden>
+    <nav>
+        <a href="/arcade.html">← Arcade</a>
+        <div><button id="sound">Sound off</button> <button id="help">How to play</button></div>
+    </nav>
+    <div id="brief">
+        <small>Sunmarket &nbsp; / &nbsp; Round <span id="round"></span> &nbsp; / &nbsp; <span id="side"></span></small>
+        <h1 id="objective"></h1>
+        <div id="actions">
+            <button id="buy" aria-expanded="false" aria-controls="store"><kbd>B</kbd> <span id="buyLabel">Buy</span> <span id="purse"></span></button>
+            <button id="go" class="cta">Start round &nbsp; →</button>
+        </div>
     </div>
-    <div class="intro"><h2>Round <span id="round">1</span> &nbsp;·&nbsp; <span id="side">Sun</span></h2><span id="standings"></span></div>
-    <div class="bar"><b>Choose your gear</b><span>Tap again to undo</span></div>
-    <div id="shop"></div>
-    <div id="checkout">
-        <div><strong id="cash"></strong><span id="cart"></span></div>
-        <button class="cta" id="go">Play round &nbsp; →</button>
-    </div>
-    <noscript>Enable JavaScript to play Solstice.</noscript>
+    <section id="store" hidden aria-label="Buy gear">
+        <div id="ring">
+            <div id="wheel"></div>
+            <div id="bank"><strong id="cash"></strong><small>Coins</small></div>
+        </div>
+        <div id="inventory">
+            <div id="shopHead"><h2 id="category"></h2><button id="close" aria-label="Close shop">✕</button></div>
+            <div id="shop"></div>
+            <div id="tip" role="status">Select a purchase again to undo.</div>
+        </div>
+    </section>
+    <div id="belt" aria-label="Equipped gear"></div>
 </section>
+<noscript>Enable JavaScript to play Solstice.</noscript>
 <dialog id="panel">
     <small>Solstice &nbsp; / &nbsp; Sunmarket</small>
     <h2 id="headline"></h2>
     <p id="summary"></p>
     <div id="guide">
-        <p>First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
+        <p>At spawn, press B or tap Buy to choose gear. Start round when ready. First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
         <p><b>Sun</b> lights either shrine. Keep it lit for 23 seconds. <b>Moon</b> guards both shrines and can put out the light. Eliminate the other team to win, unless Moon still has a lit shrine to extinguish.</p>
         <p>On the map, you’re the white arrow. Mint marks allies. Red marks spotted rivals. Earn coins from rounds and eliminations. Survivors keep their gear.</p>
         <p class="desktop"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> fire · <b>Right click</b> focus · <b>R</b> refill · <b>1 / 2 / 3</b> primary, sidearm, blade · <b>Q</b> swap · <b>F</b> cast charm · <b>Hold E</b> use shrine · <b>P</b> pause.</p>

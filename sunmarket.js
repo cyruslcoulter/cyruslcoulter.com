@@ -134,7 +134,9 @@ export class Match {
         const prev=this.me;
         this.units=calls.map((name,id)=>{
             const i=id%5, team=id<5?this.team:1-this.team;
-            const x=17.5+[0,-2,2,-3,3][i],y=(team?2.5:26.5)+(i>2?(team?-1:1):0);
+            // Two couriers lead each squad into the street, clear of the central sightline.
+            const x=17.5+[0,-1.22,1.12,-3,3][i];
+            const y=(team?2.5:26.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
             return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
                 charge:0,walk:0,hit:0,think:0,target:null,spot:0,flash:0,
                 site:team?sites[i%2]:i===3?sites[1-sites.indexOf(this.plan)]:this.plan};

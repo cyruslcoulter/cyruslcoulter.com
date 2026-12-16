@@ -58,7 +58,7 @@ test('sides switch after three rounds and the fourth win ends a match', async ()
     }
 });
 
-test('arcade feature opens the shop and supports touch controls and pause', async t => {
+test('arcade feature opens on the map and supports touch controls and pause', async t => {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE || undefined, args: ['--no-sandbox'] });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
@@ -67,12 +67,34 @@ test('arcade feature opens the shop and supports touch controls and pause', asyn
     page.setDefaultTimeout(6000);
     await page.route('**/*', route => {
         const file = new URL(route.request().url()).pathname.slice(1);
-        if (!/^[a-z-]+\.(html|js|css|svg)$/.test(file)) return route.abort();
+        if (!/^[a-z-]+\.(html|js|css|svg|webp)$/.test(file)) return route.abort();
         return route.fulfill({ path: join(__dirname, '..', file) });
     });
     await page.goto('https://localhost/arcade.html');
     await page.tap('.feature');
+    await page.waitForSelector('#buy');
+    assert.ok(await page.isVisible('#view'));
+    assert.ok(await page.isHidden('#store'));
+    await page.tap('#buy');
+    const silhouettes = new Set();
+    for (const slot of [0, 2, 3, 4, 5, 1]) {
+        await page.locator('#wheel button span').nth(slot).tap();
+        assert.equal(await page.locator('#shop button svg').count(), slot === 5 ? 4 : 3);
+        if (slot !== 5) {
+            for (const shape of await page.locator('#shop path').evaluateAll(paths => paths.map(path => path.getAttribute('d')))) {
+                silhouettes.add(shape);
+            }
+        }
+    }
+    silhouettes.add(await page.locator('#belt span').filter({ hasText: 'Gale' }).locator('path').getAttribute('d'));
+    assert.equal(silhouettes.size, 16);
     await page.tap('button:has-text("Firefly")');
+    assert.equal(await page.innerText('#cash'), '700');
+    await page.tap('#close');
+    assert.ok(await page.isHidden('#store'));
+    await page.keyboard.press('b');
+    await page.waitForSelector('#store');
+    assert.equal(await page.innerText('#cash'), '700');
     await page.tap('#go');
     await page.waitForSelector('#pad');
     await page.tap('#swap');
