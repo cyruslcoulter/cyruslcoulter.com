@@ -1,3 +1,4 @@
+import {heldGun} from './world-weapons.js';
 import {gear} from './weapons.js';
 import {clamp,wrap} from './sunmarket.js';
 import {groundAt,ground} from './districts.js';
@@ -151,17 +152,7 @@ export function operator(m,b,time,detail=true){
         band(elbow,wrist,.057,.052,plate,.72);
         band(offset(wrist,0,0,-.042),offset(wrist,0,0,.042),.05,.046,rubber);
     }
-    if(b.hp){
-        const rear=grip(.268,.11,.04),front=grip(.26,.47,.04);
-        band(rear,front,.042,.038,rubber,.47);
-        if(detail){
-            cuff(rear,front,.39,.8,.032,0x494854,.68,21);
-            cuff(rear,front,.83,.95,.024,rubber);
-            band(grip(.25,.229,.04),grip(.156,.249,.04),.027,.02,rubber);
-            band(grip(.29,.17,.04),grip(.292,.232,.04),.023,.015,plate,1,6,21);
-        }
-        if(b.flash)m.ring(...world(grip(.26,.45,.04)),.036,0,.08,0xffc77b,5);
-    }
+    if(b.hp)heldGun(m,b,world(grip(.226,.174,.049)),world(grip(.226,.47,.049)),time);
     const breath=.004*Math.sin(time*2.8+b.id)*(1-fold);
     body(.317,.412,.068,.067,rubber);
     body(.367+breath,.503+breath,.078,.078,rubber,1.12);

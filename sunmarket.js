@@ -1,6 +1,6 @@
 import {W,H,map,groundAt,paths,sites} from './districts.js';
 import {dist,angle,clamp,wrap,eye,feet,visible,locomotion} from './market-physics.js';
-import {gear,charms} from './weapons.js';
+import {gear,charms,drawWeapon} from './weapons.js';
 import {fired} from './bot-combat.js';
 import {BotDirector} from './bots.js';
 import {GroundGear} from './ground-gear.js';
@@ -15,7 +15,7 @@ export const goal=['Hold E at A or B to light a shrine. Protect it until sunrise
 export const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
 export function participant(id,name,team,x,y){
     return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
-        jump:0,perch:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,stepDistance:0,target:null,spot:0,flash:0,
+        tip:null,emptyLoad:false,loadCycle:0,shotAt:null,equipAt:null,castAt:null,inspectAt:null,rise:0,drift:0,shotNumber:0,heldIds:[],jump:0,perch:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,stepDistance:0,target:null,spot:0,flash:0,
         heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
         action:'travel'};
 }
@@ -35,12 +35,15 @@ export class Match {
         if(roundBased)this.prepare();
     }
     dispose(){
+        this.effects?.reset();
+        this.effects=null;
         this.ai.dispose();
         this.ground.reset();
         this.ground.adapters.clear();
         this.events.length=0;
     }
     prepare(){
+        this.effects?.reset();
         this.ai.reset();
         this.ground.reset();
         this.round++;
@@ -89,7 +92,7 @@ export class Match {
         const p=this.me;
         if(!p.hp)return;
         this.flipped=!this.flipped;
-        for(const a of [p.slots,p.ammo,p.reserve,this.base.slots])[a[0],a[1]]=[a[1],a[0]];
+        for(const a of [p.slots,p.ammo,p.reserve,p.heldIds,this.base.slots])[a[0],a[1]]=[a[1],a[0]];
         if(p.slot<2)p.slot=1-p.slot;
     }
     buy(type,id){
@@ -122,15 +125,23 @@ export class Match {
     switch(slot,p=this.me){
         if(p.hp<=0||p.slots[slot]==null||p.slot===slot) return;
         p.slot=slot;
-        p.zoom=false;
-        p.refill=0;
-        p.wait=.23;
-        p.bloom=0;
+        drawWeapon(p,gear[p.slots[slot]],this.t);
+        this.effects?.sound('switch',p,.34);
+    }
+    inspect(){
+        const p=this.me;
+        if(p.hp&&!p.refill&&!p.sprinting&&!p.wait){
+            p.zoom=false;
+            p.inspectAt=p.inspectAt!=null&&this.t-p.inspectAt<3.25?null:this.t;
+        }
     }
     reload(p=this.me){
         const s=p.slot;
         if(p.hp<=0||p.refill||!p.reserve[s]||p.ammo[s]===gear[p.slots[s]].cap) return;
+        p.inspectAt=null;
+        p.emptyLoad=!p.ammo[s];
         p.refill=gear[p.slots[s]].load;
+        this.effects?.reload(p,gear[p.slots[s]]);
         p.zoom=false;
         this.ai.noise('reload',p);
         if(p===this.me)this.emit('reload');
@@ -138,6 +149,7 @@ export class Match {
     use(){
         const p=this.me;
         if(p.hp<=0||p.charm===null) return;
+        p.inspectAt=null;p.castAt=this.t;
         if(p.charm===0) this.cloud={x:p.x,y:p.y,z:groundAt(p),end:this.t+5};
         if(p.charm===1) this.ping=6;
         if(p.charm===2) p.hp=Math.min(100,p.hp+45);
@@ -177,13 +189,21 @@ export class Match {
     fire(moving,p=this.me){
         const s=p.slot,g=gear[p.slots[s]];
         if(!p.hp||this.result||p.wait||p.refill) return;
-        if(g.cap&&!p.ammo[s]) return this.reload(p);
+        p.inspectAt=null;
+        if(g.cap&&!p.ammo[s]){
+            this.effects?.sound(g.slot?'pistol_dry':'rifle_dry',p,.34);
+            if(!p.reserve[s])p.wait=.23;
+            return this.reload(p);
+        }
         this.attack(p);
         if(g.cap) p.ammo[s]--;
         p.wait=g.delay;
         p.flash=.12;
-        const spread=g.spread*(p.zoom ? .42 : 1)*(moving?1.6:1)+p.bloom;
-        p.bloom=Math.min(.07,p.bloom+(s===2?0:.013));
+        p.shotAt=this.t;p.shotNumber++;
+        const penalty=(moving?1+.53*g.weight:1)+(p.jump?.84:0)+(p.sprinting&&moving?.3:0);
+        const spread=(g.spread*(p.zoom?.42:1)*penalty+p.bloom)*(1-.15*p.duck);
+        p.bloom=Math.min(.07,p.bloom+g.climb);
+        this.effects?.shot(p,g);
         if(p===this.me)this.emit('fire',{g});
         else{
             fired(this,p,g);
@@ -193,7 +213,7 @@ export class Match {
         this.ai.noise(g.cap?'gunfire':'melee',p);
         const hits=new Map();
         for(let i=0;i<g.rays;i++){
-            const yaw=p.face+rand()*spread*2, pitch=p.pitch+rand()*spread;
+            const yaw=p.face+p.drift+rand()*spread*2, pitch=p.pitch+p.rise+rand()*spread;
             const dx=Math.cos(yaw),dy=Math.sin(yaw);
             let closest=s===2?1.38:60, hit=null, high=false;
             for(const b of this.units){
@@ -203,6 +223,7 @@ export class Match {
                 if(z<=0||z>=closest||Math.abs(x*dy-y*dx)>(s===2 ? .52 : .29)||h<0||h>.99-b.duck*.25||!visible(p,b,feet(b)+h)) continue;
                 hit=b; closest=z; high=h>.76-b.duck*.25;
             }
+            if(g.cap)this.effects?.ray(p,g,dx,dy,pitch,closest,hit,i);
             if(!i&&g.cap){
                 const impact={};
                 if(hit||!visible(p,{x:p.x+dx*60,y:p.y+dy*60},eye(p)+pitch*60,impact)){
@@ -211,17 +232,22 @@ export class Match {
             }
             if(hit){
                 const record=hits.get(hit)||{damage:0,head:false};
-                record.damage+=Math.round(g.power*(high?1.65:1));
+                const falloff=g.cap?Math.max(.62,1-Math.max(0,closest-g.range)*(g.rays>1?.037:.009)):1;
+                record.damage+=Math.round(g.power*falloff*(high?1.65:1));
                 record.head||=high;
                 hits.set(hit,record);
             }
         }
+        const impulse=g.kick*(p.zoom?.64:1)*(1-.2*p.duck);
+        p.rise=Math.min(.066,p.rise+.014*impulse);
+        p.drift=clamp(p.drift+.008*Math.sin(p.shotNumber*1.84+g.id)*impulse,-.027,.027);
         for(const [b,hit] of hits) this.hurt(p,b,hit.damage,hit.head);
     }
     input(dt,input,p=this.me){
         p.face=wrap(p.face+input.turn*dt*(p.zoom?1.05:2.5));
         p.pitch=clamp(p.pitch+input.tilt*dt,-.52,.52);
         p.duck+=(Number(!!input.crouch)-p.duck)*(1-Math.exp(-16*dt));
+        if(input.sprint||p.zoom)p.inspectAt=null;
         p.sprinting=!!input.sprint&&!input.crouch&&!p.zoom;
         const speed=input.crouch?1.04:p.zoom?1.42:p.sprinting?3.48:2.14;
         const factor=dt*speed/Math.max(1,Math.hypot(input.x,input.y));
@@ -230,7 +256,9 @@ export class Match {
         locomotion(p,dt,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor,input.jump);
         if(airborne!==!!p.jump)this.ai.noise(p.jump?'jump':'landing',p);
         const moving=Math.hypot(input.x,input.y)>.1;
-        p.bloom=Math.max(0,p.bloom-dt*.076);
+        const gun=gear[p.slots[p.slot]],decay=Math.exp(-dt*8.6/gun.weight);
+        p.rise*=decay;p.drift*=decay;
+        p.bloom=Math.max(0,p.bloom-dt*gun.recovery);
         if(p.refill){
             p.refill=Math.max(0,p.refill-dt);
             if(!p.refill){
@@ -305,6 +333,7 @@ export class Match {
     advance(dt,input){
         this.ai.space.update(this);
         this.ground.tick(this.t);
+        this.effects?.tick(dt);
         if(this.cloud?.end<=this.t) this.cloud=null;
         this.ping=Math.max(0,this.ping-dt);
         for(const p of this.units){

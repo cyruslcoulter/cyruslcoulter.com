@@ -7,7 +7,17 @@
 <title>Solstice · Sunmarket · Cyrus Coulter</title>
 <link rel="stylesheet" href="/solstice.css">
 <link rel="stylesheet" href="/deathmatch.css">
-<script type="module" src="/solstice.js"></script>
+<script type="module">
+const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+if(mobile){
+    document.getElementById('loading').innerHTML='<p>Open Solstice on a desktop to play.</p><a href="/arcade.html">Back to the arcade</a>';
+}else{
+    import('/solstice.js').catch(()=>{
+        document.getElementById('loading').innerHTML='<p>Solstice could not load.</p><a href="/solstice.html">Try again</a>';
+    });
+}
+</script>
 </head>
 <body>
 <div id="loading" role="status"><small>Loading Sunmarket…</small></div>
@@ -16,7 +26,7 @@
         <header class="sunmarket">
             <div class="lobbyTools">
                 <a href="/arcade.html">← &nbsp; Arcade</a>
-                <div><button id="lobbyKeys">Keybinds</button> <button id="lobbySound">Sound off</button></div>
+                <div><button id="visuals">Graphics</button> <button id="lobbyKeys">Keybinds</button> <button id="lobbySound">Sound off</button></div>
             </div>
             <div class="brand"><small><i></i> Sunmarket &nbsp; / &nbsp; Offline bots</small><h1>Solstice</h1></div>
         </header>
@@ -111,6 +121,7 @@
 <main id="arena" hidden>
     <canvas id="sky" aria-hidden="true"></canvas>
     <canvas id="scenery" aria-hidden="true"></canvas>
+    <canvas id="weapon" aria-hidden="true"></canvas>
     <canvas id="view" aria-label="First-person view of Sunmarket"></canvas>
     <canvas id="radar" width="305" height="265" aria-label="Sunmarket radar"></canvas>
     <div id="score"><b id="ours"></b><strong id="clock"></strong><b id="theirs"></b></div>
@@ -223,12 +234,21 @@
         <p class="desktop">Mouse to look, left click to fire, right click to focus. Without mouse capture, drag to look.</p>
         <p class="phone">Move with the left pad. Drag to look. Drag Fire to aim while firing. Tap Sprint or Crouch to toggle them, and Jump to jump. Use Gear to swap your inventory slots.</p>
         <p id="roundGuide">After elimination, fly through the map or follow a living player. The next round returns you to your team.</p>
-        <div class="manageLinks"><button id="pausedItems">Inventory</button> <button id="pausedKeys">Keybinds</button></div>
+        <div class="manageLinks"><button id="pausedVisuals">Graphics</button> <button id="pausedItems">Inventory</button> <button id="pausedKeys">Keybinds</button></div>
         <label>Look sensitivity <input type="range" min="0.3" max="2.3" step=".1" value="1" id="sense"></label>
     </div>
     <button class="cta" id="continue">Resume</button>
     <button id="backToModes">Match setup</button>
     <a href="/arcade.html">Return to arcade</a>
+</dialog>
+<dialog id="graphics" aria-labelledby="graphicsTitle">
+    <form method="dialog">
+        <small>Solstice &nbsp; / &nbsp; Presentation</small>
+        <h2 id="graphicsTitle">Weapons &amp; effects</h2>
+        <p class="fxHelp">Change Inspect weapon under Keybinds. <a href="/solstice-credits.md" target="_blank" rel="noopener">Asset credits ↗</a></p>
+        <section></section>
+        <footer><button type="button" id="defaultsFX">Reset graphics</button><button>Done</button></footer>
+    </form>
 </dialog>
 </body>
 </html>

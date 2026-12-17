@@ -1,45 +1,15 @@
+import {surfaceGrid} from './impact-surfaces.js';
+import {casings,effectPass} from './armory-render.js';
+import {preferences as pref} from './armory-settings.js';
+import {gear} from './weapons.js';
 import {W,H,map,ceiling,sites,roofs,groundAt,stairs,cell,ground} from './districts.js';
 import {eye,dist} from './sunmarket.js';
 import {Mesh,architecture,paintings} from './market-art.js';
-import {gear} from './weapons.js';
 import {operator} from './squads.js';
 import {vertex,distant,fragment,shadowVertex,shadowFragment} from './market-light.js';
 
-// A small silhouette in the existing dynamic draw call. Rotate about the
-// pickup center after building, so the whole gun follows the same transform.
-export function droppedGun(m,item,time){
-    const gun=gear[item.id];
-    if(!gun||gun.slot===2)return;
-    const slope=stairs[cell(item.x,item.y)];
-    const start=m.n,metal=0x333648,steel=0x777f92,trim=item.rare?0xffcd55:0xbe8652;
-    const short=gun.slot===1,scope=gun.group===3;
-    const length=short?.24:scope?.68:.56;
-    m.box(-.116,-.035,.036,.217,.077,.046,metal);
-    m.box(-.109,-.039,.082,.192,.027,.009,steel);
-    m.box(-.09,.029,.045,.045,.11,.034,metal);
-    m.box(-.086,.102,.05,.038,.014,.03,trim);
-    if(!short){
-        m.box(-length*.5,-.033,.042,length*.5-.102,.068,.044,trim);
-        m.box(-length*.5,-.047,.034,.022,.108,.055,metal);
-        m.box(.098,-.023,.046,length*.5-.098,.036,.033,steel);
-        m.box(.118,-.031,.039,.084,.059,.042,trim);
-        m.box(length*.5-.04,-.027,.04,.05,.044,.04,metal);
-        m.box(.035,.033,.043,gun.group===4?.098:.05,.09,.037,steel);
-        if(scope)m.box(-.065,-.092,.039,.162,.048,.043,metal);
-    }
-    const c=Math.cos(item.face),s=Math.sin(item.face),data=m.data;
-    for(let i=start;i<m.n;i+=8){
-        const x=data[i],y=data[i+1];
-        data[i]=item.x+c*x-s*y;
-        data[i+1]=item.y+s*x+c*y;
-        data[i+2]+=slope?ground(data[i],data[i+1]):item.z;
-    }
-    if(item.rare){
-        const z=item.z+.25+.022*Math.sin(time*2);
-        m.ring(item.x,item.y,z,0,.058,.083,0xff9c26,4,22);
-        m.ring(item.x,item.y,z+.083,.058,0,.083,0xffed98,4,22);
-    }
-}
+import {droppedGun} from './world-weapons.js';
+export {droppedGun};
 
 function sheet(images){
     const canvas=document.createElement('canvas');
@@ -139,7 +109,7 @@ function visibility(){
     };
 }
 
-export function scenery(el,bazaar,maps,models){
+export function scenery(el,bazaar,maps,models,powder){
     const gl=el.getContext('webgl',{alpha:true,antialias:false,powerPreference:'high-performance'});
     if(!gl||!gl.getExtension('OES_standard_derivatives')||!gl.getExtension('OES_element_index_uint'))
         throw Error('WebGL is unavailable. Enable hardware acceleration in your browser.');
@@ -173,6 +143,7 @@ export function scenery(el,bazaar,maps,models){
     // The immutable buffers retain the mesh after the upload.
     const fixed=new Mesh(2600000,true),moving=new Mesh(960000);
     architecture(fixed,models);
+    const trace=surfaceGrid(fixed);
     const {sorted,chunks}=sectors(fixed),cull=visibility();
     const buildings=gl.createBuffer(),actors=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buildings);
@@ -249,8 +220,10 @@ export function scenery(el,bazaar,maps,models){
     gl.deleteFramebuffer(city.target);
     gl.deleteRenderbuffer(city.depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    return (game,face,fov,time)=>{
-        const p=game.view,angle=Math.atan(p.pitch||0);
+    const pass=effectPass(gl,link,vertex,gl.createBuffer(),bind,powder);
+    const flare=uniform('flare'),extraLight=uniform('extraLight');
+    function draw(game,face,fov,time,shake=0){
+        const p=game.view,angle=Math.atan(p.pitch||0)+shake;
         const dx=Math.cos(face),dy=Math.sin(face);
         const m=moving;
         m.n=0;
@@ -276,6 +249,7 @@ export function scenery(el,bazaar,maps,models){
             if(x*x+y*y<(item.rare?900:225))droppedGun(m,item,time);
         }
         const castCount=m.n/8;
+        if(game.effects)casings(m,game.effects,time,p);
         if(!game.dm)for(const s of sites){
             const glow=game.lit===s?0xff5323:0xffc451;
             m.ring(s.x,s.y,.016,.41,.29,.23,0x563048,8);
@@ -299,6 +273,11 @@ export function scenery(el,bazaar,maps,models){
             const strength=Math.round(201/(1+b.jump*4));
             m.flat(b.x-radius,b.y-radius,height+.021,radius*2,radius*2,strength<<16);
         }
+        for(const item of game.ground.items){
+            if(item.kind!=='gun'||dist(p,item)>10)continue;
+            const size=gear[item.id].slot===1?.115:.25;
+            m.flat(item.x-size,item.y-size,item.z+.019,size*2,size*2,0xac0000);
+        }
         const lx=Math.round(p.x*8)/8-12,ly=Math.round(p.y*8)/8-12;
         bind(actors,m.data.subarray(0,m.n));
         lightPass(local,lx,ly,24);
@@ -313,6 +292,24 @@ export function scenery(el,bazaar,maps,models){
         gl.uniform2f(tilt,Math.cos(angle),Math.sin(angle));
         gl.uniform2f(focal,1/fov,el.width/(el.height*fov));
         gl.uniform1f(clock,time);
+        gl.uniform4f(flare,0,0,0,0);
+        gl.uniform4f(extraLight,0,0,0,0);
+        let lights=0;
+        if(pref.lighting&&game.effects){
+            const bursts=game.effects.bursts;
+            for(let i=bursts.length-1;i>=0&&lights<2;i--){
+                const b=bursts[i],age=time-b.t;
+                if(age>.085)break;
+                const gain=b.power*pref.intensity*(pref.reduced?.006:.026)*(1-age/.085);
+                if(gain>0)gl.uniform4f(lights++?extraLight:flare,b.x,b.y,b.z,gain);
+            }
+        }
+        if(lights<2)for(const item of game.ground.items){
+            if(item.rare&&dist(item,p)<10){
+                gl.uniform4f(extraLight,item.x,item.y,item.z+.12,.66+.28*Math.sin(time*3.4));
+                break;
+            }
+        }
         gl.uniform1f(actor,1);
         gl.drawArrays(gl.TRIANGLES,0,solid);
         gl.uniform1f(actor,0);
@@ -346,5 +343,8 @@ export function scenery(el,bazaar,maps,models){
             gl.depthMask(true);
             gl.disable(gl.BLEND);
         }
-    };
+        if(game.effects)pass(m,game.effects,p,time,dx,dy,angle,fov,el.width/el.height);
+    }
+    draw.trace=trace;
+    return draw;
 }

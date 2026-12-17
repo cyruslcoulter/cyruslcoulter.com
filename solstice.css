@@ -8,7 +8,7 @@ button:hover,a:hover { color:var(--gold); }
 :focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
 h1,h2,p { margin:0; }
 body { overflow:hidden; }
-#arena.ready > :not(#sky,#scenery,#view,#radar) { display:none; }
+#arena.ready > :not(#sky,#scenery,#weapon,#view,#radar) { display:none; }
 #arena.ready #radar { top:78px; width:min(16vw,154px); }
 #supply { position:fixed; inset:0; pointer-events:none; background:linear-gradient(#210d2399,transparent 23%,transparent 59%,#190d2099 80%,#170e20f7); }
 #supply :is(nav,button) { pointer-events:auto; }
@@ -115,7 +115,7 @@ dialog .cta { width:100%; margin:18px 0 10px; }
 dialog a { display:block; text-align:center; padding:6px; font-size:.9rem; }
 #arena { position:fixed; inset:0; user-select:none; -webkit-user-select:none; touch-action:none; color:#fff6d6; font-weight:800; text-align:center; text-shadow:0 1px 4px #170c22; }
 #arena>* { position:absolute; pointer-events:none; }
-#sky,#scenery,#view { inset:0; width:100%; height:100%; }
+#sky,#scenery,#weapon,#view { inset:0; width:100%; height:100%; }
 #view { pointer-events:auto; cursor:crosshair; }
 #radar { top:14px; left:max(12px,env(safe-area-inset-left)); width:min(21vw,208px,35vh); border:2px solid #fff4d86e; border-radius:12px; }
 #score, #mission, #prompt { left:50%; transform:translateX(-50%); }
@@ -288,3 +288,30 @@ dialog a { display:block; text-align:center; padding:6px; font-size:.9rem; }
     .open #pregame { top:6px; left:32%; }
     #touch #run,#touch #duck { width:45px; height:45px; font-size:11px; }
 }
+
+#graphics { width:min(480px,94vw); max-height:91dvh; padding:22px; color:#fff7eb; background:#191722; border:1px solid #ffffff24; border-radius:18px; }
+#graphics h2 { margin:.2rem 0 1rem; }
+#graphics label { display:flex; align-items:center; min-height:43px; border-top:1px solid #fff1; gap:10px; font-size:14px; }
+#graphics :is(select,input) { margin-left:auto; min-width:0; }
+#graphics select { color:inherit; font:inherit; background:#322b3c; border-radius:6px; padding:5px 8px; border:1px solid #fff2; width:110px; }
+#graphics input[type=checkbox] { width:19px; height:19px; }
+#graphics output { color:var(--gold); min-width:39px; text-align:right; font-variant-numeric:tabular-nums; }
+#graphics footer { display:flex; justify-content:space-between; padding-top:14px; }
+#graphics footer button:last-child { background:var(--gold); color:#261a27; font-weight:800; padding-inline:26px; }
+#prompt[data-item] { display:flex; gap:12px; width:max-content; max-width:90vw; align-items:center; text-align:left; border:1px solid #ffce7059; background:#171523ed; padding:9px 14px; }
+#prompt[data-item] svg { width:76px; }
+#kitPreview svg, #rack svg, #prompt[data-item] svg, #pockets svg, #belt svg, #shop button svg, #wheel span svg {
+    background:radial-gradient(ellipse,#e5eafa38,transparent 72%);
+    filter:brightness(1.44) drop-shadow(0 0 1px #fff8);
+}
+#prompt[data-item] small { display:block; letter-spacing:.06em; font-size:.72em; margin-top:2px; }
+@media(max-width:500px){
+    #lobby .lobbyTools { padding:12px 7px; font-size:11px; }
+    #lobby .lobbyTools :is(a,button) { padding:7px; }
+    #graphics input[type=range] { width:30%; }
+}
+
+#graphics .fxHelp { color:#d1cbe0; font-size:.8rem; margin:-.42rem 0 .75rem; }
+#graphics .fxHelp a { text-decoration:underline; text-underline-offset:3px; }
+#prompt:not([data-item]) { top:73%; }
+#prompt[data-item] { top:69%; }
