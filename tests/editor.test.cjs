@@ -414,6 +414,8 @@ test('drag tiles into both desktop margins and preserve the phone layout', async
     for (const width of [1440, 1024, 390]) {
         await page.setViewportSize({ width, height: 810 });
         await page.waitForFunction(() => document.querySelector('#grid').clientWidth < innerWidth);
+        // CSS can resize the grid before ResizeObserver switches to the phone layout.
+        if (width === 390) await page.waitForSelector('#grid[data-mobile-layout]');
         const boxes = await page.locator('#grid > .tile').evaluateAll(cards =>
             cards.map(card => card.getBoundingClientRect().toJSON()));
         for (const [i, a] of boxes.entries()) {
@@ -423,7 +425,6 @@ test('drag tiles into both desktop margins and preserve the phone layout', async
             }
         }
     }
-    await page.waitForSelector('#grid[data-mobile-layout]');
     assert.equal(await page.locator('#grid > .tile').first().getAttribute('data-tile-id'), '2');
     assert.equal((await page.locator('[data-tile-id="2"]').boundingBox()).height, 316);
     await page.setViewportSize({ width: 1920, height: 810 });
