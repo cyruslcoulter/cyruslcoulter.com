@@ -168,14 +168,21 @@ export function modelArt(item){
             panel(end-12,end-11,side*13,-h-5,2,2,paint);
         }
     }
-    // Tone down flat fills with a deterministic dry-brush grain, once at load.
+    // Cache the sky sheen and wear on each model. Multiply only the opaque
+    // coverage so the sight picture stays clean against the world.
+    c.globalCompositeOperation='source-atop';
+    const wash=c.createLinearGradient(92,35,74,257);
+    wash.addColorStop(0,'#ffd08d33');wash.addColorStop(.47,'#8bb8ed0b');wash.addColorStop(1,'#1016285c');
+    c.fillStyle=wash;c.fillRect(0,0,420,360);
+    c.globalCompositeOperation='source-over';
     const bitmap=c.getImageData(0,0,image.width,image.height);
     let seed=id+1;
     for(let i=0;i<bitmap.data.length;i+=4){
         if(!bitmap.data[i+3])continue;
         seed=(Math.imul(seed,1664525)+1013904223)>>>0;
         const grain=(seed>>>28)-7;
-        for(let j=i;j<i+3;j++)bitmap.data[j]+=grain;
+        const rim=bitmap.data[i-840*4+3]===0||bitmap.data[i-1]===0;
+        for(let j=i;j<i+3;j++)bitmap.data[j]+=grain+(rim?46:0);
     }
     c.putImageData(bitmap,0,0);
     return {image,x:start,y:y0+start*.55};
