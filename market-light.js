@@ -45,6 +45,7 @@ uniform sampler2D atlas,props,baseMap,normalMap,occlusion,city,actors;
 uniform vec3 origin;
 uniform vec2 localView;
 uniform float clock,actor;
+uniform vec4 flare,extraLight;
 varying vec2 tex;
 varying vec3 color,point;
 varying float depth;
@@ -127,6 +128,7 @@ void main(){
     }else if(mat==21.){
         metal=.67;rough=.37;
     }else if(mat==22.)emission=.65;
+    else if(mat==25.)emission=.6+4.*pow(1.-abs(dot(N,V)),2.);
     // Linear-light Cook-Torrance BRDF. Trowelled walls catch broad light,
     // hardware and water reflect a tighter highlight.
     if(actor>.5&&mat==0.){
@@ -159,6 +161,9 @@ void main(){
         float edge=pow(1.-min(nv,1.),3.);
         radiance+=.19*diffuse+vec3(.046,.059,.084)*edge;
     }
+    vec3 f=flare.xyz-point,g=extraLight.xyz-point;
+    float pulse=flare.w*max(0.,1.-dot(f,f)*.49)+extraLight.w*max(0.,1.-dot(g,g)*.67);
+    radiance+=(diffuse+.08)*vec3(1.,.48,.13)*pulse;
     float haze=smoothstep(5.,52.,depth);
     vec3 outputColor=sqrt(aces(radiance*.88));
     gl_FragColor=vec4(mix(outputColor,vec3(.96,.73,.62),.63*haze),1.);

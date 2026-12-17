@@ -1,7 +1,9 @@
+import {loadArsenal} from './world-weapons.js';
 import {loadProps} from './market-props.js';
 import {scenery} from './market-renderer.js';
 import {stairs,ceiling,floor} from './districts.js';
-import {modelArt} from './models.js';
+import {preferences as pref} from './armory-settings.js';
+import {viewmodel} from './models.js';
 import {W,H,map,sites,visible,eye,clamp,gear,angle,dist,wrap} from './sunmarket.js';
 
 function canvas(w,h){
@@ -32,34 +34,17 @@ function skylineStrip(image){
     c.drawImage(image,0,0);
     return c.canvas;
 }
-function held(c,item,t,flash,art){
-    const model=art[item.id]??=modelArt(item);
-    c.save();
-    c.translate(0,flash*90);
-    c.rotate(-flash*.48);
-    if(item.slot===2&&flash)c.translate(-flash*900,120*flash);
-    if(flash>.02&&item.slot!==2){
-        c.save();
-        c.translate(model.x,model.y);
-        c.rotate(t*17);
-        for(let i=0;i<9;i++){
-            c.rotate(tau/9);
-            poly(c,i%2?'#ff912a':'#fff473',0,0,(i%2?490:250)*flash,-4,19,8);
-        }
-        disk(c,'#fffadd',0,0,14);
-        c.restore();
-    }
-    c.drawImage(model.image,0,0,420,360);
-    c.restore();
-}
 export async function renderer(display,radar){
     const surfaces=['limestone','patina','timber','sett'];
     const files=['panorama','bazaar',...surfaces,...surfaces.map(s=>s+'-normal')];
-    const [models,backdrop,bazaar,...maps]=await Promise.all([loadProps(),...files.map(texture)]);
+    const [[models,backdrop,bazaar,...maps],powder,fallback]=await Promise.all([
+        Promise.all([loadProps(),...files.map(texture)]),texture('powder'),texture('armory'),loadArsenal()
+    ]);
     const sky=document.getElementById('sky'),world=document.getElementById('scenery');
-    const scene=scenery(world,bazaar,maps,models);
+    const scene=scenery(world,bazaar,maps,models,powder);
     const c=display.getContext('2d'),m=radar.getContext('2d');
-    const art=[],skyline=skylineStrip(backdrop),bg=sky.getContext('2d');
+    const rig=viewmodel(document.getElementById('weapon'),backdrop);
+    const skyline=skylineStrip(backdrop),bg=sky.getContext('2d');
     let w,h,vignette,scale=1,slow=0,fast=0;
     // Scale just the 3D target under sustained pressure. Text, radar,
     // reticle and the cached foreground stay at their native resolution.
@@ -101,7 +86,22 @@ export async function renderer(display,radar){
         rect(bg,'#334c72',0,0,w,h);
         rect(bg,'#d57856',0,horizon-1,w,h*4);
         for(let i=-1;i<=1;i++)bg.drawImage(skyline,(skyline.width*i-sx)*w/sw,horizon-sh,skyline.width*w/sw+1,sh+1);
-        scene(g,face,fov,time);
+        const age=g.t-(player.shotAt??-1);
+        const shake=p===player&&age<.32?item.kick*Math.sin(age*33)*Math.exp(-age*12)*pref.shake*.00018:0;
+        scene(g,face+shake*.19,fov,time,shake);
+        rig?.draw(g,item,w,h,dt,scale);
+        // Reproject the barrel from the independently adjustable weapon FOV
+        // onto the world camera. Shot endpoints remain on the gameplay ray.
+        if(rig?.ready&&p===player&&item.cap){
+            const depth=item.slot===1?.31:.49;
+            const up=rig.muzzle.y*depth*fov*h/w,right=rig.muzzle.x*depth*fov;
+            const tilt=Math.atan(p.pitch||0),forward=depth*Math.cos(tilt)-up*Math.sin(tilt);
+            const tip=p.tip??={};
+            tip.x=p.x+forward*Math.cos(face)-right*Math.sin(face);
+            tip.y=p.y+forward*Math.sin(face)+right*Math.cos(face);
+            tip.z=eye(p)+depth*Math.sin(tilt)+up*Math.cos(tilt);
+            tip.id=item.id;tip.time=g.t;
+        }else if(p===player)p.tip=null;
         c.clearRect(0,0,w,h);
         for(const item of g.ground.items){
             if(!item.rare)continue;
@@ -135,20 +135,35 @@ export async function renderer(display,radar){
         c.save();
         c.translate(w/2,h/2);
         if(p===player&&p.hp){
-            if(zoom>1.7){
+            if(player.zoom&&item.scoped){
                 c.fillStyle='#150f21ed';c.beginPath();
                 c.rect(-w/2,-h/2,w,h);c.arc(0,0,Math.min(w,h)*.435,0,tau);c.fill('evenodd');
                 rect(c,'#211331ab',-w/2,-1,w,2);rect(c,'#211331ab',-1,-h/2,2,h);
             }else{
-                c.save();
-                const size=Math.min(h/560,w/370)*(p.zoom?1.1:1);
-                const sway=Math.sin(p.phase)*p.blend;
-                const rise=Math.min((h>w?312:268)*size,h*.49);
-                c.translate((p.zoom?10:w<h?6:64)*size+sway*size*6,h/2-rise-size*(Math.abs(sway)*7+Math.sin(g.t*2.6)*1.4));
-                c.scale(size,size);
-                if(p.refill){const amount=Math.sin(p.refill/item.load*Math.PI);c.translate(60*amount,125*amount);c.rotate(.61*amount);}
-                held(c,item,g.t,p.flash,art);
-                c.restore();
+                if(!rig||!rig.ready){
+                    // Also covers a slow or failed first-person model request.
+                    c.drawImage(fallback,item.id%4*360,(item.id>>2)*150,360,150,.05*w,.19*h,.39*w,.16*w);
+                }else if(rig.ready&&item.cap&&age<.43){
+                    const {x,y}=rig.muzzle;
+                    c.save();c.translate(x*w/2,-y*h/2);
+                    const n=p.shotNumber,variation=Math.abs(n*7+item.id)%5;
+                    const k=pref.intensity/100*item.flash*(pref.reduced?.39:1);
+                    const size=Math.min(h,w)*(.13+.03*Math.sin(n*13))*(.6+.7*k);
+                    if(age<.074&&k>0){
+                        c.save();c.rotate(n*2.4);
+                        c.globalCompositeOperation='lighter';
+                        c.globalAlpha=clamp(2*k*(1-age/.074),0,1);
+                        c.drawImage(powder,variation%4*256,(variation>>2)*256,256,256,-size/2,-size*.69,size,size);
+                        const glow=c.createRadialGradient(0,0,0,0,0,size*.45);
+                        glow.addColorStop(0,'#ffedac');glow.addColorStop(.31,'#ff8c2566');glow.addColorStop(1,'#ff6c0000');
+                        disk(c,glow,0,0,size*.45);
+                        c.restore();
+                    }
+                    const vapor=size*(.21+age);
+                    c.globalAlpha=.22*(1-age/.43)*item.flash;
+                    c.drawImage(powder,256,256,256,256,-vapor/2,-vapor/2-age*size,vapor,vapor);
+                    c.restore();
+                }
             }
             c.scale(ui,ui);
             const gap=5+p.bloom*160;
@@ -187,5 +202,7 @@ export async function renderer(display,radar){
         m.save();m.translate(p.x*s,p.y*s);m.rotate(p.face);
         poly(m,'#fff9',0,0,29,-23,29,23);poly(m,'white',9,0,-5,-6,-3,0,-5,6);m.restore();
     }
+    draw.rig=rig;
+    draw.trace=scene.trace;
     return draw;
 }

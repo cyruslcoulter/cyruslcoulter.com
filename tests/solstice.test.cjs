@@ -83,12 +83,12 @@ test('arcade feature opens on the map and supports touch controls and pause', as
         await page.locator('#wheel button span').nth(slot).tap();
         assert.equal(await page.locator('#shop button svg').count(), slot === 5 ? 4 : 3);
         if (slot !== 5) {
-            for (const shape of await page.locator('#shop path').evaluateAll(paths => paths.map(path => path.getAttribute('d')))) {
+            for (const shape of await page.locator('#shop svg:has(image)').evaluateAll(images => images.map(svg => svg.getAttribute('viewBox')))) {
                 silhouettes.add(shape);
             }
         }
     }
-    silhouettes.add(await page.locator('#belt span').filter({ hasText: 'Blade' }).locator('path').getAttribute('d'));
+    silhouettes.add(await page.locator('#belt span').filter({ hasText: 'Blade' }).locator('svg:has(image)').getAttribute('viewBox'));
     assert.equal(silhouettes.size, 16);
     await page.tap('button:has-text("Firefly")');
     assert.equal(await page.innerText('#cash'), '700');

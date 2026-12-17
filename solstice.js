@@ -4,9 +4,13 @@ import {Match,buySeconds,sides,sites,goal,gear,groups,charms,clamp,wrap,dist} fr
 import {profile,wheel} from './armory.js';
 import {Deathmatch} from './deathmatch.js';
 import {matchUI,clock} from './match-ui.js';
+import {settings} from './armory-settings.js';
+import {effects} from './armory-effects.js';
+import {armoryAudio} from './armory-audio.js';
 import {renderer} from './fresco.js';
 
 const $=id=>document.getElementById(id);
+settings($('graphics'));
 const keys=new Set(),pad={x:0,y:0};
 const fx={hit:0,hurt:0,kill:false,from:0};
 let touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
@@ -16,7 +20,7 @@ window.addEventListener('pointerdown',e=>{
     touch=e.pointerType==='touch';
     document.body.classList.toggle('touch',touch);
 },true);
-let game, mode='loading', draw, last, frame, sound=false, audio;
+let mixer,game, mode='loading', draw, last, frame, sound=false, audio;
 let shooting=false,using=false,pendingTake=null,notice='',until=0,feed=[],finger=null;
 let shopTimer,buyFrame,buyLeft,previousBuyTime;
 let verticalTap=0,queuedJump=false,ending=0;
@@ -52,6 +56,8 @@ $('sound').onclick=()=>{
     if(!window.AudioContext)return;
     audio??=new AudioContext();
     audio.resume();sound=!sound;
+    mixer??=armoryAudio(audio);
+    mixer.mute(!sound);
     $('sound').textContent=sound?'Sound on':'Sound off';
     $('lobbySound').textContent=$('sound').textContent;
     tone(650);
@@ -115,6 +121,12 @@ function showStock(group){
 function preview(){
     if(mode!=='spawn'&&mode!=='shop')return;
     draw(game,fx);
+    if(draw.rig&&!draw.rig.ready){
+        const current=game.me,id=current.slots[current.slot];
+        draw.rig.request(id).then(model=>{
+            if(model&&game?.me===current&&current.slots[current.slot]===id&&(mode==='spawn'||mode==='shop'))draw(game,fx);
+        });
+    }
 }
 function setShop(open){
     mode=open?'shop':'spawn';
@@ -170,11 +182,11 @@ function refreshHints(){
     if(returnMode==='pause')$('summary').textContent=objective();
     const key=keyName;
     if(game?.dm){
-        $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} loadout · ${key('scoreboard')} scores · ${key('reload')} refill · ${key('use')} pick up / respawn · ${key('cast')} item · ${key('pause')} pause`;
+        $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} loadout · ${key('scoreboard')} scores · ${key('reload')} refill · ${key('inspect')} inspect · ${key('use')} pick up / respawn · ${key('cast')} item · ${key('pause')} pause`;
         return;
     }
     $('buyKey').textContent=key('buy');
-    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} pick up / shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
+    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('inspect')} inspect · ${key('cycle')} cycle gear · ${key('use')} pick up / shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
 }
 const editor=keyEditor($('keyRows'),$('keyNote'),refreshHints);
 function renderPack(){
@@ -310,7 +322,7 @@ $('continue').onclick=()=>{
     $('panel').close();
     if(mode==='pause')return play();
     if(mode==='result'){
-        if(game.result.done)game=new Match(game.level);
+        if(game.result.done){const level=game.level;game.dispose();attach(new Match(level));}
         else game.prepare();
         window.scrollTo(0,0);
     }
@@ -343,7 +355,7 @@ function aim(dx,dy){
 }
 function focus(){
     const p=game.me;
-    if(p.hp&&!p.refill&&p.slot!==2)p.zoom=!p.zoom;
+    if(p.hp&&!p.refill&&p.slot!==2){p.inspectAt=null;p.zoom=!p.zoom;}
 }
 function swap(){
     let n=game.me.slot;
@@ -379,6 +391,7 @@ function flightKey(e){
 window.addEventListener('keydown',flightKey,true);
 window.addEventListener('keyup',flightKey,true);
 window.addEventListener('keydown',e=>{
+    if($('graphics').open)return;
     if(mode==='manage'&&!$('bindings').hidden&&editor.capture(e))return;
     if(e.ctrlKey||e.metaKey||(e.altKey&&mode!=='play'))return;
     const a=actionFor(e.code);
@@ -414,6 +427,7 @@ window.addEventListener('keydown',e=>{
     }
     if(a==='use'&&takeWeapon())keys.delete(a);
     if(a==='jump')queuedJump=true;
+    if(a==='inspect')game.inspect();
     if(a==='reload')game.reload();
     if(a==='cycle')swap();
     if(a==='cast')game.use();
@@ -499,9 +513,6 @@ $('swap').onclick=swap;
 function processEvents(){
     for(const e of game.events){
         switch(e.type){
-            case 'fire':tone(168+e.g.id*12,.13,'sawtooth');break;
-            case 'bot':tone(128,.07);break;
-            case 'reload':tone(400,.21);break;
             case 'hit':fx.hit=.16;fx.kill=e.kill;tone(e.kill?1200:720);break;
             case 'hurt':fx.hurt=.27;fx.from=e.from;tone(103,.17);break;
             case 'notice':notice=e.text;until=game.t+2;tone(920,.32);break;
@@ -572,6 +583,7 @@ function hud(){
     label('ammo',p.hp?(p.refill?'Refilling…':(game.dm?g.name+' · ':'')+g.role+'  '+ammo)+(p.charm!==null?'  ·  '+charms[p.charm].name:''):'');
     const near=shrine(p),drop=game.ground.nearby(p);
     let text=game.t<until?notice:'';
+    if(p.inspectAt!=null&&game.t-p.inspectAt<3.25)text='';
     if(g.cap&&!p.ammo[p.slot]&&!p.refill)text=p.reserve[p.slot]?'Refill '+(touch?'':'['+keyName('reload')+']'):'Swap gear '+(touch?'':'['+keyName('cycle')+']');
     if(drop){
         const gun=gear[drop.id];
@@ -582,7 +594,22 @@ function hud(){
         const tap=drop&&!p.charge?'Tap for '+gear[drop.id].name+'  ·  ':'';
         text=tap+hold+' · '+(game.team?'Extinguish ':'Light ')+near.id;
     }
-    label('prompt',p.hp?text:'');
+    const prompt=$('prompt');
+    if(p.hp&&drop){
+        const weapon=gear[drop.id],slot=game.flipped?1-weapon.slot:weapon.slot;
+        const replaced=gear[p.slots[slot]]?.name;
+        const detail=weapon.role+' · '+(replaced?'Replace '+replaced:'Empty slot');
+        const cached=text+detail+drop.uid;
+        if(prompt.dataset.item!==cached){
+            prompt.dataset.item=cached;
+            prompt.innerHTML=profile(weapon.modelId)+'<span><b></b><small></small></span>';
+            prompt.querySelector('b').textContent=text;
+            prompt.querySelector('small').textContent=detail+(near?' · '+drop.ammo+' / '+drop.reserve:'');
+        }
+    }else{
+        if(prompt.dataset.item){delete prompt.dataset.item;prompt.replaceChildren();}
+        label('prompt',p.hp?text:'');
+    }
     $('charm').hidden=p.charm===null;
     label('use',near?(drop?'E':'Hold E'):'Take');
     $('use').hidden=!near&&!drop;
@@ -639,6 +666,7 @@ function releaseMatch(){
     clearTimeout(shopTimer);
     resetControls();
     game?.dispose?.();
+    draw?.rig?.reset();
     game=null;
     speed=1;
     ending=0;
@@ -657,15 +685,23 @@ function mainMenu(focus){
     releaseMatch();
     ui.lobby(focus);
 }
+function attach(match){
+    game=match;
+    game.effects=effects(game,draw.trace,()=>mixer);
+    const p=game.me;
+    draw.rig?.request(p.slots[p.slot]).then(model=>{
+        if(model&&game===match)for(const id of p.slots)if(id!=null)draw.rig.request(id);
+    });
+}
 function launch(config){
     releaseMatch();
     ui.reset(config.mode!=='classic');
     if(config.mode==='classic'){
-        game=new Match($('level').value);
+        attach(new Match($('level').value));
         refreshHints();
         return spawn();
     }
-    game=new Deathmatch(config);
+    attach(new Deathmatch(config));
     refreshHints();
     notice=touch?'Drag to look · Hold Fire':keyName('buy')+' loadout · '+keyName('scoreboard')+' scores · '+keyName('inventory')+' inventory';
     until=4;

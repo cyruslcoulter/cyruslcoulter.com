@@ -1,4 +1,4 @@
-import {gear} from './weapons.js';
+import {gear,drawWeapon} from './weapons.js';
 import {feet,eye,visible,angle,wrap} from './market-physics.js';
 import {map,roofs,cell,ground,ledgeAt} from './districts.js';
 import {squared} from './bot-navigation.js';
@@ -35,7 +35,10 @@ export class GroundGear {
         }
         if(!Number.isFinite(z))return;
         const rare=power(gun);
-        const item={uid:++this.serial,kind:'gun',id,x,y,z,face:face+side*.4,rare,
+        // A rare item keeps its original identity through swaps and deaths.
+        const uid=rare?(p.heldIds[slot]??=++this.serial):++this.serial;
+        if(rare&&this.items.some(i=>i.rare&&(i.id===id||i.uid===uid)))return;
+        const item={uid,born:this.game.t,height:Math.max(.2,eye(p)-z-.14),kind:'gun',id,x,y,z,face:face+side*.4,rare,
             ammo:p.ammo[slot],reserve:p.reserve[slot],expires:rare?Infinity:this.game.t+35};
         this.items.push(item);
         if(this.items.length>72){
@@ -48,7 +51,14 @@ export class GroundGear {
         for(let slot=0;slot<p.slots.length;slot++)this.drop(p,slot,slot===0?-1:1);
     }
     tick(t){
-        for(let i=this.items.length-1;i>=0;i--)if(t>=this.items[i].expires)this.items.splice(i,1);
+        for(let i=this.items.length-1;i>=0;i--){
+            const item=this.items[i];
+            if(t>=item.expires)this.items.splice(i,1);
+            else if(!item.landed&&t-item.born>=Math.sqrt(item.height/4.9)){
+                item.landed=true;
+                this.game.effects?.sound('metal_heavy',item,.23);
+            }
+        }
     }
     nearby(p){
         if(!p.hp||!this.items.length)return null;
@@ -59,6 +69,7 @@ export class GroundGear {
             // Rank by horizontal and vertical screen angle so a gun at the
             // player's feet does not intercept one under the crosshair.
             const yaw=Math.abs(wrap(angle(p,item)-p.face));
+            if(yaw>1.05&&d>.24)continue;
             const tilt=Math.atan2(item.z+.07-eye(p),Math.sqrt(d));
             const cost=.12*d+yaw+Math.abs(tilt-Math.atan(p.pitch||0));
             if(cost<score&&visible(p,item,item.z+.14)){best=item;score=cost;}
@@ -79,13 +90,13 @@ export class GroundGear {
             const slot=p===this.game.me&&this.game.flipped?1-g.slot:g.slot;
             this.items.splice(i,1);
             this.drop(p,slot,-1);
+            p.heldIds[slot]=item.rare?item.uid:undefined;
             p.slots[slot]=item.id;
             p.ammo[slot]=item.ammo;
             p.reserve[slot]=item.reserve;
             p.slot=slot;
-            p.wait=Math.max(.24,p.wait);
-            p.zoom=false;
-            p.refill=p.bloom=0;
+            drawWeapon(p,g,this.game.t);
+            this.game.effects?.sound('switch',p,.38);
             if(p===this.game.me)this.game.emit('notice',{text:'Picked up '+g.name});
             return true;
         }
