@@ -1,3 +1,4 @@
+import {loadProps} from './market-props.js';
 import {scenery} from './market-renderer.js';
 import {stairs,ceiling,floor} from './districts.js';
 import {modelArt} from './models.js';
@@ -52,22 +53,44 @@ function held(c,item,t,flash,art){
     c.restore();
 }
 export async function renderer(display,radar){
-    const [backdrop,facades,paving]=await Promise.all(['panorama','facades','paving'].map(texture));
+    const surfaces=['limestone','patina','timber','sett'];
+    const files=['panorama','bazaar',...surfaces,...surfaces.map(s=>s+'-normal')];
+    const [models,backdrop,bazaar,...maps]=await Promise.all([loadProps(),...files.map(texture)]);
     const sky=document.getElementById('sky'),world=document.getElementById('scenery');
-    const scene=scenery(world,facades,paving);
+    const scene=scenery(world,bazaar,maps,models);
     const c=display.getContext('2d'),m=radar.getContext('2d');
     const art=[],skyline=skylineStrip(backdrop),bg=sky.getContext('2d');
-    let w,h,vignette;
+    let w,h,vignette,scale=1,slow=0,fast=0;
+    // Scale just the 3D target under sustained pressure. Text, radar,
+    // reticle and the cached foreground stay at their native resolution.
+    function resizeWorld(){
+        world.width=Math.round(w*scale);
+        world.height=Math.round(h*scale);
+    }
+    function adapt(dt){
+        if(!dt)return;
+        slow=dt>.029?slow+1:Math.max(0,slow-1);
+        fast=dt<.019?fast+1:Math.max(0,fast-4);
+        if(slow>=12&&scale>.55){
+            scale=Math.max(.55,scale-.15);
+        }else if(fast>=165&&scale<1){
+            scale=Math.min(1,scale+.075);
+        }else return;
+        resizeWorld();
+        slow=fast=0;
+    }
     function resize(){
-        const ratio=Math.min(devicePixelRatio,1600/innerWidth,1000/innerHeight);
-        w=display.width=sky.width=world.width=Math.floor(innerWidth*ratio);
-        h=display.height=sky.height=world.height=Math.floor(innerHeight*ratio);
+        const ratio=Math.min(devicePixelRatio,2560/innerWidth,1440/innerHeight);
+        w=display.width=sky.width=Math.floor(innerWidth*ratio);
+        h=display.height=sky.height=Math.floor(innerHeight*ratio);
+        resizeWorld();
         vignette=c.createRadialGradient(w/2,h/2,h*.23,w/2,h/2,Math.hypot(w,h)*.54);
-        vignette.addColorStop(0,'#35122b00');vignette.addColorStop(1,'#300c3699');
+        vignette.addColorStop(0,'#35122b00');vignette.addColorStop(1,'#160e2528');
     }
     resize();
     window.addEventListener('resize',resize);
-    function draw(g,fx,time=g.t){
+    function draw(g,fx,time=g.t,dt=0){
+        adapt(dt);
         const p=g.view,player=g.me,item=gear[player.slots[player.slot]];
         const zoom=p===player&&p.zoom?item.zoom:1;
         const fov=Math.min(.93,.69*w/h)/zoom;

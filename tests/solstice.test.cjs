@@ -67,7 +67,7 @@ test('arcade feature opens on the map and supports touch controls and pause', as
     page.setDefaultTimeout(6000);
     await page.route('**/*', route => {
         const file = new URL(route.request().url()).pathname.slice(1);
-        if (!/^[a-z-]+\.(html|js|css|svg|webp)$/.test(file)) return route.abort();
+        if (!/^[a-z-]+\.(html|js|css|svg|webp|bin)$/.test(file)) return route.abort();
         return route.fulfill({ path: join(__dirname, '..', file) });
     });
     await page.goto('https://localhost/arcade.html');
@@ -176,7 +176,7 @@ test('rebind, handle conflicts, reload one tab, check another tab, reset', async
     const ctx = await browser.newContext();
     await ctx.route('**/*', route => {
         const file = new URL(route.request().url()).pathname.slice(1);
-        if (!/^[a-z-]+\.(html|js|css|svg|webp)$/.test(file)) return route.abort();
+        if (!/^[a-z-]+\.(html|js|css|svg|webp|bin)$/.test(file)) return route.abort();
         return route.fulfill({ path: join(__dirname, '..', file) });
     });
     const page = await ctx.newPage();
@@ -297,7 +297,7 @@ test('keyboard, countdown, difficulty, automatic free flight and Alt descent in 
     page.setDefaultTimeout(12000);
     await page.route('**/*', async route=>{
         const file=new URL(route.request().url()).pathname.slice(1);
-        if(!/^[a-z-]+\.(html|js|css|svg|webp)$/.test(file))return route.abort();
+        if(!/^[a-z-]+\.(html|js|css|svg|webp|bin)$/.test(file))return route.abort();
         const path=join(__dirname,'..',file);
         if(file!=='solstice.js')return route.fulfill({path});
         const code=require('node:fs').readFileSync(path,'utf8');
@@ -338,15 +338,70 @@ test('keyboard, countdown, difficulty, automatic free flight and Alt descent in 
     await page.waitForSelector('#spectator');
     await page.waitForFunction(()=>sim.view.free&&sim.view.glide===0);
     const start=await page.evaluate(()=>sim.view.eye);
+    const idle=await page.evaluate(()=>[sim.view.x,sim.view.y,sim.view.pitch]);
     await page.keyboard.down('ShiftLeft');
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     await page.keyboard.up('ShiftLeft');
     assert.equal(await page.evaluate(()=>sim.view.eye),start);
     await page.keyboard.down('AltLeft');
     await page.waitForFunction(z=>sim.view.eye<z-.2,start);
+    assert.deepEqual(await page.evaluate(()=>[sim.view.x,sim.view.y,sim.view.pitch]),idle);
     await page.keyboard.up('AltLeft');
     await page.keyboard.down('Space');
     await page.waitForFunction(z=>sim.view.eye>z+.2,start);
     await page.keyboard.up('Space');
     assert.deepEqual(errors,[]);
+});
+
+test('stationary free flight descends independently of pitch or sprint',async()=>{
+    const {Match}=await rules;
+    const game=new Match();
+    game.hurt(game.units[5],game.me,200);
+    const view=game.view;
+    const {x,y,eye,pitch}=view;
+    game.fly(.1,{lift:-1});
+    assert.ok(view.eye<eye-.29);
+    assert.equal(view.glide,0);
+    const low=view.eye;
+    game.fly(.1,{sprint:true});
+    assert.deepEqual([view.x,view.y,view.eye,view.pitch],[x,y,low,pitch]);
+    game.fly(.1,{lift:1});
+    assert.ok(Math.abs(view.eye-eye)<.0001);
+});
+
+test('walking blocks at cover, jumping lands on it, stepping off falls and tall walls still block',async()=>{
+    const {Match,feet}=await rules;
+    for(const hz of [30,60,120]){
+        const g=new Match(),p=g.me;
+        Object.assign(p,{x:26.5,y:49.65,face:-Math.PI/2});
+        const walk=(y,n,jump=false)=>{
+            for(let i=0;i<Math.round(n*hz);i++)g.input(1/hz,{x:0,y,turn:0,tilt:0,jump:jump&&i===0});
+        };
+        walk(1,.5);
+        assert.ok(p.y>=49.17&&p.y<49.175+2.14/hz);
+        walk(1,.6,true);walk(0,.65);
+        assert.ok(p.y>48&&p.y<49);
+        assert.ok(Math.abs(feet(p)-1.04)<.001&&p.jump===0);
+        walk(1,.47);
+        assert.ok(p.y<47.82&&p.jump>0&&p.vertical<0);
+        walk(1,.57);
+        assert.equal(feet(p),0);
+        walk(1,1.2,true);
+        assert.ok(p.y>=46.17);
+    }
+});
+
+test('indoor crates, furniture, fountain rim and upper gallery sills support landings',async()=>{
+    const {Match,feet}=await rules;
+    for(const [x,y,face,frames,expected] of [
+        [7.5,35.5,-Math.PI/2,38,1.03],[18.5,25,Math.PI,30,1.94],
+        [9,20.79,-Math.PI/2,30,.645],[25.41,47.7,-Math.PI/2,42,.59],
+        [8.1,38.4,Math.PI/2,42,.442]
+    ]){
+        const g=new Match();
+        Object.assign(g.me,{x,y,face});
+        for(let i=0;i<90;i++)g.input(1/60,{x:0,y:i<frames?1:0,turn:0,tilt:0,jump:i===0});
+        assert.ok(Math.abs(feet(g.me)-expected)<.001,`${x},${y} landed at ${feet(g.me)}`);
+        assert.equal(g.me.jump,0);
+    }
 });

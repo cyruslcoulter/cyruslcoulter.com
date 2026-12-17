@@ -1,4 +1,4 @@
-import {W,H,map,roofs,ceiling,cell,ground,groundAt,adjacent,paths,sites} from './districts.js';
+import {W,H,map,roofs,ceiling,cell,ground,groundAt,ledgeAt,adjacent,paths,sites} from './districts.js';
 export {W,H,map,sites};
 export const roundSeconds=115, shrineSeconds=45;
 export const buySeconds=round=>round===1||round===4?45:30;
@@ -16,7 +16,7 @@ const key=p=>cell(p.x,p.y);
 const rand=()=>Math.random()-.5;
 export const sides=['Sun','Moon'];
 export const goal=['Hold E at A or B to light a shrine. Protect it until sunrise.','Guard A and B. Hold E at a lit shrine to extinguish it.'];
-export const feet=p=>groundAt(p)+(p.jump||0);
+export const feet=p=>groundAt(p)+(p.jump||0)+(p.perch||0);
 export const eye=p=>p.eye??(feet(p)+.79-(p.duck||0)*.31);
 
 // Traverse only the cells between the two entities. Test the entire vertical
@@ -49,6 +49,48 @@ export function move(p,dx,dy){
     if(free(p.x,p.y+dy))p.y+=dy;
 }
 
+// Resolve the player's feet independently of the navigation grid. Only short
+// props, the rim of the fountain and balcony sills support a landing.
+function support(x,y){
+    const i=cell(x,y);
+    if(map[i]===4&&Math.hypot(x-9,y-19)<.45)return Infinity;
+    if(map[i]===2||map[i]===4||roofs[i]===Math.fround(1.94))return roofs[i];
+    return Infinity;
+}
+function locomotion(p,dt,dx,dy,jump){
+    let z=feet(p),air=!!p.jump;
+    if(jump&&!p.jumpHeld&&!air){p.vertical=4.95;air=true;p.zoom=false;}
+    p.jumpHeld=!!jump;
+    let vz=p.vertical-9.8*dt;
+    let next=z+(vz+p.vertical)*dt*.5;
+    const clearance=.965-p.duck*.27;
+    // Test a footprint so the player can step off a crate without snapping
+    // down or phasing into its side.
+    function bounds(x,y){
+        let low=0,high=Infinity;
+        for(const a of [x-.175,x+.175])for(const b of [y-.175,y+.175]){
+            const k=cell(a,b);
+            if(ceiling[k])high=Math.min(high,ceiling[k]-clearance-.025);
+            if(map[k])low=Math.max(low,support(a,b));
+            else low=Math.max(low,ground(a,b)-.06,ledgeAt(a,b));
+        }
+        return [Math.max(ground(x,y),low),high];
+    }
+    function free(x,y){
+        const [low,high]=bounds(x,y);
+        return low<=Math.max(z,next)+(air?.012:.08)&&z<=high+.01;
+    }
+    if(free(p.x+dx,p.y))p.x+=dx;
+    if(free(p.x,p.y+dy))p.y+=dy;
+    const [low,high]=bounds(p.x,p.y);
+    if(!Number.isFinite(low))return;
+    if(next>high){next=high;vz=Math.min(vz,0);}
+    if(next<=low||(!air&&z-low<=.09)){
+        p.jump=0;p.vertical=0;p.perch=low-groundAt(p);
+    }else{
+        p.jump=next-groundAt(p);p.vertical=vz;p.perch=0;
+    }
+}
 // Breadth-first distance fields shared by every courier with the same destination.
 const fields=new Map(), neighbors=[-W,1,W,-1];
 function route(p,target){
@@ -138,7 +180,7 @@ export class Match {
             const x=30.5+[0,-1.22,1.12,-3,3][i];
             const y=(team?3.5:48.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
             return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
-                jump:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,think:0,target:null,spot:0,flash:0,
+                jump:0,perch:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,think:0,target:null,spot:0,flash:0,
                 heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
                 decision:0,bias:0,pace:1.22,action:'travel',scan:0,
                 via:Math.random()<.53?paths[Math.floor(Math.random()*paths.length)]:null,
@@ -280,16 +322,11 @@ export class Match {
         p.face=wrap(p.face+input.turn*dt*(p.zoom?1.05:2.5));
         p.pitch=clamp(p.pitch+input.tilt*dt,-.52,.52);
         p.duck+=(Number(!!input.crouch)-p.duck)*(1-Math.exp(-16*dt));
-        if(input.jump&&!p.jump&&!p.jumpHeld){p.vertical=3.15;p.zoom=false;}
-        p.jumpHeld=!!input.jump;
-        p.vertical-=9.8*dt;
-        p.jump=Math.max(0,p.jump+p.vertical*dt);
-        if(!p.jump)p.vertical=0;
         p.sprinting=!!input.sprint&&!input.crouch&&!p.zoom;
         const speed=input.crouch?1.04:p.zoom?1.42:p.sprinting?3.48:2.14;
         const factor=dt*speed/Math.max(1,Math.hypot(input.x,input.y));
         const c=Math.cos(p.face),s=Math.sin(p.face);
-        move(p,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor);
+        locomotion(p,dt,(c*input.y-s*input.x)*factor,(s*input.y+c*input.x)*factor,input.jump);
         const moving=Math.hypot(input.x,input.y)>.1;
         p.bloom=Math.max(0,p.bloom-dt*.076);
         if(p.refill){
@@ -393,15 +430,16 @@ export class Match {
         const c=Math.cos(cam.face),s=Math.sin(cam.face);
         cam.x=clamp(cam.x+(c*fwd-s*right)*scale,1.02,W-1.02);
         cam.y=clamp(cam.y+(s*fwd+c*right)*scale,1.02,H-1.02);
+        // Vertical flight works even when both horizontal axes are idle.
         const rise=Math.min(dt,cam.glide);
         cam.glide=input.lift?0:Math.max(0,cam.glide-dt);
         const eye=clamp(cam.eye+(input.lift?input.lift*dt*3:rise*1.45),.18,12);
-        cam.pitch=clamp(cam.pitch-(eye-cam.eye)*.14,-1.25,.52);
+        if(!input.lift)cam.pitch=clamp(cam.pitch-(eye-cam.eye)*.14,-1.25,.52);
         cam.eye=eye;
     }
     interact(p,dt,using){
         const site=this.lit||sites.find(s=>dist(s,p)<1.62);
-        if(!using||!site||p.jump||dist(site,p)>=1.62||p.team!==(this.lit?1:0)){
+        if(!using||!site||p.jump||feet(p)>.4||dist(site,p)>=1.62||p.team!==(this.lit?1:0)){
             p.charge=0;return;
         }
         p.charge+=dt/(this.lit?5:3);

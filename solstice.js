@@ -17,7 +17,7 @@ window.addEventListener('pointerdown',e=>{
 let game=new Match(), mode='loading', draw, last, frame, sound=false, audio;
 let shooting=false,using=false,notice='',until=0,feed=[],finger=null;
 let shopTimer,buyFrame,buyLeft,previousBuyTime;
-let queuedJump=false,ending=0;
+let verticalTap=0,queuedJump=false,ending=0;
 function buyTimer(now){
     if(mode==='spawn'||mode==='shop'){
         if(!document.hidden)buyLeft=Math.max(0,buyLeft-Math.max(0,now-previousBuyTime)/1000);
@@ -233,7 +233,7 @@ for(const id of ['rise','lower']){
 }
 function spectatorHUD(){
     const free=game.view.free;
-    const title=free?'Free flight':'Following '+game.view.name;
+    const title=free?'Free flight · '+game.view.eye.toFixed(1):'Following '+game.view.name;
     label('observerTitle',title+(!touch&&free?' · '+keyName('jump')+' up / '+keyName('crouch')+' down':''));
     label('watch',(touch?'':keyName('watch')+' · ')+(free?'Follow':'Fly'));
     label('next',(touch?'':keyName('next')+' · ')+'Next');
@@ -243,7 +243,7 @@ function spectatorHUD(){
 }
 
 function resetControls(){
-    keys.clear();queuedJump=false;
+    keys.clear();queuedJump=false;verticalTap=0;
     for(const id of ['run','duck'])$(id).setAttribute('aria-pressed','false');
     shooting=false;using=false;finger=null;
     pad.x=pad.y=0;
@@ -341,6 +341,22 @@ document.addEventListener('pointerlockchange',()=>{
 window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 window.addEventListener('pagehide',pause);
+// Capture the modifier itself before the browser can use it to focus
+// its menus. Don't rely on a movement event to report the Alt modifier.
+function flightKey(e){
+    if(mode!=='play'||game.result||e.ctrlKey||e.metaKey)return;
+    const a=actionFor(e.code|| (e.key==='Alt'?'AltLeft':''));
+    if(a!=='crouch'&&(a!=='jump'||game.me.hp))return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(e.type==='keyup')keys.delete(a);
+    else if(!e.repeat){
+        keys.add(a);
+        if(!game.me.hp)verticalTap=a==='crouch'?-1:1;
+    }
+}
+window.addEventListener('keydown',flightKey,true);
+window.addEventListener('keyup',flightKey,true);
 window.addEventListener('keydown',e=>{
     if(mode==='manage'&&!$('bindings').hidden&&editor.capture(e))return;
     if(e.ctrlKey||e.metaKey||(e.altKey&&mode!=='play'))return;
@@ -515,10 +531,17 @@ function tick(now){
     fx.hurt=Math.max(0,fx.hurt-dt);fx.hit=Math.max(0,fx.hit-dt);
     const key=k=>Number(keys.has(k));
     const input={x:key('right')-key('left')+pad.x,y:key('forward')-key('back')+pad.y,
-        turn:key('turnRight')-key('turnLeft'),tilt:key('up')-key('down'),lift:key('rise')+key('jump')-key('lower')-key('crouch'),
+        turn:key('turnRight')-key('turnLeft'),tilt:key('up')-key('down'),lift:clamp(key('rise')+key('jump')-key('lower')-key('crouch'),-1,1),
         jump:queuedJump||keys.has('jump'),crouch:keys.has('crouch'),sprint:keys.has('sprint'),
         fire:shooting||keys.has('fire'),use:using||keys.has('use')};
-    if(!game.me.hp)game.fly(dt/speed,input);
+    if(!game.me.hp){
+        if(verticalTap&&!input.lift&&game.view.free){
+            game.view.eye=clamp(game.view.eye+verticalTap*.14,.18,12);
+            game.view.glide=0;
+        }
+        verticalTap=0;
+        game.fly(realDt,input);
+    }
     while(dt>0&&!game.result){
         const t=Math.min(dt,1/60);
         game.step(t,input);
@@ -527,7 +550,7 @@ function tick(now){
     if(realDt>0)queuedJump=false;
     processEvents();
     if(game.result)ending+=realDt;
-    draw(game,fx,game.t+ending);
+    draw(game,fx,game.t+ending,realDt);
     hud();
     if(game.result&&ending>=.92){
         const {won,why,done}=game.result;

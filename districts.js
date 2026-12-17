@@ -102,7 +102,7 @@ for(const [x,y] of [[47,16],[50,17],[53,16],[48,23],[52,23],[54,20],[8,23],[6,20
     block(x,y,1,1,1.15,6,3);
     trees.push({x:x+.5,y:y+.5});
 }
-block(8,18,2,2,1.05,7,4);
+block(8,18,2,2,.645,7,4);
 for(const [x,y,w,color] of [[27,39,7,0],[2,31,6,1],[9,15,6,1],[48,9,6,0],[26,14,7,0],[46,31,7,1]]){
     awnings.push({x,y,w,color});
 }
@@ -113,3 +113,40 @@ export function ground(x,y){
 export const groundAt=p=>ground(p.x,p.y);
 export function adjacent(k,j){return !map[j]&&Math.abs(floor[j]-floor[k])<.34;}
 export const paths=[[9,36],[51,36],[19,25],[41,25],[28,23],[33,24],[7,25],[53,27]].map(([x,y])=>({x:x+.5,y:y+.5}));
+
+// Bounds for small, climbable props share their centers with the art pass.
+// Keep the coarse navigation graph separate from the player footprint.
+const pi=Math.PI;
+export const stalls=[[24.5,46.17,0],[36.5,46.18,0],[22.3,8.17,0],[47.6,15.18,0],[14,41.81,pi],[5.2,14.18,0]];
+export const carts=[[10.95,24.88,pi/2],[44.91,21.05,pi/2],[37.07,30.4,pi/2],[20.93,37.1,pi/2]];
+export const benches=[[31.5,51.88,0],[9.5,1.14,pi],[3.6,24.14,0],[14,16.91,pi],[55.93,38.5,pi/2],[28.08,42.8,pi/2],[32.93,44,pi/2]];
+
+const ledges=new Map();
+function ledge(x,y,w,d,top){
+    const box={x,y,w:w/2,d:d/2,top};
+    for(let i=Math.floor(x-w/2);i<=x+w/2;i++)for(let j=Math.floor(y-d/2);j<=y+d/2;j++){
+        const k=cell(i,j);
+        if(!ledges.has(k))ledges.set(k,[]);
+        ledges.get(k).push(box);
+    }
+}
+for(const [x,y] of stalls){
+    ledge(x,y,1.22,.61,Infinity);
+    ledge(x+.91,y,.44,.44,.59);
+    ledge(x-.82,y,.36,.33,.46);
+}
+for(const [x,y] of carts)ledge(x,y,.58,1.74,Infinity);
+for(const [x,y,r] of benches)ledge(x,y,r===pi/2?.27:1.4,r===pi/2?1.4:.27,.27);
+for(const {x,y} of halls){
+    ledge(x+5.2,y+1.04,1.81,.44,1.042);
+    ledge(x+2.06,y+6.91,1.5,.58,.442);
+    ledge(x+1.28,y+6.5,.3,.3,.31);
+}
+export function ledgeAt(x,y){
+    let height=0;
+    const boxes=ledges.get(cell(x,y));
+    if(boxes)for(const b of boxes){
+        if(Math.abs(x-b.x)<b.w&&Math.abs(y-b.y)<b.d)height=Math.max(height,b.top);
+    }
+    return height;
+}
