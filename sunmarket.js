@@ -140,16 +140,22 @@ export const gear=[
     ['Atlas',3050,40,.16,54,.037,1,1.36,2.6],
     ['Gale',0,68,.44,0,0,1,1,0],
 ].map(([name,cost,power,delay,cap,spread,rays,zoom,load],id)=>({
-    name,role:roles[id],cost,power,delay,cap,spread,rays,zoom,load,id,group:Math.floor(id/3),slot:id<3?1:id===15?2:0
+    name,source:'standard',role:roles[id],cost,power,delay,cap,spread,rays,zoom,load,id,group:Math.floor(id/3),slot:id<3?1:id===15?2:0
 }));
 export const charms=[
     ['Smoke',300,'Hide in mist for 5s'],
     ['Radar',400,'Reveal rivals for 6s'],
     ['Health kit',500,'Restore 45 health'],
-];
-const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
+].map(([name,cost,info],id)=>({name,cost,info,id,source:'standard'}));
+export const calls=['You','Ibis','Lark','Swift','Wren','Rook','Ash','Coral','Moth','Kite'];
+export function participant(id,name,team,x,y){
+    return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
+        jump:0,perch:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,think:0,target:null,spot:0,flash:0,
+        heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
+        decision:0,bias:0,pace:1.22,action:'travel',scan:0};
+}
 export class Match {
-    constructor(level="Normal"){
+    constructor(level="Normal",roundBased=true){
         this.level=level;
         this.flipped=false;
         this.wins=[0,0];
@@ -158,7 +164,7 @@ export class Match {
         this.kos=0;
         this.deaths=0;
         this.events=[];
-        this.prepare();
+        if(roundBased)this.prepare();
     }
     prepare(){
         this.round++;
@@ -179,10 +185,7 @@ export class Match {
             // Two couriers lead each squad into the street, clear of the central sightline.
             const x=30.5+[0,-1.22,1.12,-3,3][i];
             const y=(team?3.5:48.5)+(team?1:-1)*[0,1.94,1.69,-1,-1][i];
-            return {id,team,x,y,name,face:team?Math.PI/2:-Math.PI/2,hp:100,shield:0,wait:0,
-                jump:0,perch:0,vertical:0,duck:0,fallAt:null,dirX:0,dirY:0,charge:0,hit:0,think:0,target:null,spot:0,flash:0,
-                heading:team?Math.PI/2:-Math.PI/2,phase:Math.random()*Math.PI*2,blend:0,
-                decision:0,bias:0,pace:1.22,action:'travel',scan:0,
+            return {...participant(id,name,team,x,y),
                 via:Math.random()<.53?paths[Math.floor(Math.random()*paths.length)]:null,
                 site:team?sites[(i+this.guardOffset)%2]:i===this.scout?sites[1-sites.indexOf(this.plan)]:this.plan};
         });
@@ -199,11 +202,10 @@ export class Match {
         this.base={slots:[...p.slots],shield:p.shield,charm:p.charm};
         this.equip();
     }
-    equip(){
-        const p=this.me;
+    equip(p=this.me){
         p.ammo=p.slots.map(id=>gear[id]?.cap||0);
         p.reserve=p.ammo.map(n=>n*4);
-        const main=Number(this.flipped);
+        const main=Number(p===this.me&&this.flipped);
         p.slot=p.slots[main]===null?1-main:main;
     }
     swapSlots(){
@@ -217,13 +219,14 @@ export class Match {
         const p=this.me;
         const next={slots:[...p.slots],shield:p.shield,charm:p.charm};
         if(type==='gear'){
-            if(!gear[id]||gear[id].slot===2)return false;
+            if(gear[id]?.source!=='standard'||gear[id].slot===2)return false;
             const s=this.flipped?1-gear[id].slot:gear[id].slot;
             next.slots[s]=next.slots[s]===id?this.base.slots[s]:id;
         }else if(type==='shield') next.shield=p.shield===50?this.base.shield:50;
-        else next.charm=p.charm===id?this.base.charm:id;
+        else if(type==='charm'&&charms[id]?.source==='standard')next.charm=p.charm===id?this.base.charm:id;
+        else return false;
         let cost=next.shield!==this.base.shield?450:0;
-        if(next.charm!==this.base.charm) cost+=charms[next.charm][1];
+        if(next.charm!==this.base.charm) cost+=charms[next.charm].cost;
         next.slots.forEach((n,i)=>{if(n!==this.base.slots[i])cost+=gear[n].cost;});
         if(cost>this.budget) return false;
         Object.assign(p,next);
@@ -261,7 +264,7 @@ export class Match {
         if(p.charm===0) this.cloud={x:p.x,y:p.y,z:groundAt(p),end:this.t+5};
         if(p.charm===1) this.ping=6;
         if(p.charm===2) p.hp=Math.min(100,p.hp+45);
-        this.emit('notice',{text:charms[p.charm][2]});
+        this.emit('notice',{text:charms[p.charm].info});
         p.charm=null;
     }
     clear(a,b){
@@ -273,7 +276,7 @@ export class Match {
         }
         return true;
     }
-    hurt(a,b,dmg){
+    hurt(a,b,dmg,head=false){
         if(b.hp<=0) return;
         const absorb=Math.min(b.shield,Math.ceil(dmg*.6));
         b.shield-=absorb;
@@ -286,15 +289,17 @@ export class Match {
             b.fallSide=Math.random()<.5?-1:1;
             b.hit=b.flash=b.charge=0;
             b.target=null;
-            if(a===this.me){this.kos++;this.cash+=250;}
+            if(a===this.me){this.kos++;if(!this.dm)this.cash+=250;}
             if(b===this.me){this.deaths++;b.zoom=false;this.freeCamera();}
-            this.emit('ko',{a,b});
+            this.emit('ko',{a,b,head,weapon:this.dm?gear[a.slots[a.slot]].name:null});
         }
     }
+    attack(){} // Mode hook for actual attacks, including misses.
     fire(moving){
         const p=this.me,s=p.slot,g=gear[p.slots[s]];
-        if(p.wait||p.refill) return;
+        if(!p.hp||this.result||p.wait||p.refill) return;
         if(g.cap&&!p.ammo[s]) return this.reload();
+        this.attack(p);
         if(g.cap) p.ammo[s]--;
         p.wait=g.delay;
         p.flash=.12;
@@ -313,9 +318,14 @@ export class Match {
                 if(z<=0||z>=closest||Math.abs(x*dy-y*dx)>(s===2 ? .52 : .29)||h<0||h>.99||!visible(p,b,feet(b)+h)) continue;
                 hit=b; closest=z; high=h>.76;
             }
-            if(hit) hits.set(hit,(hits.get(hit)||0)+Math.round(g.power*(high?1.65:1)));
+            if(hit){
+                const record=hits.get(hit)||{damage:0,head:false};
+                record.damage+=Math.round(g.power*(high?1.65:1));
+                record.head||=high;
+                hits.set(hit,record);
+            }
         }
-        for(const [b,dmg] of hits) this.hurt(p,b,dmg);
+        for(const [b,hit] of hits) this.hurt(p,b,hit.damage,hit.head);
     }
     input(dt,input){
         const p=this.me;
@@ -339,8 +349,13 @@ export class Match {
         }
         if(input.fire&&!input.use) this.fire(moving);
     }
+    botAttack(p,foe,skill){
+        p.wait=skill.delay+Math.random()*.28;
+        p.flash=.13; p.spot=1.3;
+        if(Math.random()<skill.chance-dist(p,foe)*.016) this.hurt(p,foe,14+Math.floor(Math.random()*14));
+    }
     bot(p,dt){
-        const skill=difficulties[p.team===this.team?'Normal':this.level];
+        const skill=difficulties[p.skill||(p.team===this.team?'Normal':this.level)];
         p.think-=dt;
         p.decision-=dt;
         const urgent=!!this.lit&&p.team===1&&this.time<11;
@@ -370,7 +385,7 @@ export class Match {
                 p.action=choices[Math.floor(Math.random()*choices.length)];
             }else{
                 p.action='travel';
-                if(!this.lit&&this.t>36&&this.time>32&&!p.charge&&Math.random()<(p.team ? .07:.025)){
+                if(!this.dm&&!this.lit&&this.t>36&&this.time>32&&!p.charge&&Math.random()<(p.team ? .07:.025)){
                     p.site=sites[1-sites.indexOf(p.site)];
                     p.via=null;
                 }
@@ -381,10 +396,8 @@ export class Match {
         if(seeing&&!urgent){
             p.face=angle(p,foe);
             if(p.wait===0){
-                p.wait=skill.delay+Math.random()*.28;
-                p.flash=.13; p.spot=1.3;
-                if(Math.random()<skill.chance-dist(p,foe)*.016) this.hurt(p,foe,14+Math.floor(Math.random()*14));
-                if(dist(this.view,p)<11)this.emit('bot');
+                this.botAttack(p,foe,skill);
+                if(p.flash&&dist(this.view,p)<11)this.emit('bot');
             }
             if(!near){
                 const side=Number(p.action==='right')-Number(p.action==='left');
@@ -457,6 +470,11 @@ export class Match {
     step(dt,input){
         if(this.result) return;
         this.t+=dt; this.time-=dt;
+        this.advance(dt,input);
+        if(this.result)return;
+        this.checkRound();
+    }
+    advance(dt,input){
         if(this.cloud?.end<=this.t) this.cloud=null;
         this.ping=Math.max(0,this.ping-dt);
         for(const p of this.units){
@@ -484,10 +502,12 @@ export class Match {
             }
             p.blend+=(Math.min(1,travel/(dt*.8||1))-p.blend)*(1-Math.exp(-dt*14));
             p.heading=wrap(p.heading+wrap(p.face-p.heading)*(1-Math.exp(-dt*10)));
-            this.interact(p,dt,p===this.me?input.use:!p.target?.hp||!!(this.lit&&this.time<7));
+            if(!this.dm)this.interact(p,dt,p===this.me?input.use:!p.target?.hp||!!(this.lit&&this.time<7));
             if(this.result) return;
         }
         if(!this.me.hp&&!this.view.free&&!this.view.hp)this.freeCamera();
+    }
+    checkRound(){
         if(!this.units.some(p=>p.hp&&p.team===1)) this.finish(0,'Moon team eliminated');
         else if(!this.lit&&!this.units.some(p=>p.hp&&p.team===0)) this.finish(1,'Sun team eliminated');
         else if(this.time<=0) this.finish(this.lit?0:1,this.lit?'Sunrise':'Shrines defended');

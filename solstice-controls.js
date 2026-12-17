@@ -3,8 +3,8 @@ const actions={
     turnLeft:['Look left','ArrowLeft'],turnRight:['Look right','ArrowRight'],up:['Look up','ArrowUp'],down:['Look down','ArrowDown'],
     primary:['Primary','Digit1'],secondary:['Secondary','Digit2'],blade:['Blade','Digit3'],cycle:['Cycle gear','KeyQ'],
     jump:['Jump / fly up','Space'],crouch:['Crouch / fly down','AltLeft'],sprint:['Sprint / fly faster','ShiftLeft'],
-    fire:['Fire','Enter'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Use shrine','KeyE'],
-    buy:['Buy','KeyB'],inventory:['Inventory','Tab'],pause:['Pause','Escape'],
+    fire:['Fire','Enter'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Use shrine / respawn','KeyE'],
+    buy:['Buy / loadout','KeyB'],scoreboard:['Scoreboard','KeyG'],inventory:['Inventory','Tab'],pause:['Pause','Escape'],
     watch:['Free / follow','KeyV'],next:['Next player','KeyN'],fast:['Spectator speed','KeyT']
 };
 const storageKey='solstice.controls.v2';
@@ -13,6 +13,9 @@ let bindings=defaults(), pending=null;
 const allowed=/^(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Space|Escape|AltLeft|Shift(Left|Right)|Enter|Tab|Backquote|Bracket(Left|Right)|Backslash|Slash|Period|Comma|Semicolon|Quote|Minus|Equal|Numpad[0-9])$/;
 try{
     const saved=JSON.parse(sessionStorage.getItem(storageKey));
+    if(saved&&!saved.scoreboard){
+        saved.scoreboard=[...'GHJLKUIOPXCVBNM'].map(c=>'Key'+c).find(k=>!Object.values(saved).includes(k));
+    }
     if(saved&&Object.keys(actions).every(k=>typeof saved[k]==='string'&&allowed.test(saved[k]))){
         const candidate=Object.fromEntries(Object.keys(actions).map(k=>[k,saved[k]]));
         if(new Set(Object.values(candidate)).size===Object.keys(actions).length)bindings=candidate;

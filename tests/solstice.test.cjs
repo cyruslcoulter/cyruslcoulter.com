@@ -72,6 +72,8 @@ test('arcade feature opens on the map and supports touch controls and pause', as
     });
     await page.goto('https://localhost/arcade.html');
     await page.tap('.feature');
+    await page.tap('[data-mode=classic]');
+    await page.tap('#deploy');
     await page.waitForSelector('#buy');
     assert.ok(await page.isVisible('#view'));
     assert.ok(await page.isHidden('#store'));
@@ -182,12 +184,14 @@ test('rebind, handle conflicts, reload one tab, check another tab, reset', async
     const page = await ctx.newPage();
     page.setDefaultTimeout(10000);
     await page.goto('https://localhost/solstice.html');
-    await page.click('#binding');
+    await page.click('#lobbyKeys');
     await page.click('[data-action="inventory"]');
     await page.keyboard.press('w');
     assert.match(await page.innerText('#keyNote'), /assigned/);
     await page.keyboard.press('k');
     await page.reload();
+    await page.click('[data-mode=classic]');
+    await page.click('#deploy');
     await page.waitForSelector('#items');
     await page.keyboard.press('k');
     await page.waitForSelector('#loadout');
@@ -196,7 +200,7 @@ test('rebind, handle conflicts, reload one tab, check another tab, reset', async
     await page.click('#done');
     const other = await ctx.newPage();
     await other.goto('https://localhost/solstice.html');
-    await other.click('#binding');
+    await other.click('#lobbyKeys');
     assert.equal(await other.innerText('[data-action="inventory"] kbd'), 'Tab');
     await other.close();
     await page.click('#binding');
@@ -302,9 +306,11 @@ test('keyboard, countdown, difficulty, automatic free flight and Alt descent in 
         if(file!=='solstice.js')return route.fulfill({path});
         const code=require('node:fs').readFileSync(path,'utf8');
         return route.fulfill({contentType:'text/javascript',body:code+
-            '\nwindow.sim=game;window.skipTime=()=>{previousBuyTime-=46000;};'});
+            '\nObject.defineProperty(window,"sim",{get:()=>game});window.skipTime=()=>{previousBuyTime-=46000;};'});
     });
     await page.goto('https://localhost/solstice.html');
+    await page.click('[data-mode=classic]');
+    await page.click('#deploy');
     await page.selectOption('#level','Expert');
     assert.equal(await page.evaluate(()=>sim.level),'Expert');
     await page.keyboard.press('Tab');

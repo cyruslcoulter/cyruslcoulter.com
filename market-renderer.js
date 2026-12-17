@@ -217,17 +217,24 @@ export function scenery(el,bazaar,maps,models){
         const dx=Math.cos(face),dy=Math.sin(face);
         const m=moving;
         m.n=0;
+        const actorMargin=3+Math.abs(Math.sin(angle))*12;
         for(const b of game.units){
-            if(b===p||(b.x-p.x)*dx+(b.y-p.y)*dy< -2)continue;
-            if(b===game.me&&dist(p,b)<.24&&time-b.fallAt<.2)continue;
-            operator(m,b,time,dist(p,b)<8);
+            const x=b.x-p.x,y=b.y-p.y,forward=x*dx+y*dy;
+            if(b===p||forward< -2)continue;
+            // Keep nearby shadow casters. Avoid building distant, off-screen
+            // character meshes as the deathmatch population grows.
+            if((Math.abs(x)>18||Math.abs(y)>18)&&Math.abs(y*dx-x*dy)>forward*fov+actorMargin)continue;
+            const distanceSquared=x*x+y*y;
+            if(b===game.me&&distanceSquared<.24**2&&time-b.fallAt<.2)continue;
+            operator(m,b,time,distanceSquared<64);
             if(b.hp){
                 const z=eye(b)+.36;
+                if(b.safeUntil>game.t)m.ring(b.x,b.y,z+.105,0,.083,.035,0x9ddaff,8,22);
                 m.ring(b.x,b.y,z,0,.049,.063,b.team===game.team?0x69ffdc:0xff5256,4,22);
             }
         }
         const castCount=m.n/8;
-        for(const s of sites){
+        if(!game.dm)for(const s of sites){
             const glow=game.lit===s?0xff5323:0xffc451;
             m.ring(s.x,s.y,.016,.41,.29,.23,0x563048,8);
             m.ring(s.x,s.y,.246,.33,.33,.045,glow,8);
