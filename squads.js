@@ -21,7 +21,7 @@ const offset=(p,x,y,z)=>[p[0]+x,p[1]+y,p[2]+z];
 // Build the pose in local forward, right and up coordinates. The hips, knees,
 // heels, shoulders, elbows and head each have their own pivot.
 export function operator(m,b,time,detail=true){
-    const red=b.team===0,team=red?0xbb3536:0x1c969b,trim=red?0xff794e:0x5be9df;
+    const red=b.enemy??(b.team===0),team=red?0xbb3536:0x1c969b,trim=red?0xff794e:0x5be9df;
     const suit=0x404053,plate=0x5e6372,rubber=0x222230;
     const age=b.fallAt===null?0:time-b.fallAt;
     const x=Math.cos(b.heading),y=Math.sin(b.heading),z=groundAt(b)+(b.perch||0)+Math.max(0,b.jump-4.9*age*age);

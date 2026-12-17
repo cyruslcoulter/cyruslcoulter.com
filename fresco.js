@@ -104,7 +104,7 @@ export async function renderer(display,radar){
         scene(g,face,fov,time);
         c.clearRect(0,0,w,h);
         if(g.cloud&&Math.abs(eye(p)-g.cloud.z)<1.8&&dist(p,g.cloud)<1.54)rect(c,'#e7cae1ef',0,0,w,h);
-        for(const s of sites){
+        if(!g.dm)for(const s of sites){
             const dx=s.x-p.x,dy=s.y-p.y,d=dx*Math.cos(face)+dy*Math.sin(face);
             if(d<.55||d>14||!visible(p,s,1.31))continue;
             const x=w/2+(dy*Math.cos(face)-dx*Math.sin(face))*lens/d;
@@ -159,7 +159,7 @@ export async function renderer(display,radar){
             if(!map[i])rect(m,stairs[i]?'#f3ba65':floor[i]?'#5badad':ceiling[i]?'#96577a':'#795565',i%W*s,Math.floor(i/W)*s,s,s);
         }
         m.textAlign='center';m.font='bold 18px sans-serif';
-        for(const a of sites){
+        if(!g.dm)for(const a of sites){
             disk(m,g.lit===a?'#ff4c45':'#ffcf70',a.x*s,a.y*s,13);
             m.fillStyle='#281832';m.fillText(a.id,a.x*s,a.y*s+6);
         }

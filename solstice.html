@@ -6,15 +6,113 @@
 <meta name="theme-color" content="#160f26">
 <title>Solstice · Sunmarket · Cyrus Coulter</title>
 <link rel="stylesheet" href="/solstice.css">
+<link rel="stylesheet" href="/deathmatch.css">
 <script type="module" src="/solstice.js"></script>
 </head>
 <body>
 <div id="loading" role="status"><small>Loading Sunmarket…</small></div>
+<section id="lobby" class="matchPage" hidden aria-label="Solstice main menu">
+    <div class="matchWrap">
+        <header class="sunmarket">
+            <div class="lobbyTools">
+                <a href="/arcade.html">← &nbsp; Arcade</a>
+                <div><button id="lobbyKeys">Keybinds</button> <button id="lobbySound">Sound off</button></div>
+            </div>
+            <div class="brand"><small><i></i> Sunmarket &nbsp; / &nbsp; Offline bots</small><h1>Solstice</h1></div>
+        </header>
+        <div id="playlists" role="group" aria-label="Game mode">
+            <button data-mode="ffa" aria-pressed="true">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11"/><path d="M16 0v9m0 14v9M0 16h9m14 0h9"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>
+                <span>Free-for-all<em>Deathmatch</em></span>
+            </button>
+            <button data-mode="team" aria-pressed="false">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 12 5v9q0 7-12 13Q4 24 4 17V8Z"/><path d="m9 15 7-5 7 5m-14 5 7-5 7 5"/></svg>
+                <span>Team<em>Deathmatch</em></span>
+            </button>
+            <button data-mode="classic" aria-pressed="false">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 28h28M6 24h20M8 24V13h16v11M4 13l12-9 12 9Zm10 0v11m5-11v11"/></svg>
+                <span>Classic<em>5v5 · Shrines</em></span>
+            </button>
+        </div>
+        <form id="setup">
+            <div id="dmControls">
+                <div class="sectionName"><h2>Match settings</h2><span id="rosterCount"></span></div>
+                <div class="settingsGrid">
+                    <label>Duration
+                        <select id="minutes">
+                            <option value="5">5 minutes</option><option value="10" selected>10 minutes</option>
+                            <option value="15">15 minutes</option><option value="20">20 minutes</option>
+                            <option value="30">30 minutes</option><option value="custom">Custom</option><option value="0">Unlimited</option>
+                        </select>
+                    </label>
+                    <label>Elimination limit
+                        <select id="limit">
+                            <option value="0">Unlimited</option><option>10</option><option>25</option><option>50</option><option>100</option><option value="custom">Custom</option>
+                        </select>
+                    </label>
+                    <label hidden>Minutes <input type="number" id="customMinutes" step="any" min=".05" max="1440" required disabled value="8"></label>
+                    <label hidden>Eliminations <input type="number" id="customLimit" min="1" max="99999" required disabled value="30"></label>
+                    <label>Bots <select id="botCount"></select></label>
+                    <label>Difficulty
+                        <select id="botSkill">
+                            <option>Mixed</option><option>Easy</option><option>Medium</option><option>Hard</option><option>Expert</option><option>Custom</option>
+                        </select>
+                    </label>
+                </div>
+                <div id="mix" hidden></div>
+                <div class="checks">
+                    <label><input type="checkbox" id="autoRespawn" checked> Auto respawn</label>
+                    <label><input type="checkbox" id="autoRestart"> Auto restart</label>
+                </div>
+            </div>
+            <div id="classicIntro" hidden>
+                <small>Sun vs Moon</small>
+                <h2>First to four rounds</h2>
+                <p>Light or defend the shrines. Buy gear before each round, switch sides after three and fly freely when eliminated.</p>
+                <p>Choose the enemy difficulty in the buy phase.</p>
+            </div>
+            <div class="missionPlan">
+                <div id="lobbyKit">
+                    <div class="sectionName"><h2>Loadout</h2><button id="editKit" type="button">Change &nbsp; →</button></div>
+                    <button type="button" id="kitPreview" aria-label="Choose loadout"></button>
+                </div>
+                <p id="modeTip"></p>
+                <button id="deploy" class="deploy" type="submit"><span>Start match</span><b>→</b></button>
+            </div>
+        </form>
+    </div>
+</section>
+<dialog id="armory" aria-labelledby="armoryTitle">
+    <div class="sectionName"><div><small>Sunmarket &nbsp; / &nbsp; Armory</small><h2 id="armoryTitle">Loadout</h2></div>
+        <button id="cancelKit">Cancel</button>
+    </div>
+    <div id="rack"></div>
+    <div class="checks">
+        <label><input type="checkbox" id="randomKit"> Random guns each life</label>
+        <label>Utility <select id="utility"></select></label>
+    </div>
+    <button id="saveKit" class="deploy">Equip loadout</button>
+</dialog>
+<section id="results" class="matchPage" hidden aria-label="Match results">
+    <div class="matchWrap">
+        <small id="endReason"></small>
+        <h2 id="winner"></h2>
+        <div id="recap"></div>
+        <div id="finalBoard" class="scores"></div>
+        <div class="resultActions">
+            <button class="deploy" id="again">Play again</button>
+            <button id="settings">Change match settings</button>
+            <button id="modes">Change game mode</button>
+            <a href="/arcade.html">Return to main menu</a>
+        </div>
+        <button id="restart" hidden></button>
+    </div>
+</section>
 <main id="arena" hidden>
     <canvas id="sky" aria-hidden="true"></canvas>
     <canvas id="scenery" aria-hidden="true"></canvas>
     <canvas id="view" aria-label="First-person view of Sunmarket"></canvas>
-    <canvas id="radar" width="305" height="265" aria-label="Map of both shrines"></canvas>
+    <canvas id="radar" width="305" height="265" aria-label="Sunmarket radar"></canvas>
     <div id="score"><b id="ours"></b><strong id="clock"></strong><b id="theirs"></b></div>
     <div id="location"></div>
     <div id="mission"></div>
@@ -28,6 +126,24 @@
             <button id="fast">Speed up 5×</button>
         </div>
         <div id="flight"><button id="rise" aria-label="Fly up">↑</button><button id="lower" aria-label="Fly down">↓</button></div>
+    </div>
+    <div id="dmHud" hidden>
+        <div id="combatLine"></div>
+        <div id="safe"></div>
+        <div id="badges" role="status"></div>
+        <div id="hudTools">
+            <button id="scores"></button>
+            <button id="choose" class="phone">Loadout</button>
+        </div>
+        <div id="deathCard" hidden>
+            <small id="killer"></small>
+            <p id="trade"></p>
+            <div><button id="respawn"></button> <button id="nextKit"></button></div>
+        </div>
+        <div id="liveBoard" hidden>
+            <div class="sectionName"><h2 id="boardTitle"></h2><button id="closeBoard">Close</button></div>
+            <div class="scores" id="rankings"></div>
+        </div>
     </div>
     <div id="feed"></div>
     <div id="prompt"></div>
@@ -49,7 +165,7 @@
 <section id="supply" hidden>
     <nav>
         <a href="/arcade.html">← Arcade</a>
-        <div><button id="items">Inventory</button> <button id="binding">Keys</button> <button id="sound">Sound off</button> <button id="help">Help</button></div>
+        <div><button id="classicMenu">Modes</button> <button id="items">Inventory</button> <button id="binding">Keys</button> <button id="sound">Sound off</button> <button id="help">Help</button></div>
     </nav>
     <div id="pregame">
         <div id="buyClock"><small>Buy phase</small> <strong id="remaining">0:45</strong></div>
@@ -99,17 +215,19 @@
     <h2 id="headline"></h2>
     <p id="summary"></p>
     <div id="guide">
-        <p>Choose enemy difficulty and buy gear before the clock runs out. Start round skips the remaining buy time. First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
+        <div id="classicGuide"><p>Choose enemy difficulty and buy gear before the clock runs out. Start round skips the remaining buy time. First to four rounds wins. Switch sides after three. You have four bot teammates and one life per round.</p>
         <p><b>Sun</b> lights either shrine. Keep it lit for 45 seconds. <b>Moon</b> guards both shrines and can put out the light. Eliminate the other team to win, unless Moon still has a lit shrine to extinguish.</p>
-        <p>Gold stairs lead up to the turquoise galleries. Pink rooms are indoor shortcuts. A is at Fountain Court and B is in the Orange Grove. On the map, you’re the white arrow. Mint marks allies. Red marks spotted rivals. Earn coins from rounds and eliminations. Survivors keep their gear.</p>
+        <p>Gold stairs lead up to the turquoise galleries. Pink rooms are indoor shortcuts. A is at Fountain Court and B is in the Orange Grove. On the map, you’re the white arrow. Mint marks allies. Red marks spotted rivals. Earn coins from rounds and eliminations. Survivors keep their gear.</p></div>
+        <p id="dmGuide" hidden>Mint marks allies and red marks enemies. Blue markers indicate spawn protection. Firing or using equipment ends your three-second shield. Fly or follow players while waiting to respawn. Change your loadout for the next life.</p>
         <p class="desktop" id="keyboardGuide"></p>
         <p class="desktop">Mouse to look, left click to fire, right click to focus. Without mouse capture, drag to look.</p>
-        <p class="phone">Move with the left pad. Drag to look. Drag Fire to aim while firing. Hold E at a shrine. Tap Sprint or Crouch to toggle them, and Jump to jump. Use Gear to swap your inventory slots.</p>
-        <p>After elimination, fly through the map or follow a living player. The next round returns you to your team.</p>
+        <p class="phone">Move with the left pad. Drag to look. Drag Fire to aim while firing. Tap Sprint or Crouch to toggle them, and Jump to jump. Use Gear to swap your inventory slots.</p>
+        <p id="roundGuide">After elimination, fly through the map or follow a living player. The next round returns you to your team.</p>
         <div class="manageLinks"><button id="pausedItems">Inventory</button> <button id="pausedKeys">Keybinds</button></div>
         <label>Look sensitivity <input type="range" min="0.3" max="2.3" step=".1" value="1" id="sense"></label>
     </div>
     <button class="cta" id="continue">Resume</button>
+    <button id="backToModes">Match setup</button>
     <a href="/arcade.html">Return to arcade</a>
 </dialog>
 </body>
