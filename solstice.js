@@ -17,7 +17,7 @@ window.addEventListener('pointerdown',e=>{
     document.body.classList.toggle('touch',touch);
 },true);
 let game, mode='loading', draw, last, frame, sound=false, audio;
-let shooting=false,using=false,notice='',until=0,feed=[],finger=null;
+let shooting=false,using=false,pendingTake=null,notice='',until=0,feed=[],finger=null;
 let shopTimer,buyFrame,buyLeft,previousBuyTime;
 let verticalTap=0,queuedJump=false,ending=0;
 function buyTimer(now){
@@ -170,11 +170,11 @@ function refreshHints(){
     if(returnMode==='pause')$('summary').textContent=objective();
     const key=keyName;
     if(game?.dm){
-        $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} loadout · ${key('scoreboard')} scores · ${key('reload')} refill · ${key('use')} respawn · ${key('cast')} item · ${key('pause')} pause`;
+        $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} loadout · ${key('scoreboard')} scores · ${key('reload')} refill · ${key('use')} pick up / respawn · ${key('cast')} item · ${key('pause')} pause`;
         return;
     }
     $('buyKey').textContent=key('buy');
-    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
+    $('keyboardGuide').textContent=`${['forward','left','back','right'].map(key).join(' / ')} walk · ${key('sprint')} sprint · ${key('crouch')} crouch / fly down · ${key('jump')} jump / fly up · ${key('inventory')} inventory · ${key('buy')} buy · ${key('reload')} refill · ${key('cycle')} cycle gear · ${key('use')} pick up / shrine · ${key('cast')} item · ${key('pause')} pause. See Keybinds for all controls.`;
 }
 const editor=keyEditor($('keyRows'),$('keyNote'),refreshHints);
 function renderPack(){
@@ -256,7 +256,7 @@ function spectatorHUD(){
 function resetControls(){
     keys.clear();queuedJump=false;verticalTap=0;
     for(const id of ['run','duck'])$(id).setAttribute('aria-pressed','false');
-    shooting=false;using=false;finger=null;
+    shooting=false;using=false;pendingTake=null;finger=null;
     pad.x=pad.y=0;
     $('pad').firstElementChild.style.transform='';
 }
@@ -412,6 +412,7 @@ window.addEventListener('keydown',e=>{
         if(a==='use'&&game.dm)game.respawn(game.me);
         return;
     }
+    if(a==='use'&&takeWeapon())keys.delete(a);
     if(a==='jump')queuedJump=true;
     if(a==='reload')game.reload();
     if(a==='cycle')swap();
@@ -422,7 +423,9 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{
     if(mode==='play'&&e.code==='AltLeft')e.preventDefault();
-    keys.delete(actionFor(e.code));
+    const a=actionFor(e.code);
+    if(a==='use')releaseUse();
+    keys.delete(a);
 });
 
 $('arena').oncontextmenu=e=>e.preventDefault();
@@ -466,7 +469,7 @@ for(const id of ['pad','shoot','use']){
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
         if(id==='pad')stick(e);
-        if(id==='use')using=true;
+        if(id==='use')using=!takeWeapon();
         if(id==='shoot'){shooting=true;finger={id:e.pointerId,x:e.clientX,y:e.clientY};}
     };
     el.onpointermove=e=>{
@@ -476,7 +479,7 @@ for(const id of ['pad','shoot','use']){
     };
     el.onlostpointercapture=()=>{
         if(id==='pad'){pad.x=pad.y=0;el.firstElementChild.style.transform='';}
-        if(id==='use')using=false;
+        if(id==='use'){using=false;releaseUse();}
         if(id==='shoot'){shooting=false;finger=null;}
     };
 }
@@ -524,6 +527,27 @@ function processEvents(){
 function label(id,text){
     if($(id).textContent!==text)$(id).textContent=text;
 }
+function shrine(p){
+    return p.hp&&!game.dm&&game.team===Number(!!game.lit)&&
+        sites.find(s=>dist(p,s)<1.62&&(!game.lit||game.lit===s));
+}
+function takeWeapon(){
+    const p=game.me,item=game.ground.nearby(p);
+    if(!item)return false;
+    if(shrine(p)){
+        // At an objective, a tap takes the weapon. Holding Use continues the
+        // existing shrine interaction without silently exchanging equipment.
+        pendingTake={id:item.uid,at:performance.now()};
+        return false;
+    }
+    return game.ground.collect(p,item.uid);
+}
+function releaseUse(){
+    if(pendingTake&&mode==='play'&&performance.now()-pendingTake.at<260){
+        game.ground.collect(game.me,pendingTake.id);
+    }
+    pendingTake=null;
+}
 function hud(){
     const p=game.me,g=gear[p.slots[p.slot]];
     if(game.dm)ui.hud(game,touch);
@@ -546,13 +570,22 @@ function hud(){
     $('fast').hidden=!!p.hp||!!game.dm;
     const ammo=g.cap?p.ammo[p.slot]+' / '+p.reserve[p.slot]:'';
     label('ammo',p.hp?(p.refill?'Refilling…':(game.dm?g.name+' · ':'')+g.role+'  '+ammo)+(p.charm!==null?'  ·  '+charms[p.charm].name:''):'');
-    const near=!game.dm&&sites.find(s=>dist(p,s)<1.62&&(!game.lit||game.lit===s));
+    const near=shrine(p),drop=game.ground.nearby(p);
     let text=game.t<until?notice:'';
     if(g.cap&&!p.ammo[p.slot]&&!p.refill)text=p.reserve[p.slot]?'Refill '+(touch?'':'['+keyName('reload')+']'):'Swap gear '+(touch?'':'['+keyName('cycle')+']');
-    if(near&&game.team===Number(!!game.lit))text=(p.charge?Math.floor(p.charge*100)+'%':'Hold '+(touch?'E':keyName('use')))+' · '+(game.team?'Extinguish ':'Light ')+near.id;
+    if(drop){
+        const gun=gear[drop.id];
+        text=(touch?'Take':'['+keyName('use')+'] Pick up')+' · '+gun.name+'  '+drop.ammo+' / '+drop.reserve;
+    }
+    if(near){
+        const hold=p.charge?Math.floor(p.charge*100)+'%':'Hold '+(touch?'E':keyName('use'));
+        const tap=drop&&!p.charge?'Tap for '+gear[drop.id].name+'  ·  ':'';
+        text=tap+hold+' · '+(game.team?'Extinguish ':'Light ')+near.id;
+    }
     label('prompt',p.hp?text:'');
     $('charm').hidden=p.charm===null;
-    $('use').hidden=!near||game.team!==Number(!!game.lit);
+    label('use',near?(drop?'E':'Hold E'):'Take');
+    $('use').hidden=!near&&!drop;
     $('touch').hidden=false;
 }
 function tick(now){

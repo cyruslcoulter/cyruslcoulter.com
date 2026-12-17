@@ -49,3 +49,29 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+---
+
+Additional adaptations covered by the Dive and Yuka MIT notices above
+
+- [Dive TargetSystem](https://github.com/Mugen87/dive/blob/master/src/core/TargetSystem.js) supplies the visible and remembered target selection in `bot-senses.js`.
+- [Yuka AStar](https://github.com/Mugen87/yuka/blob/master/src/graph/search/AStar.js) supplies the frontier search in `bot-navigation.js`, with reusable buffers and grid costs.
+- [Yuka MemorySystem](https://github.com/Mugen87/yuka/blob/master/src/perception/memory/MemorySystem.js), [Think](https://github.com/Mugen87/yuka/blob/master/src/goal/Think.js) and [SeparationBehavior](https://github.com/Mugen87/yuka/blob/master/src/steering/behaviors/SeparationBehavior.js) supply memory filtering, goal arbitration and steering in `bot-senses.js`, `bot-goals.js` and `bots.js`.
+
+[TinyQueue](https://github.com/mourner/tinyqueue/blob/main/index.js) in `tinyqueue.js`
+
+ISC License
+
+Copyright (c) 2017, Vladimir Agafonkin
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.

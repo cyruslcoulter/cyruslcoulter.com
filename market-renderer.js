@@ -1,8 +1,45 @@
-import {W,H,map,ceiling,sites,roofs,groundAt} from './districts.js';
+import {W,H,map,ceiling,sites,roofs,groundAt,stairs,cell,ground} from './districts.js';
 import {eye,dist} from './sunmarket.js';
 import {Mesh,architecture,paintings} from './market-art.js';
+import {gear} from './weapons.js';
 import {operator} from './squads.js';
 import {vertex,distant,fragment,shadowVertex,shadowFragment} from './market-light.js';
+
+// A small silhouette in the existing dynamic draw call. Rotate about the
+// pickup center after building, so the whole gun follows the same transform.
+export function droppedGun(m,item,time){
+    const gun=gear[item.id];
+    if(!gun||gun.slot===2)return;
+    const slope=stairs[cell(item.x,item.y)];
+    const start=m.n,metal=0x333648,steel=0x777f92,trim=item.rare?0xffcd55:0xbe8652;
+    const short=gun.slot===1,scope=gun.group===3;
+    const length=short?.24:scope?.68:.56;
+    m.box(-.116,-.035,.036,.217,.077,.046,metal);
+    m.box(-.109,-.039,.082,.192,.027,.009,steel);
+    m.box(-.09,.029,.045,.045,.11,.034,metal);
+    m.box(-.086,.102,.05,.038,.014,.03,trim);
+    if(!short){
+        m.box(-length*.5,-.033,.042,length*.5-.102,.068,.044,trim);
+        m.box(-length*.5,-.047,.034,.022,.108,.055,metal);
+        m.box(.098,-.023,.046,length*.5-.098,.036,.033,steel);
+        m.box(.118,-.031,.039,.084,.059,.042,trim);
+        m.box(length*.5-.04,-.027,.04,.05,.044,.04,metal);
+        m.box(.035,.033,.043,gun.group===4?.098:.05,.09,.037,steel);
+        if(scope)m.box(-.065,-.092,.039,.162,.048,.043,metal);
+    }
+    const c=Math.cos(item.face),s=Math.sin(item.face),data=m.data;
+    for(let i=start;i<m.n;i+=8){
+        const x=data[i],y=data[i+1];
+        data[i]=item.x+c*x-s*y;
+        data[i+1]=item.y+s*x+c*y;
+        data[i+2]+=slope?ground(data[i],data[i+1]):item.z;
+    }
+    if(item.rare){
+        const z=item.z+.25+.022*Math.sin(time*2);
+        m.ring(item.x,item.y,z,0,.058,.083,0xff9c26,4,22);
+        m.ring(item.x,item.y,z+.083,.058,0,.083,0xffed98,4,22);
+    }
+}
 
 function sheet(images){
     const canvas=document.createElement('canvas');
@@ -232,6 +269,11 @@ export function scenery(el,bazaar,maps,models){
                 if(b.safeUntil>game.t)m.ring(b.x,b.y,z+.105,0,.083,.035,0x9ddaff,8,22);
                 m.ring(b.x,b.y,z,0,.049,.063,b.team===game.team?0x69ffdc:0xff5256,4,22);
             }
+        }
+        for(const item of game.ground.items){
+            const x=item.x-p.x,y=item.y-p.y,forward=x*dx+y*dy;
+            if(item.kind!=='gun'||forward<-.5||Math.abs(y*dx-x*dy)>forward*fov+actorMargin)continue;
+            if(x*x+y*y<(item.rare?900:225))droppedGun(m,item,time);
         }
         const castCount=m.n/8;
         if(!game.dm)for(const s of sites){

@@ -1,4 +1,5 @@
-import {clamp} from './sunmarket.js';
+import {gear} from './weapons.js';
+import {clamp,wrap} from './sunmarket.js';
 import {groundAt,ground} from './districts.js';
 const tau=Math.PI*2;
 const blend=x=>{const k=clamp(x,0,1);return k*k*(3-2*k);};
@@ -53,14 +54,24 @@ export function operator(m,b,time,detail=true){
         band(between(from,to,start),between(from,to,end),r,r*.94,hue,taper,7,mat);
     }
     const fold=blend(age/.44),drop=blend((age-.14)/.56),settle=blend((age-.62)/.23);
-    const weight=(1-fold)*b.blend,phase=b.phase;
+    const air=clamp(b.jump*2,0,1)*(1-fold);
+    const weight=(1-fold)*b.blend*(1-air*.64),phase=b.phase;
     const side=b.fallSide||1;
     const fwd=x*b.dirX+y*b.dirY,right=x*b.dirY-y*b.dirX;
     const hip=[-.10*fold,.08*side*drop+.016*weight*Math.sin(phase),.475-.369*fold-.024*weight*Math.cos(phase)**2-.14*b.duck*(1-fold)];
-    const bend=(.06*weight+.16*b.duck)*(1-fold)-1.53*drop+.10*Math.sin(settle*Math.PI);
+    const bend=((b.sprinting?.165:.06)*weight+.16*b.duck)*(1-fold)-1.53*drop+.10*Math.sin(settle*Math.PI);
     const up=Math.cos(bend),lean=Math.sin(bend);
     const swing=.082*weight*Math.sin(phase);
-    const joint=(a,h,u=0,v=0)=>offset(a,h*lean+u*up-v*swing,v+u*swing,h*up-u*lean);
+    const twist=clamp(wrap(b.face-b.heading),-.66,.66)*(1-fold);
+    const ct=Math.cos(twist),st=Math.sin(twist);
+    const joint=(a,h,u=0,v=0)=>{
+        const forward=h*lean+u*up-v*swing,right=v+u*swing;
+        return offset(a,ct*forward-st*right,st*forward+ct*right,h*up-u*lean);
+    };
+    const reload=b.refill?Math.sin(Math.PI*b.refill/gear[b.slots[b.slot]].load):0;
+    const pitch=clamp(b.pitch||0,-.52,.52);
+    const grip=(h,u,v)=>joint(hip,h+(u-.11)*pitch-.09*reload,u-.055*reload,v);
+
     const body=(a,end,w,d,tint,taper=1,u=0,v=0,n=8,mat=15)=>band(joint(hip,a,u,v),joint(hip,end,u,v),w,d,tint,taper,n,mat);
     for(const s of [-1,1]){
         const t=(phase/tau+(s>0?.5:0))%1;
@@ -68,7 +79,7 @@ export function operator(m,b,time,detail=true){
         // swings past the other foot, then touches down before weight transfer.
         const reach=(t<.5?.235-.94*t:-.235+.47*blend((t-.5)*2))*weight+s*.046*(1-weight)*(1-fold);
         const lift=t<.5?0:Math.sin((t-.5)*tau)*.127*weight;
-        const ankle=[fwd*reach+s*.042*(1-weight)*(1-fold)+fold*(.22+.04*s)+drop*.085,s*(.085+.038*fold)+right*reach,.049+lift];
+        const ankle=[fwd*reach+s*.042*(1-weight)*(1-fold)+fold*(.22+.04*s)+drop*.085,s*(.085+.038*fold)+right*reach,.049+lift+air*(s>0?.15:.075)];
         const [ax,ay]=world(ankle);
         if(!b.jump&&!b.perch&&!age)ankle[2]+=clamp(ground(ax,ay)-z,-.088,.088);
         const thigh=offset(hip,0,.066*s,0);
@@ -121,7 +132,7 @@ export function operator(m,b,time,detail=true){
         body(.257,.276,.022,.02,0xd89d69,1,.106,s*.092);
         body(.067,.167,.034,.048,rubber,1,.1,s*.061);
         const shoulder=joint(hip,.303,0,s*.143);
-        const wrist=joint(hip,mix(s>0?.211:.244,-.045,drop),mix(s>0?.174:.296,.01,drop),mix(s>0?.052:.025,s*.292,drop));
+        const wrist=grip(mix(s>0?.211:.244,-.045,drop),mix(s>0?.174:.296,.01,drop),mix(s>0?.052:.025,s*.292,drop));
         const elbow=solve(shoulder,wrist,[-.25,s*.68,-1],.169,.178);
         if(detail){
             cuff(elbow,shoulder,.09,.29,.066,0x32313e,.96);
@@ -140,16 +151,16 @@ export function operator(m,b,time,detail=true){
         band(elbow,wrist,.057,.052,plate,.72);
         band(offset(wrist,0,0,-.042),offset(wrist,0,0,.042),.05,.046,rubber);
     }
-    if(age<.16){
-        const rear=joint(hip,.268,.11,.04),front=joint(hip,.26,.47,.04);
+    if(b.hp){
+        const rear=grip(.268,.11,.04),front=grip(.26,.47,.04);
         band(rear,front,.042,.038,rubber,.47);
         if(detail){
             cuff(rear,front,.39,.8,.032,0x494854,.68,21);
             cuff(rear,front,.83,.95,.024,rubber);
-            band(joint(hip,.25,.229,.04),joint(hip,.156,.249,.04),.027,.02,rubber);
-            band(joint(hip,.29,.17,.04),joint(hip,.292,.232,.04),.023,.015,plate,1,6,21);
+            band(grip(.25,.229,.04),grip(.156,.249,.04),.027,.02,rubber);
+            band(grip(.29,.17,.04),grip(.292,.232,.04),.023,.015,plate,1,6,21);
         }
-        if(b.flash)m.ring(...world(joint(hip,.26,.45,.04)),.036,0,.08,0xffc77b,5);
+        if(b.flash)m.ring(...world(grip(.26,.45,.04)),.036,0,.08,0xffc77b,5);
     }
     const breath=.004*Math.sin(time*2.8+b.id)*(1-fold);
     body(.317,.412,.068,.067,rubber);

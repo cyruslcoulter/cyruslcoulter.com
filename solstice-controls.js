@@ -3,7 +3,7 @@ const actions={
     turnLeft:['Look left','ArrowLeft'],turnRight:['Look right','ArrowRight'],up:['Look up','ArrowUp'],down:['Look down','ArrowDown'],
     primary:['Primary','Digit1'],secondary:['Secondary','Digit2'],blade:['Blade','Digit3'],cycle:['Cycle gear','KeyQ'],
     jump:['Jump / fly up','Space'],crouch:['Crouch / fly down','AltLeft'],sprint:['Sprint / fly faster','ShiftLeft'],
-    fire:['Fire','Enter'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Use shrine / respawn','KeyE'],
+    fire:['Fire','Enter'],focus:['Focus','KeyZ'],reload:['Refill','KeyR'],cast:['Use item','KeyF'],use:['Pick up / shrine / respawn','KeyE'],
     buy:['Buy / loadout','KeyB'],scoreboard:['Scoreboard','KeyG'],inventory:['Inventory','Tab'],pause:['Pause','Escape'],
     watch:['Free / follow','KeyV'],next:['Next player','KeyN'],fast:['Spectator speed','KeyT']
 };
