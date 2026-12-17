@@ -150,3 +150,18 @@ export function ledgeAt(x,y){
     }
     return height;
 }
+
+// Segment against the same furniture bounds used by the movement solver.
+// Only cells containing props need a slab intersection test.
+export function propBlocks(k,x,y,dx,dy,lo,hi,z0,z1){
+    const props=ledges.get(k);
+    if(!props)return false;
+    for(const b of props){
+        const a=(b.x-x-b.w)/(dx||1e-12),c=(b.x-x+b.w)/(dx||1e-12);
+        const d=(b.y-y-b.d)/(dy||1e-12),e=(b.y-y+b.d)/(dy||1e-12);
+        const enter=Math.max(lo,Math.min(a,c),Math.min(d,e));
+        const exit=Math.min(hi,Math.max(a,c),Math.max(d,e));
+        if(enter<=exit&&z0+(z1-z0)*(z1>z0?enter:exit)<b.top)return true;
+    }
+    return false;
+}

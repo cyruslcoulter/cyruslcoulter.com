@@ -1,4 +1,4 @@
-import {Match,participant,calls,gear,charms,sides,dist,sites,angle,clamp} from './sunmarket.js';
+import {Match,participant,calls,gear,charms,sides,sites,angle} from './sunmarket.js';
 import {paths} from './districts.js';
 import {SpawnPoints} from './spawn-points.js';
 
@@ -65,6 +65,8 @@ export class Deathmatch extends Match {
         this.routes=services.routes||destinations;
         this.systems=services.systems||[];
         this.controller=services.controller;
+        this.ai.settings=services.perception||{};
+        this.ai.measuring=!!services.diagnostics;
         const skills=assignments(cfg);
         this.units=names.slice(0,cfg.bots+1).map((name,id)=>{
             const team=this.ffa?id:id%2;
@@ -85,7 +87,7 @@ export class Deathmatch extends Match {
         this.systems=[];
         this.claimedItems.clear();
         for(const p of this.units)p.effects.clear();
-        this.events.length=0;
+        super.dispose();
     }
     buy(){return false;}
     select(loadout){
@@ -98,25 +100,28 @@ export class Deathmatch extends Match {
         const spawn=this.spawns.choose(p,this.units,this.t,!this.ffa);
         if(!spawn)return false;
         const local=p===this.me;
-        const kit=local?this.settings.loadout:{random:true,charm:null};
-        const primary=kit.random?pick(standard(0)).id:kit.primary;
-        const secondary=kit.random?pick(standard(1)).id:kit.secondary;
-        const slots=local&&this.flipped?[secondary,primary,15]:[primary,secondary,15];
+        const kit=this.settings.loadout;
+        let slots;
+        if(local){
+            const primary=kit.random?pick(standard(0)).id:kit.primary;
+            const secondary=kit.random?pick(standard(1)).id:kit.secondary;
+            slots=this.flipped?[secondary,primary,15]:[primary,secondary,15];
+        }
         const site=pick(this.routes);
         const face=spawn.face??angle(spawn,site);
         Object.assign(p,participant(p.id,p.name,p.team,spawn.x,spawn.y),{
-            spawn,slots,site,face,heading:face,shield:50,charm:kit.charm,via:null,
+            spawn,slots,site,face,heading:face,shield:50,charm:local?kit.charm:null,via:null,
             pitch:0,bloom:0,zoom:false,refill:0,jumpHeld:false,sprinting:false,
-            safeUntil:this.t+3,readyAt:Infinity,routeUntil:this.t+12,
-            burst:null,shotConnected:false,recap:null
+            safeUntil:this.t+3,readyAt:Infinity,burst:null,shotConnected:false,recap:null
         });
         p.effects.clear();
         p.attackers.clear();
-        this.equip(p);
         if(local){
+            this.equip(p);
             this.view=p;
             this.base.slots=[...slots];
-        }
+            this.ai.space.next=0;
+        }else this.ai.spawn(p,p.difficulty);
         if(!initial)this.emit('spawn',{p});
         return true;
     }
@@ -207,40 +212,6 @@ export class Deathmatch extends Match {
         const winner=draw?'Draw':this.ffa?leaders[0].name:sides[team];
         this.result={why,draw,winner,won:!draw&&this.leading(),done:true,elapsed:this.t};
         this.emit('end');
-    }
-    bot(p,dt){
-        if(this.controller)return this.controller(this,p,dt);
-        if(dist(p,p.site)<1.5||this.t>=p.routeUntil){
-            p.site=pick(this.routes);
-            p.routeUntil=this.t+9+Math.random()*8;
-        }
-        super.bot(p,dt);
-    }
-    botAttack(p,foe,skill){
-        const g=gear[p.slots[p.slot]];
-        if(g.cap&&!p.ammo[p.slot]){
-            if(!p.reserve[p.slot]){
-                if(p.slot===0&&p.ammo[1]){p.slot=1;return;}
-                p.slot=2;
-            }else{
-                const amount=Math.min(p.reserve[p.slot],g.cap);
-                p.ammo[p.slot]=amount;
-                p.reserve[p.slot]-=amount;
-                p.wait=g.load;
-                return;
-            }
-        }
-        const active=gear[p.slots[p.slot]];
-        if(p.slot===2&&dist(p,foe)>1.38){p.action='forward';return;}
-        this.attack(p);
-        if(active.cap)p.ammo[p.slot]--;
-        p.wait=Math.max(active.delay,skill.delay*.8)+Math.random()*.25;
-        p.flash=.13;p.spot=1.3;
-        if(Math.random()<skill.chance-dist(p,foe)*.016){
-            const head=Math.random()<skill.chance*.24;
-            const impact=active.power*(active.rays>1?clamp(8-dist(p,foe)*.55,1,7):1);
-            this.hurt(p,foe,Math.round(impact*(head?1.65:1)),head);
-        }
     }
     step(dt,input){
         if(this.result)return;

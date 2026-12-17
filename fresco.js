@@ -94,7 +94,7 @@ export async function renderer(display,radar){
         const p=g.view,player=g.me,item=gear[player.slots[player.slot]];
         const zoom=p===player&&p.zoom?item.zoom:1;
         const fov=Math.min(.93,.69*w/h)/zoom;
-        const lens=w/(2*fov),face=p===player||p.free?p.face:p.heading;
+        const lens=w/(2*fov),face=p.face;
         const sw=skyline.width*Math.atan(fov)/Math.PI;
         const sx=((face/tau+1.45)*skyline.width-sw/2)%skyline.width;
         const sh=lens*1.26,horizon=h/2+((p.pitch||0)+.075)*lens;
@@ -103,6 +103,21 @@ export async function renderer(display,radar){
         for(let i=-1;i<=1;i++)bg.drawImage(skyline,(skyline.width*i-sx)*w/sw,horizon-sh,skyline.width*w/sw+1,sh+1);
         scene(g,face,fov,time);
         c.clearRect(0,0,w,h);
+        for(const item of g.ground.items){
+            if(!item.rare)continue;
+            const dx=item.x-p.x,dy=item.y-p.y,u=Math.cos(face),v=Math.sin(face);
+            const front=dx*u+dy*v,pitch=Math.atan(p.pitch||0);
+            const z=item.z+.16,up=z-eye(p),depth=front*Math.cos(pitch)+up*Math.sin(pitch);
+            if(depth<.25||dx*dx+dy*dy>=900||!g.clear(p,item,z))continue;
+            const x=w/2+(dy*u-dx*v)*lens/depth;
+            const y=h/2-(up*Math.cos(pitch)-front*Math.sin(pitch))*lens/depth;
+            const r=clamp(lens*(.52+.04*Math.sin(time*2))/depth,11,h*.28);
+            const halo=c.createRadialGradient(x,y,0,x,y,r);
+            halo.addColorStop(0,'#fff3a38c');
+            halo.addColorStop(.43,'#ffaf2a58');
+            halo.addColorStop(1,'#ff781400');
+            disk(c,halo,x,y,r);
+        }
         if(g.cloud&&Math.abs(eye(p)-g.cloud.z)<1.8&&dist(p,g.cloud)<1.54)rect(c,'#e7cae1ef',0,0,w,h);
         if(!g.dm)for(const s of sites){
             const dx=s.x-p.x,dy=s.y-p.y,d=dx*Math.cos(face)+dy*Math.sin(face);
@@ -169,7 +184,7 @@ export async function renderer(display,radar){
             if(!g.me.hp||ally||g.ping||b.spot||dist(p,b)<8&&Math.abs(wrap(angle(p,b)-p.face))<.75&&g.clear(p,b))
                 disk(m,ally?'#63f7df':'#ff4255',b.x*s,b.y*s,5);
         }
-        m.save();m.translate(p.x*s,p.y*s);m.rotate(p===g.me||p.free?p.face:p.heading);
+        m.save();m.translate(p.x*s,p.y*s);m.rotate(p.face);
         poly(m,'#fff9',0,0,29,-23,29,23);poly(m,'white',9,0,-5,-6,-3,0,-5,6);m.restore();
     }
     return draw;
