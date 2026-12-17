@@ -1,0 +1,159 @@
+import * as THREE from 'three';
+import { PLAYER } from '../config.js';
+
+/**
+ * First-person walker: WASD + mouse look under pointer lock. No sprint, jump,
+ * crouch or sit. The player is a vertical capsule; on a flat floor that reduces
+ * exactly to a circle in plan, resolved against the room bounds, furniture boxes
+ * and round obstacles. The radius keeps the camera near plane clear of every
+ * surface, so the view can never clip into walls or furniture.
+ */
+export class FirstPersonController {
+    constructor(camera, domElement, colliders) {
+        this.camera = camera;
+        this.dom = domElement;
+        this.colliders = colliders;
+        this.position = new THREE.Vector3(PLAYER.spawn.x, 0, PLAYER.spawn.z);
+        this.velocity = new THREE.Vector3();
+        this.yaw = PLAYER.spawn.yaw;
+        this.pitch = PLAYER.spawn.pitch;
+        this.sensitivity = 0.0021;
+        this.keys = new Set();
+        this.enabled = false;
+        this.bobPhase = 0;
+        this.bobWeight = 0;
+        this.listeners = { interact: [], lockchange: [] };
+        this.resolve();
+        this.apply(0);
+
+        this.onKeyDown = (e) => {
+            if (!this.enabled) return;
+            const k = e.code;
+            if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
+                this.keys.add(k);
+                e.preventDefault();
+            }
+            if (k === 'KeyE' && !e.repeat) this.emit('interact');
+        };
+        this.onKeyUp = (e) => this.keys.delete(e.code);
+        this.onMouseMove = (e) => {
+            if (!this.enabled) return;
+            // Ignore the occasional huge delta some browsers emit on lock.
+            if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+            this.yaw -= e.movementX * this.sensitivity;
+            this.pitch -= e.movementY * this.sensitivity;
+            this.pitch = THREE.MathUtils.clamp(this.pitch, -1.45, 1.45);
+        };
+        this.onLockChange = () => {
+            this.enabled = document.pointerLockElement === this.dom;
+            if (!this.enabled) this.keys.clear();
+            this.emit('lockchange', this.enabled);
+        };
+        this.onBlur = () => this.keys.clear();
+        document.addEventListener('keydown', this.onKeyDown);
+        document.addEventListener('keyup', this.onKeyUp);
+        document.addEventListener('mousemove', this.onMouseMove);
+        document.addEventListener('pointerlockchange', this.onLockChange);
+        window.addEventListener('blur', this.onBlur);
+    }
+
+    on(evt, fn) { this.listeners[evt].push(fn); }
+    emit(evt, arg) { for (const fn of this.listeners[evt]) fn(arg); }
+
+    lock() {
+        const p = this.dom.requestPointerLock?.({ unadjustedMovement: true });
+        // Some platforms reject unadjustedMovement; retry without it.
+        p?.catch?.(() => this.dom.requestPointerLock());
+    }
+
+    unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+
+    update(dt) {
+        dt = Math.min(dt, 0.05);
+        const f = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+        const s = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+        const wish = new THREE.Vector3(
+            -Math.sin(this.yaw) * f + Math.cos(this.yaw) * s, 0, -Math.cos(this.yaw) * f - Math.sin(this.yaw) * s,
+        );
+        if (wish.lengthSq() > 1) wish.normalize();
+        wish.multiplyScalar(PLAYER.walkSpeed);
+        // Exponential approach gives natural starts and stops without float.
+        const k = 1 - Math.exp(-PLAYER.acceleration * dt);
+        this.velocity.lerp(wish, k);
+        if (this.velocity.lengthSq() < 1e-6) this.velocity.set(0, 0, 0);
+        // Sub-step so fast frames and slow frames collide identically.
+        const steps = Math.max(1, Math.ceil(this.velocity.length() * dt / 0.05));
+        for (let i = 0; i < steps; i++) {
+            this.position.addScaledVector(this.velocity, dt / steps);
+            this.resolve();
+        }
+        this.apply(dt);
+    }
+
+    /** Push the player circle out of every obstacle and keep it inside the room. */
+    resolve() {
+        const r = PLAYER.radius;
+        const p = this.position;
+        for (let iter = 0; iter < 4; iter++) {
+            for (const b of this.colliders.boxes) {
+                const cx = THREE.MathUtils.clamp(p.x, b.minX, b.maxX);
+                const cz = THREE.MathUtils.clamp(p.z, b.minZ, b.maxZ);
+                let dx = p.x - cx, dz = p.z - cz;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < r * r) {
+                    if (d2 < 1e-10) {
+                        // Centre inside the box: exit along the shallowest axis.
+                        const pen = [p.x - b.minX, b.maxX - p.x, p.z - b.minZ, b.maxZ - p.z];
+                        const i = pen.indexOf(Math.min(...pen));
+                        if (i === 0) p.x = b.minX - r; else if (i === 1) p.x = b.maxX + r;
+                        else if (i === 2) p.z = b.minZ - r; else p.z = b.maxZ + r;
+                        continue;
+                    }
+                    const d = Math.sqrt(d2);
+                    p.x = cx + (dx / d) * r;
+                    p.z = cz + (dz / d) * r;
+                    // Remove the velocity component into the surface (slide along it).
+                    dx /= d; dz /= d;
+                    const vn = this.velocity.x * dx + this.velocity.z * dz;
+                    if (vn < 0) { this.velocity.x -= vn * dx; this.velocity.z -= vn * dz; }
+                }
+            }
+            for (const c of this.colliders.circles) {
+                const dx = p.x - c.x, dz = p.z - c.z;
+                const min = r + c.r;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < min * min) {
+                    const d = Math.sqrt(d2) || 1e-4;
+                    p.x = c.x + (dx / d) * min;
+                    p.z = c.z + (dz / d) * min;
+                    const nx = dx / d, nz = dz / d;
+                    const vn = this.velocity.x * nx + this.velocity.z * nz;
+                    if (vn < 0) { this.velocity.x -= vn * nx; this.velocity.z -= vn * nz; }
+                }
+            }
+            const b = this.colliders.bounds;
+            p.x = THREE.MathUtils.clamp(p.x, b.minX + r, b.maxX - r);
+            p.z = THREE.MathUtils.clamp(p.z, b.minZ + r, b.maxZ - r);
+        }
+    }
+
+    apply(dt) {
+        const speed = Math.hypot(this.velocity.x, this.velocity.z);
+        const moving = THREE.MathUtils.clamp(speed / PLAYER.walkSpeed, 0, 1);
+        this.bobWeight += (moving - this.bobWeight) * (1 - Math.exp(-6 * dt));
+        this.bobPhase += dt * PLAYER.bobFrequency * Math.PI * 2 * (0.4 + 0.6 * moving);
+        const bobY = Math.abs(Math.sin(this.bobPhase / 2)) * 2 - 1;
+        const y = PLAYER.eyeHeight + bobY * PLAYER.bobAmplitude * this.bobWeight;
+        this.camera.position.set(this.position.x, y, this.position.z);
+        this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    }
+
+    dispose() {
+        document.removeEventListener('keydown', this.onKeyDown);
+        document.removeEventListener('keyup', this.onKeyUp);
+        document.removeEventListener('mousemove', this.onMouseMove);
+        document.removeEventListener('pointerlockchange', this.onLockChange);
+        window.removeEventListener('blur', this.onBlur);
+        this.unlock();
+    }
+}

@@ -467,14 +467,34 @@ test('header fields can be hidden and restored without losing the title or subti
     assert.equal(await page.getByLabel('Page subtitle', { exact: true }).inputValue(), 'My subtitle');
 });
 
-test('Games opens a separate arcade with nine playable games on mobile', async t => {
+for (const width of [390, 1200]) {
+    test('Games and Office stay hidden until the editor is unlocked at ' + width + 'px', async t => {
+        const { page } = await fixture(t, width);
+        assert.equal(await page.locator('#gamesLink').isVisible(), false);
+        assert.equal(await page.locator('#officeLink').isVisible(), false);
+        await page.click('#editBtn');
+        await page.fill('#ownerPassword', password);
+        await page.click('#unlockBtn');
+        await page.getByRole('button', { name: 'Finish & Save' }).waitFor();
+        assert.equal(await page.locator('#gamesLink').isVisible(), true);
+        assert.equal(await page.getAttribute('#gamesLink', 'href'), '/arcade.html');
+        // The office is desktop only, so its entry never appears on phones.
+        assert.equal(await page.locator('#officeLink').isVisible(), width >= 1024);
+        if (width >= 1024) {
+            await page.evaluate(() => {
+                const link = document.getElementById('officeLink');
+                link.addEventListener('click', event => event.preventDefault(), { once: true });
+                link.click();
+            });
+            const until = await page.evaluate(() => Number(localStorage.getItem('office-access-until')));
+            assert.ok(until > Date.now());
+        }
+    });
+}
+
+test('the arcade offers nine playable games on mobile', async t => {
     const { page } = await fixture(t, 390);
-    const games = await page.locator('#gameLauncher').boundingBox();
-    const message = await page.locator('#messageLauncher').boundingBox();
-    assert.equal(games.x, message.x);
-    assert.equal(games.width, message.width);
-    assert.ok(games.y + games.height < message.y);
-    await page.tap('#gameLauncher');
+    await page.goto(origin + '/arcade.html');
     await page.waitForSelector('.game');
     const links = await page.locator('.game').evaluateAll(cards => cards.map(card => card.hash));
     assert.equal(new Set(links).size, 9);

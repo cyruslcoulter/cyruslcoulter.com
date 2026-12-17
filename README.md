@@ -13,3 +13,13 @@ npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node --test tests/*.test.cjs
 ```
+
+## Interactive office (Phase 1, in development)
+
+The 3D office lives in `office/` (see `office/README.md`). It is opened from **Edit Layout → Office**
+on desktop only; the Games button is also only shown while the editor is unlocked. After changing
+`office/src`, rebuild the committed bundle:
+
+```sh
+cd office && npm install --no-save && npm run build
+```

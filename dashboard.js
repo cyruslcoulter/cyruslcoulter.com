@@ -20,6 +20,8 @@ const passwordInput = document.getElementById('ownerPassword');
 const ownerError = document.getElementById('ownerError');
 const unlockButton = document.getElementById('unlockBtn');
 const cancelButton = document.getElementById('cancelOwner');
+const gamesLink = document.getElementById('gamesLink');
+const officeLink = document.getElementById('officeLink');
 const searchDescriptionMeta = document.querySelector('meta[name="description"]');
 const initialSearchAppearance = { title: document.title, description: searchDescriptionMeta.content };
 let searchAppearance = initialSearchAppearance;
@@ -1692,6 +1694,8 @@ function setEditing(editing) {
     searchButton.hidden = !editing;
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
+    gamesLink.hidden = !editing;
+    officeLink.hidden = !editing;
     renderTiles();
 }
 
@@ -1733,6 +1737,13 @@ ownerForm.addEventListener('submit', async event => {
         cancelButton.disabled = false;
         if (dialog.open) passwordInput.focus();
     }
+});
+
+// Games and the office are only offered inside the unlocked editor. They open in a new
+// tab so an unsaved layout draft is never lost. The office page checks this short-lived
+// marker; it hides the work in progress from casual visitors but is not access control.
+officeLink.addEventListener('click', () => {
+    try { localStorage.setItem('office-access-until', String(Date.now() + 12 * 3600e3)); } catch {}
 });
 
 dialog.addEventListener('cancel', event => {

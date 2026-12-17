@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0c0c0d">
+<title>Office · Cyrus L Coulter</title>
+<link rel="stylesheet" href="/office/office.css">
+<script type="module">
+// Phase 1 development entry. The office is desktop-only and opened from the unlocked
+// layout editor, which leaves a short-lived marker. Neither check is a security
+// boundary; they keep a heavy work-in-progress scene away from casual and mobile
+// visitors. The 3D engine and its assets are only requested after both pass.
+const root = document.getElementById('office');
+const message = (text) => {
+    root.innerHTML = `<section class="o-panel o-gate"><p class="o-eyebrow">Office</p><p>${text}</p><a href="/">Back to site</a></section>`;
+};
+const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || matchMedia('(hover: none), (pointer: coarse)').matches;
+let access = 0;
+try { access = Number(localStorage.getItem('office-access-until')) || 0; } catch {}
+if (mobile) {
+    message('The office is designed for desktop computers.');
+} else if (access < Date.now()) {
+    message('Open the office from Edit Layout on the homepage.');
+} else {
+    import('/office/build/office.js?v=1')
+        .then(({ startOffice }) => startOffice(root))
+        .catch((error) => {
+            console.error(error);
+            if (!root.querySelector('.o-error')) message('The office could not load. Refresh to try again.');
+        });
+}
+</script>
+</head>
+<body>
+<main id="office" class="office"></main>
+</body>
+</html>

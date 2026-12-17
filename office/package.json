@@ -1,0 +1,15 @@
+{
+  "name": "cyruslcoulter-office",
+  "private": true,
+  "description": "Interactive executive office (desktop WebGL2). Source in src/, committed bundle in build/.",
+  "type": "module",
+  "scripts": {
+    "textures": "python3 tools/gen_textures.py",
+    "models": "python3 tools/model_props.py && sh tools/pack_models.sh",
+    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2022 --legal-comments=linked --outfile=build/office.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

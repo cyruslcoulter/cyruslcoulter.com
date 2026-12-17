@@ -1,0 +1,45 @@
+/* Office overlay: quiet, architectural typography over the full-bleed canvas. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #0c0c0d; color: #ecebe8; overflow: hidden; }
+body { font: 400 15px/1.5 Inter, "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.office { position: fixed; inset: 0; }
+.o-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.o-panel {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(25rem, calc(100% - 3rem)); padding: 2rem 2.25rem;
+    background: rgba(14, 14, 15, .72); border: 1px solid rgba(255, 255, 255, .09);
+    backdrop-filter: blur(18px) saturate(1.1); -webkit-backdrop-filter: blur(18px) saturate(1.1);
+}
+.o-loading { background: transparent; border-color: transparent; backdrop-filter: none; text-align: left; }
+.o-eyebrow { margin: 0 0 .35rem; font-size: .7rem; letter-spacing: .22em; text-transform: uppercase; color: #9b9892; }
+.o-panel h1 { margin: 0 0 1.4rem; font-weight: 300; font-size: 2rem; letter-spacing: -.01em; }
+.o-bar { height: 1px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.o-bar span { display: block; height: 100%; background: #ecebe8; transform-origin: left; transform: scaleX(.02); transition: transform .35s ease; }
+.o-status { margin: .8rem 0 0; font-size: .78rem; color: #9b9892; }
+.o-error .o-status { color: #e7b9a8; }
+.o-keys { margin: 0 0 1.6rem; font-size: .78rem; color: #a9a6a0; line-height: 2; }
+.o-keys span { display: inline-block; margin-right: .3rem; padding: 0 .45rem; border: 1px solid rgba(255, 255, 255, .16); color: #ecebe8; font-size: .68rem; letter-spacing: .08em; line-height: 1.6; }
+.o-actions { display: flex; align-items: center; gap: 1.25rem; }
+.o-actions button, .o-gate a, .o-back {
+    font: inherit; font-size: .82rem; letter-spacing: .04em; color: #0c0c0d; background: #ecebe8;
+    border: 0; padding: .7rem 1.25rem; cursor: pointer; text-decoration: none; display: inline-block;
+}
+.o-actions button:hover, .o-gate a:hover, .o-back:hover { background: #fff; }
+.o-actions a { font-size: .82rem; color: #b9b6b0; text-decoration: none; letter-spacing: .04em; }
+.o-actions a:hover { color: #fff; }
+.o-back { margin-top: 1.2rem; }
+.o-gate p:not(.o-eyebrow) { margin: 0 0 1.4rem; color: #c9c6c0; }
+.o-settings { margin-top: 1.6rem; border-top: 1px solid rgba(255, 255, 255, .09); padding-top: 1rem; font-size: .8rem; color: #a9a6a0; }
+.o-settings summary { cursor: pointer; letter-spacing: .04em; }
+.o-settings label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .9rem; }
+.o-settings select, .o-settings input { font: inherit; color: #ecebe8; background: #1a1a1b; border: 1px solid rgba(255, 255, 255, .14); padding: .25rem .4rem; }
+.o-settings input[type=range] { padding: 0; width: 9rem; accent-color: #ecebe8; }
+.o-perf { margin: .9rem 0 0; font-size: .72rem; color: #7f7c77; }
+:focus-visible { outline: 1px solid #ecebe8; outline-offset: 3px; }
+/* The only HUD element: a single tiny white dot. */
+.o-dot {
+    position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px;
+    border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .35); pointer-events: none;
+}
+.o-stats { position: absolute; left: 12px; top: 10px; font: 500 11px/1.4 ui-monospace, monospace; color: #ddd; text-shadow: 0 1px 2px #000; }
