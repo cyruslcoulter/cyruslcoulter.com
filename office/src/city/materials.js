@@ -150,11 +150,11 @@ export function facadeMaterial(uniforms, envMap) {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
                 attribute vec4 aF; attribute vec4 aP; attribute vec4 aC;
-                varying vec4 vF; varying vec4 vP; varying vec4 vC;`)
-            .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvF = aF; vP = aP; vC = aC;');
+                varying vec4 vF; varying vec4 vP; varying vec4 vC; flat varying float vSeed;`)
+            .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvF = aF; vP = aP; vC = aC; vSeed = aF.z;');
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
-                varying vec4 vF; varying vec4 vP; varying vec4 vC;
+                varying vec4 vF; varying vec4 vP; varying vec4 vC; flat varying float vSeed;
                 ${FACADE_GLSL}`)
             .replace('#include <color_fragment>', '#include <color_fragment>\nFacade fo = facadeShade(); diffuseColor.rgb = fo.albedo;')
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fo.rough;')
@@ -209,10 +209,15 @@ vec3 room(vec2 f, vec2 cellSize, vec3 V, vec3 N, float r, float lit, vec3 lightC
     return c * mix(vec3(1.0), lightCol, lit) * lightAmt;
 }
 
+// Box-filtered step: coverage of x >= edge over a pixel footprint of width w.
+float aaStep(float edge, float x, float w) { return clamp((x - edge) / w + 0.5, 0.0, 1.0); }
+
 Facade facadeShade() {
     Facade o;
     float style = floor(vF.y + 0.5);
-    float seed = vF.z;
+    // Flat, not interpolated: the building seed is amplified (x9137) into hash inputs,
+    // and interpolation rounding made every pixel hash differently -> crawling speckle.
+    float seed = vSeed;
     float profile = floor(vF.w + 0.5);
     float floorH = vP.x, bayW = vP.y, glassType = vP.z, baseH = vP.w;
     vec3 tint = vC.rgb;
@@ -242,9 +247,14 @@ Facade facadeShade() {
     float bid = seed * 9137.0;
     float rnd = cityHash(id + bid);
     float floorRnd = cityHash(vec2(id.y * 1.7, bid));
-    vec2 fw = fwidth(cell);
-    // How many screen pixels one window spans: fade fine detail into its average.
-    float blur = smoothstep(0.18, 0.55, max(fw.x, fw.y));
+    vec2 fw = max(fwidth(cell), vec2(1e-4));
+    // How many windows one screen pixel spans. Per-window detail (which window is lit,
+    // the room behind it) is only resolvable when a window covers several pixels;
+    // below that it aliases, so it fades to its average (windows under ~6 px), and
+    // window edges are box-filtered.
+    float blur = smoothstep(0.12, 0.4, max(fw.x, fw.y));
+    // Floors themselves become sub-pixel far away: average whole floors too.
+    float floorBlur = smoothstep(0.3, 0.9, fw.y);
 
     float glassFrac = 0.0;     // window coverage of this pixel
     float avgFrac = 0.0;       // average coverage for distant blending
@@ -261,13 +271,13 @@ Facade facadeShade() {
     if (style == ${STYLE.CURTAIN}.0) {
         float mul = 0.06 / bayW;
         float spand = 0.30;
-        glassFrac = step(mul, f.x) * step(f.x, 1.0 - mul) * step(spand, f.y) * step(f.y, 0.97);
+        glassFrac = aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(spand, f.y, fw.y) * aaStep(f.y, 0.97, fw.y);
         avgFrac = (1.0 - 2.0 * mul) * (0.97 - spand);
         wallCol = tint * 0.35 + 0.03;
         wallRough = 0.25; wallMetal = 0.6;
     } else if (style == ${STYLE.GLASS}.0 || style == ${STYLE.CROWN}.0) {
         float mul = 0.035 / bayW;
-        glassFrac = step(mul, f.x) * step(f.x, 1.0 - mul) * step(0.035, f.y);
+        glassFrac = aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(0.035, f.y, fw.y);
         avgFrac = (1.0 - 2.0 * mul) * 0.965;
         wallCol = vec3(0.12); wallRough = 0.35; wallMetal = 0.7;
     } else if (style == ${STYLE.LOBBY}.0) {
@@ -278,7 +288,7 @@ Facade facadeShade() {
         wallCol = vec3(0.10); wallRough = 0.35; wallMetal = 0.7;
     } else if (style == ${STYLE.MASONRY}.0) {
         float ww = 0.22 + 0.08 * cityHash(vec2(bid, 7.0));
-        glassFrac = step(abs(f.x - 0.5), ww) * step(0.28, f.y) * step(f.y, 0.86);
+        glassFrac = aaStep(abs(f.x - 0.5), ww, fw.x) * aaStep(0.28, f.y, fw.y) * aaStep(f.y, 0.86, fw.y);
         avgFrac = 2.0 * ww * 0.58;
         // Stone coursing and slight per-block colour variation.
         float course = smoothstep(0.02, 0.0, abs(fract(v / 0.6) - 0.5) - 0.48);
@@ -287,14 +297,14 @@ Facade facadeShade() {
         wallCol *= 1.0 - 0.45 * step(abs(f.x - 0.5), ww) * smoothstep(0.92, 0.86, f.y) * step(0.84, f.y);
         wallRough = 0.85;
     } else if (style == ${STYLE.RESIDENTIAL}.0) {
-        glassFrac = step(abs(f.x - 0.5), 0.36) * step(0.16, f.y) * step(f.y, 0.92);
+        glassFrac = aaStep(abs(f.x - 0.5), 0.36, fw.x) * aaStep(0.16, f.y, fw.y) * aaStep(f.y, 0.92, fw.y);
         avgFrac = 0.72 * 0.76;
         float slab = step(f.y, 0.08);
         wallCol = mix(tint, tint * 1.15 + 0.03, slab);
         wallRough = 0.8;
     } else if (style == ${STYLE.RIBBON}.0) {
         float mul = step(0.025, fract(u / 1.5)) ;
-        glassFrac = step(0.34, f.y) * step(f.y, 0.92) * mul;
+        glassFrac = aaStep(0.34, f.y, fw.y) * aaStep(f.y, 0.92, fw.y) * mul;
         avgFrac = 0.56;
         wallCol = tint; wallRough = 0.7;
     } else if (style == ${STYLE.MECH}.0) {
@@ -342,6 +352,9 @@ Facade facadeShade() {
     // Averaged lighting keeps floor-by-floor structure so distant towers show lit and
     // dark floors rather than a uniform glow.
     float onAvg = profile == 1.0 ? occ * (0.4 + 1.2 * floorRnd) : floorsOn * 0.92;
+    // Expected value over many floors (offices switch per floor at threshold floorRnd).
+    float onMean = profile == 1.0 ? occ : clamp(occ * 1.1, 0.0, 1.0) * 0.92;
+    onAvg = mix(onAvg, onMean, floorBlur);
     if (style == ${STYLE.LOBBY}.0) onAvg = 1.0;
     vec3 interior = roomC * ds * mix(uDayInterior, nightGain * lit*(.52+.95*cityHash(id+bid+4.75)), uNight);
     // Distant facades average their windows; lit interiors are a minority of the

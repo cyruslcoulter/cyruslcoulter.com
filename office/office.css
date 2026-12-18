@@ -80,3 +80,6 @@ body { font: 400 15px/1.5 Inter, "Helvetica Neue", system-ui, sans-serif; -webki
 .o-web-hint { position: absolute; transform: translateX(-50%); font: 500 11px/1 Inter, "Helvetica Neue", system-ui, sans-serif;
     letter-spacing: .03em; color: rgba(236,235,232,.6); pointer-events: none; opacity: 0; transition: opacity .35s ease; }
 .o-web-hint.o-show { opacity: 1; }
+.o-resume { position: absolute; left: 50%; top: calc(50% + 26px); transform: translateX(-50%); pointer-events: none;
+    font: 500 12px/1 Inter, "Helvetica Neue", system-ui, sans-serif; letter-spacing: .03em; color: rgba(236,235,232,.8);
+    text-shadow: 0 1px 3px rgba(0,0,0,.6); }

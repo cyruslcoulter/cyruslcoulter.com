@@ -60,10 +60,17 @@ export class FirstPersonController {
     on(evt, fn) { this.listeners[evt].push(fn); }
     emit(evt, arg) { for (const fn of this.listeners[evt]) fn(arg); }
 
+    /** Request pointer lock. Resolves false when the browser refuses (e.g. no click). */
     lock() {
         const p = this.dom.requestPointerLock?.({ unadjustedMovement: true });
+        if (!p?.then) return Promise.resolve(true);
         // Some platforms reject unadjustedMovement; retry without it.
-        p?.catch?.(() => this.dom.requestPointerLock());
+        return p.then(() => true, () => {
+            try {
+                const q = this.dom.requestPointerLock();
+                return q?.then ? q.then(() => true, () => false) : true;
+            } catch { return false; }
+        });
     }
 
     unlock() { if (document.pointerLockElement) document.exitPointerLock(); }

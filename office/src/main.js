@@ -351,7 +351,7 @@ export async function startOffice(root, { onLeave } = {}) {
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
         state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
-        interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad,
+        interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad, ui,
         useComputer: () => useComputer(), snapshot: () => snapshot(), browseWall: () => browseWall(), web,
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
@@ -372,8 +372,7 @@ export async function startOffice(root, { onLeave } = {}) {
         const delta = clock.getDelta();
         if (document.hidden) return;
         idle += delta;
-        const busy = screenMode.using || hiddenRoom.phase === 'opening' || hiddenRoom.phase === 'closing';
-        if (!controls.enabled && !busy && idle < .45 && state.rendered) return;
+        // The pause screen keeps rendering at full rate: the room stays live behind it.
         const frameTime = idle;
         const dt = Math.min(.5,idle);
         idle = 0;
@@ -383,7 +382,7 @@ export async function startOffice(root, { onLeave } = {}) {
         city.update(dt);
         lighting.update(dt);
         environment.tint = THREE.MathUtils.damp(environment.tint, tintState.target, 1.6, dt);
-        environment.update(controls.enabled || screenMode.using ? dt : Math.min(dt,.45));
+        environment.update(dt);
         hiddenRoom.update(dt, controls.position.x);
         displays.update(dt);
         focusDisplays();
@@ -457,14 +456,36 @@ export async function startOffice(root, { onLeave } = {}) {
         onVolume: (v) => { audio.setVolume(v); prefs.volume = v; writePrefs(prefs); computer.screen.invalidate(); },
         onReduced: (v) => { environment.change('reduced',v); prefs.reduced = v; writePrefs(prefs); computer.screen.invalidate(); },
     });
-    let entered = false;
+    let entered = false, unlockedAt = 0;
     controls.on('lockchange', (locked) => {
         if (locked) {
             ui.hideMenu();
+            ui.awaitClick(false);
             if (!entered) { entered = true; measuring = { until: performance.now() + 4500, samples: [] }; }
-        } else if (!screenMode.using) { audio.pause(); ui.showMenu(false); }
-
+        } else if (!screenMode.using) { unlockedAt = performance.now(); audio.pause(); ui.showMenu(false); }
     });
+
+    // Esc on the pause menu closes it again. Browsers only grant pointer lock to a
+    // click (an Esc press does not count), so if the lock is refused the menu still
+    // closes and the next click anywhere on the view resumes looking around.
+    function resume() {
+        ui.hideMenu();
+        audio.start();
+        controls.lock().then((ok) => { if (!ok && !controls.enabled && ui.menu.hidden) ui.awaitClick(true); });
+    }
+    const onPauseKey = (e) => {
+        if (e.code !== 'Escape' || e.repeat || screenMode.using || controls.enabled) return;
+        if (ui.menu.hidden || !ui.paused) return;
+        // The Esc that released the pointer must not also close the menu it opened.
+        if (performance.now() - unlockedAt < 350) return;
+        e.preventDefault();
+        resume();
+    };
+    document.addEventListener('keydown', onPauseKey);
+    const onViewClick = () => {
+        if (!controls.enabled && !screenMode.using && ui.menu.hidden && ui.loading.hidden) { ui.awaitClick(false); controls.lock(); audio.start(); }
+    };
+    canvas.addEventListener('click', onViewClick);
 
     const visibility = () => {
         if (document.hidden) audio.pause();
@@ -484,6 +505,8 @@ export async function startOffice(root, { onLeave } = {}) {
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);
         document.removeEventListener('keydown', onAlt);
+        document.removeEventListener('keydown', onPauseKey);
+        canvas.removeEventListener('click', onViewClick);
         web.dispose();
         document.removeEventListener('wheel', onWheel);
         offWallpaper();

@@ -48,27 +48,39 @@ export class WallHost {
     dispose() { this.active?.instance?.dispose?.(); this.active = null; }
 }
 
-const TILE_COLORS = { 'text-emerald-400': '#34d399', 'text-blue-400': '#60a5fa', 'text-orange-400': '#fb923c', 'text-zinc-400': '#a1a1aa' };
+import { measureSite, layoutSignature } from './site-geometry.js';
 
-/** Strip the site's light markdown ([label](<url>), **bold**) to plain text. */
-function plain(text = '') {
-    return String(text).replace(/\[([^\]]+)\]\(<?[^)>]+>?\)/g, '$1').replace(/[*_`#>]/g, '').trim();
-}
+// Desktop layout width the live overlay uses too (WebOverlay), so the picture on the
+// wall and the live page line up tile for tile.
+export const SITE_WIDTH = 1600;
 
 /**
  * The idle picture of the website on the wall (the live, clickable page takes over
- * while browsing; see WebOverlay). A faithful rendering of the landing page: the published
- * wallpaper (with its dimming), the page title and subtitle, and the tile grid in
- * its saved order and sizes. It redraws when the owner publishes a new layout.
+ * while browsing; see WebOverlay). It shows the homepage's own loading state: the
+ * placeholder tiles the site draws while it loads, at exactly the positions and sizes
+ * of the real tiles. Those are measured from the real page laid out at desktop width,
+ * and measured again whenever the published layout changes (tiles added, removed,
+ * resized or moved), so the wall always matches the site.
  */
 function websiteApp(displays) {
+    let geometry = null, signature = null, measuring = null;
     return {
         id: 'website',
         name: 'Website',
+        get geometry() { return geometry; },
         create() {
-            const screen = new CanvasScreen(2560, 1440, (ui) => drawSite(ui, displays.wallpaper));
+            const screen = new CanvasScreen(2560, 1440, (ui) => drawSkeleton(ui, displays.wallpaper, geometry));
+            const remeasure = (layout = displays.wallpaper.layout) => {
+                const sig = layoutSignature(layout);
+                if (sig === signature || measuring) return;
+                measuring = measureSite(SITE_WIDTH, SITE_WIDTH * 9 / 16)
+                    .then((g) => { geometry = g; signature = sig; screen.invalidate(); })
+                    .catch(() => { /* keep the last good geometry; retried on the next layout poll */ })
+                    .finally(() => { measuring = null; });
+            };
             const off = displays.wallpaper.onChange(() => screen.invalidate());
-            displays.wallpaper.emitLayout = () => screen.invalidate();
+            displays.wallpaper.emitLayout = (layout) => remeasure(layout);
+            remeasure();
             screen.render();
             return {
                 texture: screen.texture,
@@ -79,43 +91,29 @@ function websiteApp(displays) {
     };
 }
 
-function drawSite(ui, wallpaper) {
+/** The site's loading cards: #161616 fill, #262626 hairline, 1.5rem radius, two bars. */
+function drawSkeleton(ui, wallpaper, geometry) {
     const { w, h } = ui;
-    const layout = wallpaper.layout || {};
+    const g = ui.ctx;
     const img = wallpaper.texture?.image;
     ui.rect(0, 0, w, h, '#0a0a0a');
     if (img?.width > 16) ui.cover(img, 0, 0, w, h, wallpaper.dimming);
-    const app = layout.appearance || {};
-    const pad = 150, maxW = Math.min(w - pad * 2, 1840);
-    const x0 = (w - maxW) / 2;
-    let y = 190;
-    if (app.title !== '' && (app.title || 'Cyrus L Coulter')) {
-        ui.text(app.title || 'Cyrus L Coulter', x0, y, { size: 92, weight: 700 });
-        y += 66;
+    if (!geometry) return;
+    const k = w / geometry.width;           // CSS px -> canvas px
+    const rem = 16 * k;
+    for (const t of geometry.tiles) {
+        const x = t.x * k, y = t.y * k, tw = t.w * k, th = t.h * k;
+        if (y > h || x > w || y + th < 0) continue;
+        g.beginPath();
+        g.roundRect(x + 0.5 * k, y + 0.5 * k, tw - k, th - k, Math.min(t.radius * k, th / 2));
+        g.fillStyle = '#161616';
+        g.fill();
+        g.lineWidth = k;
+        g.strokeStyle = '#262626';
+        g.stroke();
+        // Title bar and the line under it (the ::after bar and its box-shadow).
+        const bw = tw * 0.42, bh = 0.65 * rem, bx = x + 1.5 * rem, by = y + 1.65 * rem;
+        ui.rect(bx, by + 1.1 * rem, bw, bh, '#202020', bh / 2);
+        ui.rect(bx, by, bw, bh, '#292929', bh / 2);
     }
-    if (app.subtitle !== '') { ui.text(app.subtitle || 'Personal Dashboard', x0, y, { size: 40, color: '#71717a' }); y += 80; }
-    // Three-column grid in saved order; w/h are column / row spans.
-    const tiles = (layout.tiles || []).filter((t) => !t.hidden);
-    const cols = 3, gap = 36, cw = (maxW - gap * (cols - 1)) / cols, rh = 190;
-    const filled = [];
-    const fits = (c, r, sw, sh) => {
-        if (c + sw > cols) return false;
-        for (let i = 0; i < sw; i++) for (let j = 0; j < sh; j++) if (filled[(r + j) * cols + c + i]) return false;
-        return true;
-    };
-    const op = (app.tileOpacity ?? 100) / 100;
-    for (const t of tiles) {
-        const sw = Math.min(cols, t.w || 1), sh = Math.min(4, t.h || 1);
-        let c = 0, r = 0;
-        while (!fits(c, r, sw, sh)) { c++; if (c >= cols) { c = 0; r++; } if (r > 40) break; }
-        for (let i = 0; i < sw; i++) for (let j = 0; j < sh; j++) filled[(r + j) * cols + c + i] = true;
-        const tx = x0 + c * (cw + gap), ty = y + r * (rh + gap), tw = sw * cw + (sw - 1) * gap, th = sh * rh + (sh - 1) * gap;
-        if (ty > h - 60) continue;
-        ui.rect(tx, ty, tw, th, `rgba(22,22,22,${0.86 * op})`, 22, 'rgba(255,255,255,0.08)');
-        ui.text(plain(t.title).toUpperCase(), tx + 40, ty + 62, { size: 26, weight: 600, color: TILE_COLORS[t.color] || '#a1a1aa' });
-        ui.font(38, 500);
-        const lines = wrapLines(ui.ctx, plain(t.content), tw - 80, Math.max(1, Math.floor((th - 110) / 50)));
-        lines.forEach((l, k) => ui.text(l, tx + 40, ty + 122 + k * 50, { size: 38, weight: 500, color: '#ededed' }));
-    }
-    ui.text('cyruslcoulter.com', w - 80, h - 60, { size: 26, color: THEME.faint, align: 'right' });
 }

@@ -220,6 +220,15 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
         run(4);
         out.webGone = [!!document.querySelector('.o-web'), o.screenMode.using];
+        // The idle wall picture: the site's loading tiles at the real tiles' positions.
+        for (let i = 0; i < 200 && !o.wallHost.apps.get('website').geometry; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        const geo = o.wallHost.apps.get('website').geometry;
+        out.skeleton = { tiles: geo?.tiles.length, width: geo?.width, frames: document.querySelectorAll('iframe').length };
+        // Esc on the pause menu closes it again.
+        o.ui.showMenu(false);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+        out.pauseEsc = document.querySelector('.o-menu').hidden;
         // Keypad: toggle and dim a zone.
         out.keypad = look(-1.19, 1.9, Math.PI, -0.72);
         o.interactions.activate(); run(3);
@@ -258,6 +267,9 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
     assert.equal(r.wallOff[2], 'Turn on display');
     assert.deepEqual(r.web, { mode: 'website', src: '/', shown: true, fills: true, grid: true });
     assert.deepEqual(r.webGone, [false, false]);
+    // Layout fixture: About + Hidden; only the visible tile is on the public page.
+    assert.deepEqual(r.skeleton, { tiles: 1, width: 1600, frames: 0 });
+    assert.equal(r.pauseEsc, true);
     assert.match(r.keypad, /^Turn off spotlights/);
     assert.equal(r.spots, 0);
     assert.equal(r.computerPrompt, 'Use computer');

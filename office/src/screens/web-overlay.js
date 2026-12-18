@@ -8,7 +8,7 @@
  * desktop width and scaled down, so it reads as the site rather than its phone layout.
  * Away from the screen the panel shows the drawn copy (WallHost 'website' app).
  */
-const PAGE_WIDTH = 1600;
+import { SITE_WIDTH as PAGE_WIDTH } from './wall.js';
 
 export class WebOverlay {
     constructor(root, { onEscape }) {

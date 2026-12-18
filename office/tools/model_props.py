@@ -577,76 +577,160 @@ def build_chair():
     parts.append(cyl('shroud', 0.032, 0.17, (0, 0, 0.22), M['plastic'], verts=40, bevel=0.003, r2=0.027))
     parts.append(cyl('piston', 0.014, 0.1, (0, 0, 0.35), M['chrome'], verts=32))
     # Tilt mechanism.
-    parts.append(box('mech', (0.22, 0.26, 0.06), (0, 0.01, 0.42), M['plastic'], bevel=0.01, segs=3))
-    parts.append(cyl('paddle', 0.008, 0.10, (0.15, -0.06, 0.41), M['plastic'], verts=12, rot=('Y', math.radians(90))))
+    parts.append(box('mech', (0.22, 0.26, 0.06), (0, 0.01, 0.37), M['plastic'], bevel=0.01, segs=3))
+    parts.append(cyl('paddle', 0.008, 0.10, (0.15, -0.06, 0.37), M['plastic'], verts=12, rot=('Y', math.radians(90))))
     base = join('chair_base', parts, root)
 
-    # Seat cushion: shaped block with waterfall front edge.
+    # ---- Herman Miller Embody ------------------------------------------------
+    # Thin seat on a black pan; a narrow, hourglass back of pixelated support under a
+    # knit textile, carried by a central "backbone" of vertebrae with flexible ribs
+    # branching sideways (the signature rear view); slim posts with small arm pads.
+    # Dimensions follow the published Embody spec (seat 0.47 x 0.43, back ~0.6 tall).
+    seat_top = 0.47
+
+    def seat_outline(u, v):
+        """Superellipse seat plan: u,v in [-1,1] -> (x, y). Slightly narrower at the back."""
+        w = 0.235 * (1 - 0.06 * (v + 1) / 2)
+        return w * u, 0.215 * v
+
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=6, use_grid_fill=True)
-    for v in bm.verts:
-        x, y, z = v.co
-        w = 0.50 - 0.04 * (y + 0.5)  # slight taper to the back
-        v.co = Vector((x * w, y * 0.48, (z + 0.5) * 0.075))
-        # Contoured dish and waterfall.
-        if v.co.z > 0.05:
-            v.co.z -= 0.012 * (1 - (2 * x) ** 2) * (1 - (2 * y) ** 2)
-        if y < -0.3:
-            v.co.z -= 0.025 * ((-y - 0.3) / 0.2) ** 2
-    bmesh.ops.translate(bm, vec=Vector((0, 0.0, 0.455)), verts=bm.verts)
+    nu, nv = 18, 16
+    grid = []
+    for j in range(nv + 1):
+        row = []
+        for i in range(nu + 1):
+            t = i / nu * 2 - 1
+            q = j / nv * 2 - 1
+            # Squircle mapping keeps the corners generously rounded.
+            u = math.copysign(abs(t) ** 0.6, t) * (1 - 0.18 * abs(q) ** 6)
+            v = math.copysign(abs(q) ** 0.6, q) * (1 - 0.18 * abs(t) ** 6)
+            x, y = seat_outline(u, v)
+            dish = 0.010 * (1 - min(1, u * u)) * (1 - min(1, v * v))
+            fall = 0.03 * max(0.0, (-v - 0.55) / 0.45) ** 2       # waterfall front (-Y)
+            row.append(bm.verts.new((x, y, seat_top - dish - fall)))
+        grid.append(row)
+    for j in range(nv):
+        for i in range(nu):
+            bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
     seat = mesh_obj('seat', bm, M['fabric'], root)
+    sol = seat.modifiers.new('sol', 'SOLIDIFY')
+    sol.thickness = 0.045
+    sol.offset = -1
     sub = seat.modifiers.new('sub', 'SUBSURF')
     sub.levels = 2
-    sub.render_levels = 2
     box_uv(seat)
     finish(seat, 0, angle=80)
-    seat_shell = box('seat_shell', (0.46, 0.44, 0.02), (0, 0.0, 0.452), M['plastic'], root, bevel=0.008, segs=3)
+    box('seat_pan', (0.43, 0.39, 0.022), (0, 0.005, seat_top - 0.058), M['plastic'], root, bevel=0.01, segs=3)
 
-    # Backrest: curved frame with tensioned mesh, lumbar support.
-    back_parts = []
-    bw, bh, bz, by = 0.47, 0.58, 0.58, 0.29
-    frame_pts = []
-    n = 28
-    for i in range(n):
-        t = i / n * 2 * math.pi
-        x = (bw / 2) * math.copysign(abs(math.cos(t)) ** 0.35, math.cos(t))
-        z = (bh / 2) * math.copysign(abs(math.sin(t)) ** 0.35, math.sin(t))
-        y = by + 0.05 * (2 * x / bw) ** 2 * 0.8 - 0.04 * (z / bh)
-        frame_pts.append((x, y, bz + bh / 2 + z))
-    back_parts.append(tube_path('back_frame', frame_pts, 0.0085, M['plastic'], closed=True))
+    # Back: front surface sampled on (x, v); hourglass width, lumbar curve, recline.
+    back_h = 0.60
+    widths = [(0.0, 0.13), (0.12, 0.16), (0.30, 0.17), (0.55, 0.205), (0.74, 0.218), (0.86, 0.205), (1.0, 0.13)]
+
+    def half_w(v):
+        for (v0, w0), (v1, w1) in zip(widths, widths[1:]):
+            if v <= v1:
+                t = (v - v0) / (v1 - v0)
+                t = t * t * (3 - 2 * t)
+                return w0 + (w1 - w0) * t
+        return widths[-1][1]
+
+    def back_point(x, v):
+        """Front surface of the back at lateral x (m) and height fraction v."""
+        z = seat_top + 0.035 + back_h * v
+        y = 0.175 + 0.13 * v ** 1.25                       # ~13 degree recline
+        y -= 0.022 * math.exp(-((v - 0.24) / 0.13) ** 2)   # lumbar
+        y -= 0.012 * max(0.0, (v - 0.86) / 0.14) ** 2      # top edge rolls forward
+        hw = half_w(v)
+        y -= 0.055 * (x / 0.23) ** 2                        # wraps around the sitter
+        return Vector((x, y, z))
+
     bm = bmesh.new()
-    nx_, nz_ = 16, 18
-    verts = []
+    nx_, nz_ = 20, 26
+    rows = []
     for j in range(nz_ + 1):
+        v = j / nz_
+        hw = half_w(v)
+        # Round the top corners: the outline closes in over the last 12 %.
+        if v > 0.84:
+            hw *= math.sqrt(max(0.05, 1 - ((v - 0.84) / 0.16) ** 2 * 0.5))
         row = []
         for i in range(nx_ + 1):
-            u, v = i / nx_ - 0.5, j / nz_ - 0.5
-            x = u * (bw - 0.012) * (1 - 0.05 * abs(v))
-            z = v * (bh - 0.012)
-            y = by + 0.05 * (2 * x / bw) ** 2 * 0.8 - 0.04 * (z / bh) + 0.012 * math.cos(v * math.pi * 1.2) - 0.006
-            row.append(bm.verts.new((x, y, bz + bh / 2 + z)))
-        verts.append(row)
+            u = i / nx_ * 2 - 1
+            row.append(bm.verts.new(back_point(u * hw, v)))
+        rows.append(row)
     for j in range(nz_):
         for i in range(nx_):
-            bm.faces.new((verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j + 1][i]))
-    mesh_back = mesh_obj('back_mesh', bm, M['mesh'])
-    sol = mesh_back.modifiers.new('sol', 'SOLIDIFY')
-    sol.thickness = 0.004
-    box_uv(mesh_back)
-    finish(mesh_back, 0, angle=80)
-    back_parts.append(mesh_back)
-    back_parts.append(box('lumbar', (0.32, 0.03, 0.07), (0, by - 0.01, bz + 0.17), M['plastic'], bevel=0.012, segs=3))
-    # Spine connecting back to mechanism.
-    back_parts.append(tube_path('spine', [(0, 0.13, 0.43), (0, 0.26, 0.47), (0, 0.31, 0.56), (0, 0.31, 0.66)],
-                                0.022, M['plastic']))
+            bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
+    back = mesh_obj('back_cushion', bm, M['fabric'])
+    sol = back.modifiers.new('sol', 'SOLIDIFY')
+    sol.thickness = 0.028
+    sol.offset = 1          # grows toward +Y (behind the front surface)
+    sub = back.modifiers.new('sub', 'SUBSURF')
+    sub.levels = 1
+    box_uv(back)
+    finish(back, 0, angle=80)
+    back_parts = [back]
+
+    # Backbone: vertebrae along the centreline behind the cushion, sweeping down and
+    # forward under the seat into the tilt mechanism.
+    spine_pts = []
+    for k in range(16):
+        v = 0.86 - k * (0.92 / 15)
+        if v >= 0:
+            p = back_point(0, v) + Vector((0, 0.055, 0))
+        else:
+            # Below the back: curve under the seat to the mechanism.
+            t = -v / 0.06
+            p0 = back_point(0, 0) + Vector((0, 0.055, 0))
+            p = p0.lerp(Vector((0, 0.16, seat_top - 0.09)), min(1.0, t))
+        spine_pts.append(p)
+    spine_pts += [Vector((0, 0.13, seat_top - 0.10)), Vector((0, 0.06, seat_top - 0.10))]
+    back_parts.append(tube_path('spine_core', [tuple(p) for p in spine_pts], 0.011, M['plastic']))
+    for k in range(len(spine_pts) - 3):
+        a_, b_ = spine_pts[k], spine_pts[k + 1]
+        mid = (a_ + b_) / 2
+        d = (b_ - a_).normalized()
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, vec=Vector((0.05 - 0.0015 * k, 0.026, (b_ - a_).length * 0.72)), verts=bm.verts)
+        rot = Vector((0, 0, 1)).rotation_difference(d).to_matrix()
+        bmesh.ops.rotate(bm, verts=bm.verts, cent=Vector(), matrix=rot)
+        bmesh.ops.translate(bm, vec=mid, verts=bm.verts)
+        vert = mesh_obj('vertebra', bm, M['plastic'])
+        box_uv(vert)
+        finish(vert, 0.008, 3, angle=30)
+        back_parts.append(vert)
+
+    # Ribs: thin flexible branches from the backbone to the cushion edge, arching back.
+    for k in range(12):
+        v = 0.07 + k * (0.78 / 11)
+        hw = half_w(v) * 0.94
+        for s in (-1, 1):
+            pts, radii = [], []
+            for i in range(9):
+                t = i / 8
+                x = s * hw * t
+                p = back_point(x, v) + Vector((0, 0.03 + 0.022 * math.sin(math.pi * min(1, t * 1.15)) * (1 - t * 0.6), 0))
+                p.z += 0.018 * t * t           # branches lift slightly toward the edge
+                if i == 0:
+                    p.y = back_point(0, v).y + 0.05
+                pts.append(tuple(p))
+                radii.append(1.0 - 0.55 * t)
+            back_parts.append(tube_path('rib', pts, 0.0055, M['plastic'], sides=6, rscale=radii))
     join('chair_back', back_parts, root)
-    # Height-adjustable armrests with soft PU pads.
+
+    # Arms: slim posts rising from under the seat, small soft pads.
     arms = []
     for s in (-1, 1):
-        x = s * 0.27
-        arms.append(tube_path('arm_post', [(s * 0.11, 0.05, 0.43), (x, 0.05, 0.44), (x, 0.06, 0.62)], 0.016, M['plastic']))
-        arms.append(box('arm_pad', (0.08, 0.25, 0.028), (x, 0.03, 0.645), M['rubber'], bevel=0.012, segs=4))
+        x = s * 0.255
+        arms.append(tube_path('arm_post', [(s * 0.12, 0.07, seat_top - 0.085), (x - s * 0.01, 0.07, seat_top - 0.08),
+                                           (x, 0.065, seat_top - 0.04), (x, 0.05, seat_top + 0.17)], 0.013, M['plastic']))
+        pad = box('arm_pad', (0.075, 0.23, 0.024), (x, 0.02, seat_top + 0.185), M['rubber'], bevel=0.011, segs=4)
+        arms.append(pad)
+    # Seat-depth and tilt knobs at the front corners of the mechanism.
+    for s in (-1, 1):
+        arms.append(cyl('knob', 0.02, 0.025, (s * 0.2, -0.13, seat_top - 0.085), M['plastic'], verts=24,
+                        bevel=0.004, rot=('Y', math.radians(90))))
     join('chair_arms', arms, root)
     export('chair', root)
 

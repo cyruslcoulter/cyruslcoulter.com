@@ -20,6 +20,7 @@ export class OfficeUI {
         this.root = root;
         root.insertAdjacentHTML('beforeend', `
             <div class="o-dot" hidden></div>
+            <div class="o-resume" hidden>Click to look around</div>
             <div class="o-prompt" aria-live="polite"><kbd>E</kbd><span></span><kbd class="o-alt" hidden>Q</kbd><span class="o-alt" hidden></span></div>
             <section class="o-panel o-loading" aria-live="polite">
                 <p class="o-eyebrow">Cyrus L Coulter</p>
@@ -30,7 +31,7 @@ export class OfficeUI {
             <section class="o-panel o-menu" hidden aria-label="Office menu">
                 <p class="o-eyebrow">Office</p>
                 <h1 data-title>Enter</h1>
-                <p class="o-keys"><span>W A S D</span> move <span>Mouse</span> look <span>E</span> interact <span>Esc</span> menu</p>
+                <p class="o-keys"><span>W A S D</span> move <span>Mouse</span> look <span>E</span> interact <span>Q</span> power <span>Esc</span> menu</p>
                 <div class="o-actions">
                     <button type="button" data-enter>Enter office</button>
                     <a href="/" data-leave>Return to website</a>
@@ -74,6 +75,7 @@ export class OfficeUI {
         this.menu = root.querySelector('.o-menu');
         this.stats = root.querySelector('.o-stats');
         this.promptEl = root.querySelector('.o-prompt');
+        this.resumeEl = root.querySelector('.o-resume');
         this.promptText = this.promptEl.querySelector('span');
         this.promptAlt = this.promptEl.querySelectorAll('.o-alt');
         // Diagnostics (seed replay, clock speed, raw weather fields) are development tools.
@@ -93,6 +95,9 @@ export class OfficeUI {
         this.promptEl.classList.toggle('o-show', !!label);
     }
 
+    /** Shown after Esc closes the menu, until a click re-captures the mouse. */
+    awaitClick(on) { this.resumeEl.hidden = !on; }
+
     /** Hide the crosshair and prompt while a screen is in use. */
     setFocusMode(on) {
         this.dot.hidden = on || !this.menu.hidden;
@@ -111,10 +116,12 @@ export class OfficeUI {
     }
 
     showMenu(first) {
+        this.paused = !first;
         this.sync?.();
         this.loading.hidden = true;
         this.menu.hidden = false;
         this.dot.hidden = true;
+        this.resumeEl.hidden = true;
         this.prompt(null);
         this.menu.querySelector('[data-title]').textContent = first ? 'Enter' : 'Paused';
         this.menu.querySelector('[data-enter]').textContent = first ? 'Enter office' : 'Resume';
@@ -167,6 +174,7 @@ export class OfficeUI {
         this.dot.remove();
         this.stats.remove();
         this.promptEl.remove();
+        this.resumeEl.remove();
         this.loading.remove();
     }
 
