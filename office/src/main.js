@@ -471,11 +471,21 @@ export async function startOffice(root, { onLeave } = {}) {
     function resume() {
         ui.hideMenu();
         audio.start();
-        controls.lock().then((ok) => { if (!ok && !controls.enabled && ui.menu.hidden) ui.awaitClick(true); });
+        controls.setSoft(true);
+        controls.lock();
     }
     const onPauseKey = (e) => {
-        if (e.code !== 'Escape' || e.repeat || screenMode.using || controls.enabled) return;
-        if (ui.menu.hidden || !ui.paused) return;
+        if (e.code !== 'Escape' || e.repeat || screenMode.using) return;
+        // Esc while walking without the lock pauses, as it does when locked.
+        if (controls.soft && !controls.locked) {
+            e.preventDefault();
+            controls.setSoft(false);
+            unlockedAt = performance.now();
+            audio.pause();
+            ui.showMenu(false);
+            return;
+        }
+        if (controls.enabled || ui.menu.hidden || !ui.paused) return;
         // The Esc that released the pointer must not also close the menu it opened.
         if (performance.now() - unlockedAt < 350) return;
         e.preventDefault();
@@ -483,7 +493,7 @@ export async function startOffice(root, { onLeave } = {}) {
     };
     document.addEventListener('keydown', onPauseKey);
     const onViewClick = () => {
-        if (!controls.enabled && !screenMode.using && ui.menu.hidden && ui.loading.hidden) { ui.awaitClick(false); controls.lock(); audio.start(); }
+        if (!controls.locked && !screenMode.using && ui.menu.hidden && ui.loading.hidden) { ui.awaitClick(false); controls.lock(); audio.start(); }
     };
     canvas.addEventListener('click', onViewClick);
 

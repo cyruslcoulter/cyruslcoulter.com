@@ -159,7 +159,8 @@ export function facadeMaterial(uniforms, envMap) {
             .replace('#include <color_fragment>', '#include <color_fragment>\nFacade fo = facadeShade(); diffuseColor.rgb = fo.albedo;')
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fo.rough;')
             .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = fo.metal;')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fo.emissive;');
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fo.emissive;')
+            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( normal + ( viewMatrix * vec4( fo.dn, 0.0 ) ).xyz );');
         patchCommon(shader, uniforms);
     };
     m.customProgramCacheKey = () => 'city-facade';
@@ -167,7 +168,7 @@ export function facadeMaterial(uniforms, envMap) {
 }
 
 const FACADE_GLSL = `
-struct Facade { vec3 albedo; float rough; float metal; vec3 emissive; };
+struct Facade { vec3 albedo; float rough; float metal; vec3 emissive; vec3 dn; };
 vec3 lightTemp(float k) { // 0 = 2700 K warm .. 1 = 5000 K neutral
     return mix(vec3(1.0, 0.70, 0.42), vec3(1.0, 0.93, 0.86), k);
 }
@@ -211,9 +212,17 @@ vec3 room(vec2 f, vec2 cellSize, vec3 V, vec3 N, float r, float lit, vec3 lightC
 
 // Box-filtered step: coverage of x >= edge over a pixel footprint of width w.
 float aaStep(float edge, float x, float w) { return clamp((x - edge) / w + 0.5, 0.0, 1.0); }
+// Thin repeating line (seams, joints, mortar): 1 on the line. Fades to its mean
+// coverage once the period approaches the pixel size, so it never aliases.
+float aaLine(float x, float period, float width, float px) {
+    float d = abs(fract(x / period + 0.5) - 0.5) * period;
+    float line = 1.0 - smoothstep(width * 0.5 - px * 0.5, width * 0.5 + px * 0.5, d);
+    return mix(line, width / period, smoothstep(period * 0.12, period * 0.4, px));
+}
 
 Facade facadeShade() {
     Facade o;
+    o.dn = vec3(0.0);
     float style = floor(vF.y + 0.5);
     // Flat, not interpolated: the building seed is amplified (x9137) into hash inputs,
     // and interpolation rounding made every pixel hash differently -> crawling speckle.
@@ -230,14 +239,54 @@ Facade facadeShade() {
     o.metal = 0.0;
 
     // Roofs ------------------------------------------------------------------
+    // Seen from the office these fill most of the view: a membrane chosen per building
+    // (white TPO with welded seams, gravel ballast, black EPDM, concrete pavers), with
+    // dirt, ponding and drains. Every pattern fades to its mean below pixel size.
     if (N.y > 0.6 || style == ${STYLE.ROOF}.0 || style == ${STYLE.GREEN_ROOF}.0) {
         vec2 rp = vCityPos.xz;
+        vec2 fwp = fwidth(rp);
+        float px = max(max(fwp.x, fwp.y), 1e-3);
+        float bh = cityHash(vec2(seed * 977.0, 5.1));
+        float kind = floor(bh * 4.0);
         float n = cityNoise(rp * 0.35) * 0.6 + cityNoise(rp * 2.1) * 0.4;
-        vec3 c = mix(vec3(0.20, 0.20, 0.205), vec3(0.32, 0.31, 0.30), n);
-        if (style == ${STYLE.GREEN_ROOF}.0) c = mix(vec3(0.045, 0.075, 0.03), vec3(0.09, 0.12, 0.05), n) * (1.0 - 0.4 * uSeason) + vec3(0.06, 0.03, 0.0) * uSeason;
+        float blot = cityNoise(rp * 0.11 + seed * 31.0) * 0.65 + cityNoise(rp * 0.43 + seed * 7.0) * 0.35;
+        float axis = cityHash(vec2(seed, 9.0)) < 0.5 ? rp.x : rp.y;
+        float other = cityHash(vec2(seed, 9.0)) < 0.5 ? rp.y : rp.x;
+        vec3 c; float rough;
+        if (kind < 0.5) {            // white / light-grey TPO, seams every 3 m
+            c = vec3(0.60, 0.61, 0.60) * (0.95 + 0.1 * bh);
+            c *= 1.0 - 0.12 * aaLine(axis, 3.0, 0.09, px);
+            c *= 1.0 - 0.28 * smoothstep(0.45, 0.85, blot);            // dirt and footpaths
+            rough = 0.62;
+        } else if (kind < 1.5) {     // river-gravel ballast
+            float grit = mix(cityHash(floor(rp * 9.0)), 0.5, smoothstep(0.03, 0.12, px));
+            c = vec3(0.30, 0.29, 0.27) * (0.8 + 0.4 * grit) * (0.85 + 0.3 * n);
+            c *= 1.0 - 0.2 * smoothstep(0.55, 0.9, blot);
+            rough = 0.96;
+        } else if (kind < 2.5) {     // black EPDM / bitumen, lap seams and patch repairs
+            c = vec3(0.075, 0.075, 0.08) * (0.9 + 0.2 * n);
+            c += vec3(0.05) * aaLine(axis, 2.4, 0.12, px);
+            c = mix(c, vec3(0.13, 0.13, 0.13), smoothstep(0.62, 0.7, blot) * 0.6);
+            rough = 0.7;
+        } else {                     // concrete pavers on pedestals, 0.6 m grid
+            vec2 cellR = floor(rp / 0.6);
+            float pv = mix(cityHash(cellR + seed), 0.5, smoothstep(0.05, 0.2, px));
+            c = vec3(0.44, 0.43, 0.41) * (0.9 + 0.2 * pv) * (0.9 + 0.2 * n);
+            float joint = max(aaLine(axis, 0.6, 0.012, px), aaLine(other, 0.6, 0.012, px));
+            c *= 1.0 - 0.45 * joint;
+            c *= 1.0 - 0.18 * smoothstep(0.55, 0.9, blot);
+            rough = 0.88;
+        }
+        // Drains: a darker ring of staining every ~12 m.
+        float drain = 1.0 - smoothstep(0.4, 2.2, length(fract(rp / 12.0 + seed) - 0.5) * 12.0);
+        c *= 1.0 - 0.25 * drain * (1.0 - smoothstep(0.3, 1.0, px));
+        if (style == ${STYLE.GREEN_ROOF}.0) { c = mix(vec3(0.045, 0.075, 0.03), vec3(0.09, 0.12, 0.05), n) * (1.0 - 0.4 * uSeason) + vec3(0.06, 0.03, 0.0) * uSeason; rough = 0.9; }
+        // Rain ponds in the low spots before the rest of the roof is wet through.
+        float pond = uWet * smoothstep(0.58, 0.72, blot + 0.1 * n);
         c = mix(c, vec3(0.82), smoothstep(.0,.82,uSnow*(.65+.85*n)) * smoothstep(0.6, 0.9, N.y));
-        o.albedo = c * (1.0 - 0.35 * uWet);
-        o.rough = mix(.88, .12+.21*n, uWet);
+        o.albedo = c * (1.0 - 0.35 * uWet) * (1.0 - 0.45 * pond);
+        o.rough = mix(mix(rough, .12+.21*n, uWet), 0.04, pond);
+        o.dn = vec3(0.0);
         return o;
     }
 
@@ -324,7 +373,7 @@ Facade facadeShade() {
     }
     if (mech > 0.5) {
         float louver = 0.5 + 0.5 * sin(v * 18.0);
-        wallCol = vec3(0.16, 0.165, 0.17) * (0.8 + 0.3 * louver);
+        wallCol = tint * vec3(0.38, 0.384, 0.386) * (0.8 + 0.3 * louver);
         glassFrac = 0.0; avgFrac = 0.0; wallRough = 0.6; wallMetal = 0.4;
     }
 
@@ -364,16 +413,62 @@ Facade facadeShade() {
     // Glass optical response.
     float panelVar = cityHash(id * 1.31 + bid);
     vec3 glassAlb = isGlassFacade ? tint : vec3(0.08, 0.09, 0.1);
+    // Pane-to-pane tint drift (coating batches), resolved panes only.
+    glassAlb *= mix(0.9 + 0.2 * panelVar, 1.0, blur);
     float glassMetal = isGlassFacade ? refl : 0.25;
     float glassRough = 0.03 + 0.07 * panelVar;
     float cosT = clamp(dot(-V, N), 0.0, 1.0);
     float fres = pow(1.0 - cosT, 5.0);
     float transmit = (1.0 - glassMetal * 0.85) * (1.0 - fres);
 
+    // ---- Depth cues and weathering (docs/city-realism.md) ----------------------------
+    vec2 fwm = fwidth(vec2(u, v));
+    float pxm = max(max(fwm.x, fwm.y), 1e-3);       // metres per pixel on this face
+    bool punched = style == ${STYLE.MASONRY}.0 || style == ${STYLE.RESIDENTIAL}.0;
+    float detail = 1.0 - blur;
+    // Recessed windows: the reveal shades the head and jambs; less sky reaches the glass.
+    if (punched) {
+        float ww = style == ${STYLE.MASONRY}.0 ? 0.22 + 0.08 * cityHash(vec2(bid, 7.0)) : 0.36;
+        float y0 = style == ${STYLE.MASONRY}.0 ? 0.28 : 0.16, y1 = style == ${STYLE.MASONRY}.0 ? 0.86 : 0.92;
+        float head = smoothstep(0.0, 0.22, (y1 - f.y) / (y1 - y0));
+        float jamb = smoothstep(0.0, 0.18, (ww - abs(f.x - 0.5)) / ww);
+        float reveal = mix(1.0, 0.3 + 0.7 * head * jamb, detail);
+        glassAlb *= reveal;
+        glassMetal *= mix(1.0, 0.55 + 0.45 * head, detail);
+    }
+    // Curtain walls: the slab edge throws a dark band across the top of each pane.
+    if (style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0) {
+        float slab = smoothstep(0.9, 0.97, f.y) * detail;
+        glassAlb *= 1.0 - 0.6 * slab;
+        glassMetal *= 1.0 - 0.5 * slab;
+    }
+    // Brick coursing on masonry when resolvable (0.075 m courses, 0.225 m bricks).
+    if (style == ${STYLE.MASONRY}.0 && cityHash(vec2(bid, 11.0)) < 0.7) {
+        float course = floor(v / 0.075);
+        float bu = u / 0.225 + 0.5 * mod(course, 2.0);
+        float brick = mix(cityHash(vec2(floor(bu), course) + bid), 0.5, smoothstep(0.02, 0.06, pxm));
+        float mortar = max(aaLine(v, 0.075, 0.01, pxm), aaLine(bu * 0.225, 0.225, 0.01, pxm));
+        wallCol *= (0.88 + 0.24 * brick);
+        wallCol = mix(wallCol, vec3(0.55, 0.53, 0.5), mortar * 0.55);
+    }
+    // Grime: rain streaks run down from sills and parapets on opaque walls.
+    if (!isGlassFacade) {
+        float streak = cityNoise(vec2(u * 1.7 + bid, v * 0.045)) * cityNoise(vec2(u * 0.37 - bid, v * 0.11));
+        wallCol *= 1.0 - 0.3 * smoothstep(0.2, 0.6, streak);
+        wallCol *= mix(0.94 + 0.12 * floorRnd, 1.0, floorBlur);      // per-floor panel drift
+    }
+    // Street canyons: less sky reaches the lower floors.
+    float canyon = mix(0.6, 1.0, smoothstep(0.0, 28.0, v - baseH * 0.0));
+
     float g = mix(glassFrac, avgFrac, blur);
-    o.albedo = mix(wallCol, glassAlb, g);
+    o.albedo = mix(wallCol, glassAlb, g) * canyon;
     o.rough = mix(wallRough, glassRough, g);
     o.metal = mix(wallMetal, glassMetal, g);
+    // Glass panes are never perfectly coplanar: tilt each one by up to ~1.5 degrees so
+    // the sky's reflection breaks up pane by pane. Only where panes are resolved.
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-5));
+    vec2 tilt = (vec2(cityHash(id + bid + 11.3), cityHash(id + bid + 17.9)) - 0.5) * 0.05;
+    o.dn = (T * tilt.x + vec3(0.0, 1.0, 0.0) * tilt.y) * g * detail * (isGlassFacade ? 1.0 : 0.4);
     vec3 inside = mix(interior * glassFrac, interiorAvg * avgFrac, blur);
     o.emissive = inside * transmit;
 

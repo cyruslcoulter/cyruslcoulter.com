@@ -106,6 +106,11 @@ or `?time=day|evening|night`.
 
 ## City rendering notes
 
+Realism rules for buildings, roofs and facades live in `docs/city-realism.md`; read it
+before changing `src/city`. New per-building detail must draw from its own random
+stream (see `roof()`), never the shared one, or every building after it moves.
+
+
 - Two depth ranges per frame: the city renders with its own camera (6 m – 40 km), then
   the depth buffer is cleared and the office renders (5 cm – 160 m). No z-fighting at
   either scale.

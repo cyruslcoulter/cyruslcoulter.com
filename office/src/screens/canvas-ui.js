@@ -39,6 +39,7 @@ export class CanvasScreen {
         this.drag = null;
         this.dirty = true;
         this.cursor = false;          // draw an in-screen cursor (computer)
+        this.hoverId = null;
     }
 
     invalidate() { this.dirty = true; }
@@ -68,8 +69,11 @@ export class CanvasScreen {
     }
     pointerMove(p) {
         this.pointer = p;
-        if (this.drag && p) this.drag.onDrag?.(p);
-        this.invalidate();
+        if (this.drag && p) { this.drag.onDrag?.(p); this.invalidate(); return; }
+        // Redraw (and re-upload the texture) only when the hovered control changes:
+        // the system cursor is shown over the screen, so plain movement costs nothing.
+        const id = p ? this.hitAt(p.x, p.y)?.id ?? null : null;
+        if (id !== this.hoverId || this.cursor) { this.hoverId = id; this.invalidate(); }
     }
     pointerDown(p) {
         if (!p) return false;

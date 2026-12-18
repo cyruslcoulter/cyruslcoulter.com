@@ -14,7 +14,6 @@ export class Computer {
         this.os = os;
         this.open = null;
         this.screen = new CanvasScreen(2048, 1152, (ui) => this.draw(ui));
-        this.screen.cursor = true;
         this.clock = 0;
     }
 
@@ -32,7 +31,18 @@ export class Computer {
     draw(ui) {
         const { w, h } = ui;
         const os = this.os;
-        ui.cover(os.wallpaperImage(), 0, 0, w, h, this.open ? 0.55 : 0.18);
+        // The wallpaper layer is drawn once per image/dim level and reused.
+        const img = os.wallpaperImage(), dim = this.open ? 0.55 : 0.18;
+        if (!this.bg || this.bgImg !== img || this.bgDim !== dim) {
+            this.bg ??= Object.assign(document.createElement('canvas'), { width: w, height: h });
+            const g = this.bg.getContext('2d');
+            const saved = ui.ctx;
+            ui.ctx = g;
+            ui.cover(img, 0, 0, w, h, dim);
+            ui.ctx = saved;
+            this.bgImg = img; this.bgDim = dim;
+        }
+        ui.ctx.drawImage(this.bg, 0, 0);
         // Top bar.
         ui.rect(0, 0, w, 64, 'rgba(12,12,13,0.72)');
         ui.text('Office', 36, 42, { size: 26, weight: 600 });

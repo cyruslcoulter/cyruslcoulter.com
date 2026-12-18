@@ -20,6 +20,8 @@ export class FirstPersonController {
         this.sensitivity = 0.0021;
         this.keys = new Set();
         this.enabled = false;
+        this.locked = false;
+        this.soft = false;         // walking and looking without pointer lock (see setSoft)
         this.bobPhase = 0;
         this.bobWeight = 0;
         this.listeners = { interact: [], lockchange: [] };
@@ -45,9 +47,12 @@ export class FirstPersonController {
             this.pitch = THREE.MathUtils.clamp(this.pitch, -1.45, 1.45);
         };
         this.onLockChange = () => {
-            this.enabled = document.pointerLockElement === this.dom;
-            if (!this.enabled) this.keys.clear();
-            this.emit('lockchange', this.enabled);
+            this.locked = document.pointerLockElement === this.dom;
+            if (this.locked) this.soft = false;
+            const was = this.enabled;
+            this.enabled = this.locked || this.soft;
+            if (!this.enabled && was) this.keys.clear();
+            this.emit('lockchange', this.locked);
         };
         this.onBlur = () => this.keys.clear();
         document.addEventListener('keydown', this.onKeyDown);
@@ -73,7 +78,22 @@ export class FirstPersonController {
         });
     }
 
-    unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+    unlock() {
+        this.setSoft(false);
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+
+    /**
+     * Soft control: browsers only grant pointer lock on a click, so after Esc closes the
+     * pause menu the visitor can still walk and look (with the cursor hidden) straight
+     * away; the next click upgrades to a full lock.
+     */
+    setSoft(on) {
+        this.soft = on;
+        this.enabled = this.locked || on;
+        this.dom.style.cursor = on ? 'none' : '';
+        if (!this.enabled) this.keys.clear();
+    }
 
     update(dt) {
         dt = Math.min(dt, 0.05);

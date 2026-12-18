@@ -228,7 +228,21 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         o.ui.showMenu(false);
         await new Promise((resolve) => setTimeout(resolve, 400));
         document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
-        out.pauseEsc = document.querySelector('.o-menu').hidden;
+        out.pauseEsc = [document.querySelector('.o-menu').hidden, o.controls.enabled];
+        // Walking works straight away (no click needed): W moves the player.
+        const z0 = o.controls.position.z;
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w' }));
+        for (let i = 0; i < 30; i++) o.controls.update(1 / 30);
+        document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w' }));
+        out.walked = Math.abs(o.controls.position.z - z0) > 0.05 || o.controls.velocity.length() > 0;
+        // Hovering a desk screen redraws it only when the hovered control changes.
+        const sc = o.computer.screen;
+        sc.render();
+        sc.pointerMove({ x: 5, y: 300 }); const a = sc.render();
+        sc.pointerMove({ x: 9, y: 305 }); const b = sc.render();
+        out.hoverRedraw = [a || b, sc.dirty];
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+        out.repause = [document.querySelector('.o-menu').hidden, o.controls.enabled];
         // Keypad: toggle and dim a zone.
         out.keypad = look(-1.19, 1.9, Math.PI, -0.72);
         o.interactions.activate(); run(3);
@@ -269,7 +283,10 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
     assert.deepEqual(r.webGone, [false, false]);
     // Layout fixture: About + Hidden; only the visible tile is on the public page.
     assert.deepEqual(r.skeleton, { tiles: 1, width: 1600, frames: 0 });
-    assert.equal(r.pauseEsc, true);
+    assert.deepEqual(r.pauseEsc, [true, true]);
+    assert.equal(r.walked, true);
+    assert.deepEqual(r.hoverRedraw, [false, false]);
+    assert.deepEqual(r.repause, [false, false]);
     assert.match(r.keypad, /^Turn off spotlights/);
     assert.equal(r.spots, 0);
     assert.equal(r.computerPrompt, 'Use computer');

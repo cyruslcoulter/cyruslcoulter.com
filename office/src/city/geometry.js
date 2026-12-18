@@ -61,7 +61,7 @@ export class CityWriter {
 
     set(attrs) { Object.assign(this.attr, attrs); return this; }
 
-    vert(x, y, z, u) {
+    vert(x, y, z, u, shade = 1) {
         const b = this.cur, a = this.attr;
         const i = b.count;
         b.pos.push3(x, y, z);
@@ -69,7 +69,7 @@ export class CityWriter {
             b.f.push4(u, a.style, a.seed, a.profile);
             b.p.push4(a.floorH, a.bayW, a.glass, a.refl);
         }
-        const c = a.color;
+        const c = shade === 1 ? a.color : a.color.map((v) => v * shade);
         b.c.push4(Math.min(255, c[0] * 255) | 0, Math.min(255, c[1] * 255) | 0, Math.min(255, c[2] * 255) | 0, Math.min(255, a.refl * 255) | 0);
         return i;
     }
@@ -81,7 +81,9 @@ export class CityWriter {
         const tx0 = topX0 ?? x0, tz0 = topZ0 ?? z0, tx1 = topX1 ?? x1, tz1 = topZ1 ?? z1;
         const L = Math.hypot(x1 - x0, z1 - z0) || 1;
         const u1 = u0 + L;
-        const a = this.vert(x0, y0, z0, u0), b = this.vert(x1, y0, z1, u1), c = this.vert(tx1, y1, tz1, u1), d = this.vert(tx0, y1, tz0, u0);
+        // aoBase darkens the foot of the wall (contact shadow where it meets a roof deck).
+        const ao = this.attr.aoBase ?? 1;
+        const a = this.vert(x0, y0, z0, u0, ao), b = this.vert(x1, y0, z1, u1, ao), c = this.vert(tx1, y1, tz1, u1), d = this.vert(tx0, y1, tz0, u0);
         this.tri(a, b, c);
         this.tri(a, c, d);
         return u1;
@@ -114,6 +116,52 @@ export class CityWriter {
         }
         if (bottom) this.cap(poly, y0, false);
         return u;
+    }
+
+    /**
+     * Roof parapet: the facade continues h metres above the deck, returns inward as an
+     * inner face (t thick) and is capped by a coping ring in the current detail colour.
+     * Caller selects the facade bucket; the coping goes to `copingBucket`.
+     */
+    parapet(poly, y, h, t, setCoping) {
+        const inner = offsetPoly(poly, t);
+        if (!inner) return;
+        const ao = this.attr.aoBase;
+        this.attr.aoBase = 1;
+        this.prism(poly, y, y + h, { top: false });
+        this.attr.aoBase = 0.45;
+        this.prism(inner.slice().reverse(), y, y + h, { top: false });
+        this.attr.aoBase = ao;
+        setCoping?.();
+        const yt = y + h;
+        for (let i = 0; i < poly.length; i++) {
+            const j = (i + 1) % poly.length;
+            const a = this.vert(poly[i][0], yt, poly[i][1], 0), b = this.vert(poly[j][0], yt, poly[j][1], 0);
+            const c = this.vert(inner[j][0], yt, inner[j][1], 0), d = this.vert(inner[i][0], yt, inner[i][1], 0);
+            this.tri(a, b, c);
+            this.tri(a, c, d);
+        }
+    }
+
+    /** Tilted rectangular plate (solar panel): centre, half size, yaw, tilt about its long axis. */
+    plate(cx, cz, y, hw, hd, yaw, tilt, thick = 0.06) {
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const rise = Math.sin(tilt) * hd * 2, run = Math.cos(tilt) * hd;
+        const P = (lx, lz, ly) => [cx + lx * c - lz * s, y + ly, cz + lx * s + lz * c];
+        const q = [P(-hw, -run, 0), P(-hw, run, rise), P(hw, run, rise), P(hw, -run, 0)];
+        const vs = q.map((p) => this.vert(p[0], p[1] + thick, p[2], 0));
+        this.tri(vs[0], vs[1], vs[2]);
+        this.tri(vs[0], vs[2], vs[3]);
+        this.tri(vs[0], vs[2], vs[1]);
+        this.tri(vs[0], vs[3], vs[2]);
+        // Back legs so the plate does not float.
+        const back = [P(-hw, run, 0), P(hw, run, 0)];
+        const l0 = this.vert(...back[0], 0), l1 = this.vert(back[1][0], back[1][1], back[1][2], 0);
+        const t0 = this.vert(q[1][0], q[1][1], q[1][2], 0), t1 = this.vert(q[2][0], q[2][1], q[2][2], 0);
+        this.tri(l0, t1, t0);
+        this.tri(l0, l1, t1);
+        this.tri(l0, t0, t1);
+        this.tri(l0, t1, l1);
     }
 
     /** Box from centre, half extents and yaw. */
@@ -155,6 +203,47 @@ export function shapePoly(kind, cx, cz, hw, hd, yaw = 0, k = 0.2) {
     } else return rectPoly(cx, cz, hw, hd, yaw);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     return pts.map(([x, z]) => [cx + x * c - z * s, cz + x * s + z * c]);
+}
+
+/** Inset a convex polygon by d (inward offset of every edge). Null if it collapses. */
+export function offsetPoly(poly, d) {
+    const n = poly.length;
+    let cx = 0, cz = 0;
+    for (const p of poly) { cx += p[0]; cz += p[1]; }
+    cx /= n; cz /= n;
+    const lines = [];
+    for (let i = 0; i < n; i++) {
+        const a = poly[i], b = poly[(i + 1) % n];
+        let nx = -(b[1] - a[1]), nz = b[0] - a[0];
+        const L = Math.hypot(nx, nz) || 1;
+        nx /= L; nz /= L;
+        // Point the normal inward (toward the centroid).
+        if ((cx - a[0]) * nx + (cz - a[1]) * nz < 0) { nx = -nx; nz = -nz; }
+        lines.push([a[0] + nx * d, a[1] + nz * d, b[0] - a[0], b[1] - a[1]]);
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const [x1, z1, dx1, dz1] = lines[(i - 1 + n) % n], [x2, z2, dx2, dz2] = lines[i];
+        const den = dx1 * dz2 - dz1 * dx2;
+        if (Math.abs(den) < 1e-9) { out.push([x2, z2]); continue; }
+        const t = ((x2 - x1) * dz2 - (z2 - z1) * dx2) / den;
+        out.push([x1 + dx1 * t, z1 + dz1 * t]);
+    }
+    // Collapsed or flipped: every inset vertex must stay inside the original.
+    for (const p of out) if (!insideConvex(poly, p[0], p[1])) return null;
+    return out;
+}
+
+export function insideConvex(poly, x, z) {
+    let sign = 0;
+    for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const c = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
+        if (Math.abs(c) < 1e-9) continue;
+        if (!sign) sign = Math.sign(c);
+        else if (Math.sign(c) !== sign) return false;
+    }
+    return true;
 }
 
 export function scalePoly(poly, k, cx, cz) {

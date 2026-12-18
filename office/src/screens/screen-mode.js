@@ -24,7 +24,9 @@ export class ScreenMode {
         this.uv = new THREE.Vector2();
         this.listeners = { exit: [] };
 
-        this.onMove = (e) => this.pointer(e, 'pointerMove');
+        // High-rate mice send several moves per frame: keep only the latest and map it
+        // once per frame in update().
+        this.onMove = (e) => { this.pendingMove = e; };
         this.onDown = (e) => {
             if (!this.ready) return;
             const p = this.active.screen ? this.pick(e) : null;
@@ -73,7 +75,7 @@ export class ScreenMode {
         this.to.fov = fov;
         this.t = 0;
         this.dir = 1;
-        this.canvas.style.cursor = screen ? 'none' : '';
+        this.canvas.style.cursor = 'default';
         this.controls.unlock();
     }
 
@@ -105,6 +107,7 @@ export class ScreenMode {
 
     update(dt) {
         if (!this.active) return false;
+        if (this.pendingMove) { this.pointer(this.pendingMove, 'pointerMove'); this.pendingMove = null; }
         const speed = 1 / 0.75;
         this.t = THREE.MathUtils.clamp(this.t + this.dir * dt * speed, 0, 1);
         const e = this.t * this.t * (3 - 2 * this.t);

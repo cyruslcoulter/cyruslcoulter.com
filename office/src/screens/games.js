@@ -16,7 +16,6 @@ export class GamesScreen {
         this.message = '';
         this.busy = null;
         this.screen = new CanvasScreen(1920, 1080, (ui) => this.draw(ui));
-        this.screen.cursor = true;
     }
 
     get texture() { return this.screen.texture; }
