@@ -226,7 +226,12 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         out.spots = o.lighting.level('spots');
         // Workstation: screen mode, apps and smooth weather change.
         out.computerPrompt = look(-1.75, -0.2, 0, -0.5);
-        o.interactions.activate(); run(3);
+        // A real E keypress (not a direct call): the same event must not also step back out.
+        o.controls.enabled = true;
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e' }));
+        document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE', key: 'e' }));
+        o.controls.enabled = false;
+        run(3);
         out.screenMode = [o.screenMode.using, o.screenMode.t];
         for (const app of ['website', 'lighting', 'displays', 'environment', 'audio', 'system']) { o.computer.launch(app); out.drew = o.computer.update(0, true); }
         o.os.weather.setType('rain'); run(2, 0.5);

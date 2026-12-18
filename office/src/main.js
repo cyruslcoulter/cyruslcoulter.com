@@ -118,7 +118,6 @@ export async function startOffice(root, { onLeave } = {}) {
 
     const controls = new FirstPersonController(camera, canvas, arch.colliders);
     controls.sensitivity = 0.0021 * (prefs.sensitivity || 1);
-    controls.on('interact', () => interact());
 
     // ------------------------------------------------ Phase 4: interaction
     const screenMode = new ScreenMode({ camera, canvas, controls });
@@ -290,7 +289,9 @@ export async function startOffice(root, { onLeave } = {}) {
     const onKey = (e) => {
         if (!screenMode.using) return;
         if (e.code === 'Escape') screenMode.exit(false);
-        else if (e.code === 'KeyE' && !e.repeat) screenMode.exit(true);
+        // Only once fully arrived: the same E press that started using a screen also
+        // reaches this listener, and must not immediately step back out.
+        else if (e.code === 'KeyE' && !e.repeat && screenMode.ready) screenMode.exit(true);
     };
     document.addEventListener('keydown', onKey);
     controls.on('interact', () => interactions.activate());
