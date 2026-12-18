@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { GLAZING, ROOM } from '../config.js';
+import { GLAZING, ROOM, STUDIO } from '../config.js';
 import { stream } from './model.js';
 
 // Resolve the HDR city before clearing depth for the room. Never sample the
@@ -66,7 +66,7 @@ export class WindowWater {
                     if (trail > .0) size.x += .014+2.*abs(trail*aPath.y);
                     vLocal = position.xy*size+vec2(0.,trail*.5);
                     vec2 p = vec2(x,y)+vLocal;
-                    vec3 world = studio?vec3(p.x,p.y,-1.159):east ? vec3(${ROOM.maxX+.009},p.y,p.x) : vec3(p.x,p.y,${ROOM.minZ-.009});
+                    vec3 world = studio?vec3(p.x,p.y,${STUDIO.minZ-.009}):east ? vec3(${ROOM.maxX+.009},p.y,p.x) : vec3(p.x,p.y,${ROOM.minZ-.009});
                     vPath = aPath;
                     vShape = vec4(r,y,line(y),east?1.:0.);
                     gl_Position = projectionMatrix*viewMatrix*vec4(world,1.);

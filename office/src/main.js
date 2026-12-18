@@ -372,11 +372,12 @@ export async function startOffice(root, { onLeave } = {}) {
     window.__office = {
         metrics,state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad, ui,
-        useComputer: () => useComputer(), deskButton, snapshot: () => snapshot(), browseWall: () => browseWall(), web,
+        useComputer: () => useComputer(), deskButton, snapshot: () => snapshot(), browseWall: (...a) => browseWall(...a), web,
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
         // QA: render the city from any point (stops the live loop so the view holds).
+        unfreeze: () => { state.qaFrozen = false; },
         renderFrom: (p, t) => {
             state.qaFrozen = true;
             camera.position.set(p[0], p[1], p[2]);

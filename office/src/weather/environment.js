@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CITY_LAYER, CityEnvironment } from '../city/index.js';
 import { EnvironmentProbes } from '../world/environment.js';
-import { ROOM } from '../config.js';
+import { ROOM, STUDIO } from '../config.js';
 import { Weather, TIMES } from './model.js';
 import { WindowWater } from './glass.js';
 import { Precipitation } from './precipitation.js';
@@ -163,7 +163,7 @@ export class Environment {
     adapt(dt,reset=false) {
         const {camera,office,state:s} = this, p = camera.position;
         const v = camera.getWorldDirection(this.forward);
-        const width = Math.max(.55,p.x<-4.48?p.z+1.15:Math.min(ROOM.maxX-p.x,p.z-ROOM.minZ));
+        const width = Math.max(.55,p.x<-4.48?p.z-STUDIO.minZ:Math.min(ROOM.maxX-p.x,p.z-ROOM.minZ));
         const glass = THREE.MathUtils.smoothstep(p.x<-4.48?-v.z:Math.max(v.x,-v.z),-.42,.86)
             * (1-THREE.MathUtils.smoothstep(Math.abs(v.y),.27,Math.min(1,.65+1/width)));
         const target = 1.12+.21*s.night+.13*(1-s.diffuse)-.39*s.energy*glass;

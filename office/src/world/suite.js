@@ -95,11 +95,11 @@ export function buildStudio(m) {
     const [rx,rz,rw,rd]=r.rug;
     b.box([rx-rw/2,.0008,rz-rd/2],[rx+rw/2,.012,rz+rd/2],m.rug,{radius:.004});
     outlet(b,m,-6.8,Z,0); outlet(b,m,x,1.71,1); outlet(b,m,x,-.36,1);
-    // The north bay is set back 1.25 m from the tower skin. Line the
-    // reveal up to the opening in the existing near-tower mesh.
-    for (const p of [x,X]) board([p-.012,-.75,-2.57],[p+.012,3.91,z]);
-    b.box([x,-.75,-2.58],[X,.014,z],m.aluDark);
-    b.box([x,h,-2.58],[X,3.92,z],m.aluDark);
+    // Glass sits on the same line as Office 1, with the same slab edge
+    // outside it: a 0.38 m ledge below and the soffit edge above.
+    b.box([x-.4,-.75,z-.45],[X+.4,-.0005,z-.07],m.steelMullion,{castShadow:false});
+    b.box([x-.4,h,z-.45],[X+.4,h+.9,z-.07],m.steelMullion,{castShadow:false});
+    for (const p of [x,X]) b.box([p-.03,-.75,z-.47],[p+.03,h+.9,z],m.steelMullion,{castShadow:false});
     const {mullionDepth:depth,mullionFace:face,headHeight:head,sillHeight:sill}=GLAZING;
     for(let i=0;i<=4;i++){
         const u=x+1.2*i;

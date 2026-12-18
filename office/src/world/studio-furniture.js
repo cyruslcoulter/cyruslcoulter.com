@@ -95,8 +95,11 @@ export function assemble(s,m,models,furnishings) {
     const window=new THREE.Mesh(new THREE.BoxGeometry(.448,.468,.004),m.panel);
     window.position.set(0,.263,-.113); pc.add(window);
     fig.position.set(STUDIO.plant[0],0,STUDIO.plant[1]);
-    // Same Embody as Office 1, turned to face the desk.
-    chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);chair.rotation.y=furnishings.chair.rotation.y+Math.PI;
+    // Same Embody as Office 1.
+    chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);
+    // The source chair's Euler can arrive as (-π, y, -π), so adding π to y alone
+    // left it facing the room. Set the whole rotation: seat toward the desk (+z).
+    chair.rotation.set(0,0,0);
     tv.position.set(-9.313,1.45,1.85);tv.rotation.y=Math.PI/2;
     // Single door: no sliding leaf, so no track or hangers in the studio doorway.
     s.studio.add(desk,pc,fig,chair,tv);

@@ -90,9 +90,9 @@ export const ASSET_ROOT = new URL('../assets/', import.meta.url).href;
 // The plan looks into the suite from the existing west wall. Reflect the
 // plan's x axis, keeping north parallel to Calder's generated north facade.
 export const STUDIO = Object.freeze({
-    minX:-9.3,maxX:-4.5,minZ:-1.15,maxZ:4.85,height:3,
+    minX:-9.3,maxX:-4.5,minZ:-2.4,maxZ:4.85,height:3,   // glass on the same line as Office 1
     at:(x,z)=>[-6.9-x,1.85+z],
-    desk:[-7.3,4.45], chair:[-7.45,3.6], plant:[-8.85,-.70],
+    desk:[-7.3,4.45], chair:[-7.45,3.6], plant:[-8.85,-1.95],
     tv:[-9.3,1.45,1.85], rug:[-7.3,3.67,3.6,2.28],
 });
 export const HALL = Object.freeze({minX:-4.5,maxX:-2.7,minZ:0,maxZ:1.2,height:3});

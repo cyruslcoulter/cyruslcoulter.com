@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { STUDIO } from '../config.js';
 import { Computer } from './computer.js';
 import { WallHost } from './wall.js';
 
@@ -7,7 +8,7 @@ export function workstation(s,{os,displays,interactions,ui,screenMode,browse,sfx
     for(let i=0;i<4;i++){
         const a=(i-1.5)*Math.PI/15, id='monitor-'+(i+1);
         const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.5976,.3362),null);
-        mesh.position.set(-7.45-2.93*Math.sin(a),1.106,4.753-2.93*(1-Math.cos(a)));
+        mesh.position.set(-7.05-2.93*Math.sin(a),1.106,4.753-2.93*(1-Math.cos(a)));
         mesh.rotation.y=Math.PI-a; mesh.translateZ(.00495);
         // CanvasScreen and its picking code both use glTF top-left UVs.
         const uv=mesh.geometry.attributes.uv;
@@ -65,7 +66,7 @@ function decor(s,interactions,sfx){
     const grille=new THREE.MeshStandardMaterial({color:0x1b1c1f,roughness:.95});
     const bracket=new THREE.MeshStandardMaterial({color:0x2a2b2e,roughness:.4,metalness:.8});
     const cabGeo=new THREE.BoxGeometry(.19,.30,.2), grilleGeo=new THREE.BoxGeometry(.17,.28,.006), armGeo=new THREE.BoxGeometry(.03,.03,.16);
-    const {minX,maxX,minZ,maxZ}={minX:-9.3,maxX:-4.5,minZ:-1.15,maxZ:4.85};
+    const {minX,maxX,minZ,maxZ}=STUDIO;
     const cx=(minX+maxX)/2, cz=(minZ+maxZ)/2;
     for(const [x,z] of [[minX,minZ],[minX,maxZ],[maxX,minZ],[maxX,maxZ]]){
         const sp=new THREE.Group();

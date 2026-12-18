@@ -164,8 +164,8 @@ function buildStrips(s,m){
         run(i,[x,y,z],[X,y,z],dir); run(i,[X,y,z],[X,y,Z],dir);
         run(i,[X,y,Z],[x,y,Z],dir); run(i,[x,y,Z],[x,y,z],dir);
     };
-    rect(0,-9.293,-4.507,-1.075,4.843,2.944);
-    for(const z of [.07,1.83,3.59])run(1,[-9.21,2.92,z],[-4.59,2.92,z],[0,0,1],.068);
+    rect(0,-9.293,-4.507,-2.325,4.843,2.944);
+    for(const z of [-1.69,.07,1.83,3.59])run(1,[-9.21,2.92,z],[-4.59,2.92,z],[0,0,1],.068);
     for(const z of [4.077,4.594])run(2,[-8.78,.688,z],[-5.82,.688,z]);
     for(let j=0;j<4;j++){
         const x=-6.54-j*.606;
@@ -174,11 +174,11 @@ function buildStrips(s,m){
     }
     for(const y of [.797,2.104])run(4,[-9.295,y,.73],[-9.295,y,2.97],[0,y>1?1:-1,0],.28);
     for(const z of [.724,2.976])run(4,[-9.295,.81,z],[-9.295,2.09,z],[0,0,z>1?1:-1],.28);
-    for(const [x,z,X,Z] of [[-9.28,-1,-9.28,4.83],[-9.28,4.83,-4.52,4.83],[-4.52,4.83,-4.52,1.18]])
+    for(const [x,z,X,Z] of [[-9.28,-2.25,-9.28,4.83],[-9.28,4.83,-4.52,4.83],[-4.52,4.83,-4.52,1.18]])
         run(5,[x,.106,z],[X,.106,Z],[0,1,0],.16);
     rect(6,-4.44,-2.78,.018,1.18,2.926);
     for(const z of [.024,1.176])run(6,[-4.518,.06,z],[-4.518,2.22,z],[0,0,z<.05?-1:1],.075);
-    run(7,[-9.294,.11,-.93],[-9.294,.11,-.51],[0,1,0],1.55);
+    run(7,[-9.294,.11,-2.18],[-9.294,.11,-1.76],[0,1,0],1.55);
     run(8,[-8.75,1.202,4.138],[-8.37,1.202,4.138],[0,-1,0],.22);
     const g=new THREE.BufferGeometry(),attr=new THREE.Float32BufferAttribute(colors,3);
     g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',attr);
@@ -217,7 +217,7 @@ export function patchBounce(m,lights){
             vec3 p=vBoxWorld;
             vec3 spill=studioBounce+emitters[0]*exp(-abs(2.97-p.y)*5.)*1.5
                 +emitters[5]*exp(-abs(p.y-.1)*4.)*.7
-                +emitters[7]*exp(-length((p-vec3(-8.85,.43,-.7))*vec3(3.,1.3,3.)))*4.
+                +emitters[7]*exp(-length((p-vec3(-8.85,.43,-1.95))*vec3(3.,1.3,3.)))*4.
                 +emitters[2]*exp(-length((p-vec3(-7.3,.55,4.23))*vec3(.8,2.,2.)))
                 +emitters[8]*exp(-12.*distance(p,vec3(-8.56,1.17,4.24)))*5.;
             float vertical=1.-abs((vec4(normal,0.)*viewMatrix).xyz.y);
@@ -226,7 +226,7 @@ export function patchBounce(m,lights){
             // Broad and narrow contact layers, retained on tiers without GTAO.
             if(p.y<.017){
                 vec2 q=p.xz;
-                float fig=length(q-vec2(-8.85,-.70));
+                float fig=length(q-vec2(-8.85,-1.95));
                 float feet=length(abs(q-vec2(-7.30,4.45))-vec2(1.38,.30));
                 float chair=length(q-vec2(-7.45,3.60));
                 float edge=min(min(abs(p.x+9.30),abs(p.x+4.50)),abs(p.z-4.85));

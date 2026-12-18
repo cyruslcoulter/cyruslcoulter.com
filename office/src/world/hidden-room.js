@@ -21,7 +21,7 @@ export function suiteColliders(c) {
     const old=c.bounds;
     c.bounds={minX:STUDIO.minX+.014,maxX:old.maxX,minZ:old.minZ,maxZ:STUDIO.maxZ-.012};
     const box=(minX,maxX,minZ,maxZ)=>c.boxes.push({minX,maxX,minZ,maxZ});
-    box(-10,-4.5,-5,-1.08);
+    box(-10,-4.5,-5,STUDIO.minZ+.07);
     box(-4.5,-2.7,-4,.01);
     box(-4.5,-2.7,1.18,6);
     box(-2.7,4,old.maxZ,6);
@@ -31,7 +31,7 @@ export function suiteColliders(c) {
     }
     box(-8.81,-5.79,4.052,4.84);
     box(-4.23,-3.05,-.04,.046);
-    c.circles.push({x:-7.45,z:3.6,r:.36},{x:-8.85,z:-.7,r:.42});
+    c.circles.push({x:-7.45,z:3.6,r:.36},{x:-8.85,z:-1.95,r:.42});
 }
 
 export class HiddenRoom {

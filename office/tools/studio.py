@@ -67,13 +67,15 @@ def desk():
     for z in [140,315]:block('aluDark',0,606,z,2590,66,4)
     for i in range(28):block('plastic',1233,36+i*21,269,54,18,42)
     for i in range(6):curve('braid',[(1450-i*13,766,335),(1510,689,480),(1244,638,399),(1233+i*3,556,269)],3.7)
-    # Single row at 12 degree intervals. Shallow arc towards the user.
+    # Single row at 12 degree intervals. Shallow arc towards the user. The row is
+    # shifted 400 mm left so the right-hand screen clears the tower.
+    MX=-250
     for i in range(4):
         a=(i-1.5)*pi/15
-        x=150+2930*sin(a);z=303-2930*(1-cos(a))
+        x=MX+2930*sin(a);z=303-2930*(1-cos(a))
         block('plastic',x,1102,z,609.6,356.2,9,.9,-a)
         block('aluDark',x+10*sin(a),1102,z+10*cos(a),260,175,17,.9,-a)
-        k=150+(-605 if i<2 else 605)
+        k=MX+(-605 if i<2 else 605)
         if i%2==0:
             block('powder',k,745,337,106,9,76)
             block('powder',k,706,380,88,82,12)
