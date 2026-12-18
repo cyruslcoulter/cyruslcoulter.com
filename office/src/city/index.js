@@ -91,6 +91,7 @@ export class City {
             }
             geo.setIndex(new THREE.BufferAttribute(b.idx.view().slice(), 1));
             geo.computeBoundingSphere();
+            releaseAfterUpload(geo);
             return geo;
         };
         let bytes = 0;
@@ -112,6 +113,7 @@ export class City {
             geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
             geo.setAttribute('aG', new THREE.Float32BufferAttribute(b.g, 4));
             geo.computeBoundingSphere();
+            releaseAfterUpload(geo);
             const mesh = new THREE.Mesh(geo, this.materials.ground);
             mesh.name = 'city:ground:' + key;
             mesh.matrixAutoUpdate = false;
@@ -294,6 +296,13 @@ export class City {
         this.group.removeFromParent();
         this.nearGroup.removeFromParent();
     }
+}
+
+/** Static city geometry: drop the CPU copy once it is on the GPU (~90 MB of JS heap). */
+function releaseAfterUpload(geo) {
+    const free = function () { this.array = null; };
+    for (const a of Object.values(geo.attributes)) a.onUpload(free);
+    geo.index?.onUpload(free);
 }
 
 function mergeSimple(list) {

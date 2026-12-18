@@ -115,5 +115,19 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
     assert.deepEqual(result.displays.sort(), ['monitor-left', 'monitor-right', 'wall']);
     // Spawn is just inside the entrance, facing into the room.
     assert.ok(result.spawn[1] > 1.5 && result.spawn[0] < -1.5);
+    // The metropolis is built, and leaving the office releases its GPU geometry.
+    const city = await page.evaluate(() => {
+        const o = window.__office;
+        const stats = { ...o.city.stats, night: o.city.uniforms.uNight.value };
+        o.setTime('night');
+        stats.nightAfter = o.city.uniforms.uNight.value;
+        o.dispose();
+        return { stats, released: window.__officeReleased };
+    });
+    assert.ok(city.stats.buildings > 20000, 'buildings ' + city.stats.buildings);
+    assert.ok(city.stats.vehicles > 5000);
+    assert.equal(city.stats.night, 0);
+    assert.equal(city.stats.nightAfter, 1);
+    assert.equal(city.released.geometries, 0);
     assert.deepEqual(failures, []);
 });

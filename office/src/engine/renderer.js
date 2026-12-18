@@ -45,6 +45,7 @@ export class OfficeRenderer {
     }
 
     buildComposer() {
+        for (const p of this.composer?.passes || []) p.dispose?.();
         this.composer?.dispose();
         const q = this.quality;
         const r = this.renderer;
@@ -134,6 +135,7 @@ export class OfficeRenderer {
     }
 
     dispose() {
+        for (const p of this.composer?.passes || []) p.dispose?.();
         this.composer?.dispose();
         this.renderer.dispose();
         this.renderer.forceContextLoss();

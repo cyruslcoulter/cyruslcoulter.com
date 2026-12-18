@@ -45,6 +45,16 @@ compressed with `tools/pack_models.sh`. Owned by the site author.
 mug, phone), `chair.glb`, `television.glb`, `plant.glb` (Strelitzia nicolai and
 planter), `hardware.glb` (door lever, downlight trim).
 
+## City (Phase 2)
+
+Generated procedurally in the browser by `src/city/` (original code for this project):
+street plan, buildings and landmarks (Meridian Tower, Lakeshore Trust Center, Harbor
+Twins, Calder Spire, Columbia Building, Confluence Sky Gardens, Pearl River Center),
+roads, bridges, rail, water, trees, traffic and aircraft. No third-party models,
+textures or data. The architecture is original; the influences named in the brief
+(Shanghai, Shenzhen, Guangzhou, Chongqing, Chicago, New York, Singapore) are stylistic
+only, and no real building is reproduced.
+
 ## Runtime content
 
 - Display images: the homepage background currently published through `/api/layout`

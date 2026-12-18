@@ -128,7 +128,7 @@ export async function startOffice(root, { onLeave } = {}) {
     raycaster.far = 2.2;
     function interact() {
         raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        const hits = raycaster.intersectObjects(scene.children, true);
+        const hits = raycaster.intersectObjects([arch.group, furnishings.group], true);
         for (const h of hits) {
             let o = h.object;
             while (o && !o.userData?.interactive) o = o.parent;
@@ -147,6 +147,7 @@ export async function startOffice(root, { onLeave } = {}) {
     window.__office = {
         state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         setTime: (name) => relight(name),
+        dispose: () => dispose(),
         quality: () => office.qualityName,
         // Used by automated QA to render a specific viewpoint deterministically.
         renderNow: () => { controls.apply(0); office.render(0.016); },
@@ -250,6 +251,11 @@ export async function startOffice(root, { onLeave } = {}) {
         displays.dispose();
         disposeTree(scene);
         assets.dispose();
+        for (const p of office.composer?.passes || []) p.dispose?.();
+        office.composer?.dispose();
+        office.composer = null;
+        // Report what is still resident before the context is released (QA).
+        window.__officeReleased = { ...renderer.info.memory };
         office.dispose();
         delete window.__office;
         onLeave?.();

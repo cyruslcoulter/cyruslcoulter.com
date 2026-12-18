@@ -91,6 +91,7 @@ export function createMaterials(assets) {
         shader.fragmentShader = inline(shader.fragmentShader);
     };
     m.glass.customProgramCacheKey = () => 'glass-no-area';
+    m.glass.userData.patchLast = true; // inline includes only after other patches
     m.screenGlass = phys({ color: 0x000000, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02 });
     return m;
 }
@@ -151,8 +152,9 @@ export function applyBoxProjection(materials, { min, max, probe }) {
         done.add(mat);
         const prev = mat.onBeforeCompile;
         const prevKey = mat.customProgramCacheKey?.bind(mat);
+        const last = mat.userData.patchLast;
         mat.onBeforeCompile = (shader, renderer) => {
-            prev?.call(mat, shader, renderer);
+            if (!last) prev?.call(mat, shader, renderer);
             shader.uniforms.uBoxMin = { value: min };
             shader.uniforms.uBoxMax = { value: max };
             shader.uniforms.uProbePos = { value: probe };
@@ -172,6 +174,7 @@ export function applyBoxProjection(materials, { min, max, probe }) {
                 .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment)
                 .replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
                     'reflectVec = boxProject( transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ) );');
+            if (last) prev?.call(mat, shader, renderer);
         };
         mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|boxproj';
         mat.needsUpdate = true;
