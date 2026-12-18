@@ -8,10 +8,9 @@
 <title>Office · Cyrus L Coulter</title>
 <link rel="stylesheet" href="/office/office.css">
 <script type="module">
-// Phase 1 development entry. The office is desktop-only and opened from the unlocked
-// layout editor, which leaves a short-lived marker. Neither check is a security
-// boundary; they keep a heavy work-in-progress scene away from casual and mobile
-// visitors. The 3D engine and its assets are only requested after both pass.
+// Development entry. This page and every office file are served only with the owner
+// session issued by Edit Layout (api/office.mjs). The office is desktop-only: on
+// phones and tablets the engine and assets are never requested.
 const root = document.getElementById('office');
 const message = (text) => {
     root.innerHTML = `<section class="o-panel o-gate"><p class="o-eyebrow">Office</p><p>${text}</p><a href="/">Back to site</a></section>`;
@@ -19,12 +18,8 @@ const message = (text) => {
 const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
     || matchMedia('(hover: none), (pointer: coarse)').matches;
-let access = 0;
-try { access = Number(localStorage.getItem('office-access-until')) || 0; } catch {}
 if (mobile) {
     message('The office is designed for desktop computers.');
-} else if (access < Date.now()) {
-    message('Open the office from Edit Layout on the homepage.');
 } else {
     import('/office/build/office.js?v=1')
         .then(({ startOffice }) => startOffice(root))

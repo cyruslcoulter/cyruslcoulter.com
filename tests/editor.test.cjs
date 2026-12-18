@@ -44,6 +44,7 @@ async function fixture(t, width) {
         revision: null,
     };
     const traffic = [];
+    const officeSessions = [];
     await page.route('**/*', async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -56,6 +57,10 @@ async function fixture(t, width) {
             assert.equal(request.headers().authorization, 'Bearer ' + password);
             return route.fulfill({ json: sampleReport() });
         }
+        if (url.pathname === '/api/office') {
+            officeSessions.push(request.headers().authorization);
+            return route.fulfill({ status: 204 });
+        }
         if (url.pathname === '/api/layout') {
             if (request.method() === 'PUT') Object.assign(layout, request.postDataJSON());
             return route.fulfill({ json: layout });
@@ -66,7 +71,7 @@ async function fixture(t, width) {
     });
     await page.goto(origin + '/?utm_campaign=Newsletter&extra=private&utm_medium=name%40mail.test');
     await page.waitForSelector('#editBtn:enabled');
-    return { page, traffic, layout };
+    return { page, traffic, layout, officeSessions };
 }
 
 for (const width of [390, 1200]) {
@@ -469,7 +474,7 @@ test('header fields can be hidden and restored without losing the title or subti
 
 for (const width of [390, 1200]) {
     test('Games and Office stay hidden until the editor is unlocked at ' + width + 'px', async t => {
-        const { page } = await fixture(t, width);
+        const { page, officeSessions } = await fixture(t, width);
         assert.equal(await page.locator('#gamesLink').isVisible(), false);
         assert.equal(await page.locator('#officeLink').isVisible(), false);
         await page.click('#editBtn');
@@ -480,15 +485,9 @@ for (const width of [390, 1200]) {
         assert.equal(await page.getAttribute('#gamesLink', 'href'), '/arcade.html');
         // The office is desktop only, so its entry never appears on phones.
         assert.equal(await page.locator('#officeLink').isVisible(), width >= 1024);
-        if (width >= 1024) {
-            await page.evaluate(() => {
-                const link = document.getElementById('officeLink');
-                link.addEventListener('click', event => event.preventDefault(), { once: true });
-                link.click();
-            });
-            const until = await page.evaluate(() => Number(localStorage.getItem('office-access-until')));
-            assert.ok(until > Date.now());
-        }
+        for (let i = 0; i < 50 && !officeSessions.length; i++) await page.waitForTimeout(20);
+        assert.equal(officeSessions.length, 1, 'unlocking requests the office session');
+        assert.equal(officeSessions[0], 'Bearer ' + password);
     });
 }
 

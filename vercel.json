@@ -1,10 +1,38 @@
 {
     "functions": {
-        "api/home.mjs": { "includeFiles": "index.html" }
+        "api/home.mjs": {
+            "includeFiles": "index.html"
+        },
+        "api/office.mjs": {
+            "includeFiles": "{office.html,office/office.css,office/build/**,office/assets/**}"
+        }
     },
     "routes": [
-        { "src": "/", "dest": "/api/home" },
-        { "src": "/index\\.html", "status": 308, "headers": { "Location": "/" } },
-        { "handle": "filesystem" }
+        {
+            "src": "/",
+            "dest": "/api/home"
+        },
+        {
+            "src": "/index\\.html",
+            "status": 308,
+            "headers": {
+                "Location": "/"
+            }
+        },
+        {
+            "src": "/office\\.html",
+            "dest": "/api/office?path=office.html"
+        },
+        {
+            "src": "/office/?",
+            "dest": "/api/office?path=office.html"
+        },
+        {
+            "src": "/office/(.*)",
+            "dest": "/api/office?path=office/$1"
+        },
+        {
+            "handle": "filesystem"
+        }
     ]
 }

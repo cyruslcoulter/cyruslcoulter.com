@@ -17,7 +17,7 @@ export const ROOM = Object.freeze({
     minX: -2.7, maxX: 2.7,       // 5.4 m between the walnut wall and the east glazing
     minZ: -2.4, maxZ: 2.4,       // 4.8 m between the north glazing and the concrete wall
     height: 3.0,                 // finished floor to concrete soffit
-    floorAboveStreet: 280,
+    floorAboveStreet: 300,       // ~70 storeys
 });
 
 export const GLAZING = Object.freeze({

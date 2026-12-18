@@ -29,18 +29,38 @@ async function open(t, options = {}) {
     return { page, failures, requests };
 }
 
-test('the office stays closed without the editor marker and on phones, without loading the engine', async (t) => {
-    const { page, requests } = await open(t);
-    await page.goto(origin + '/office.html');
-    await page.getByText('Open the office from Edit Layout').waitFor();
+test('phones get a notice and never load the engine or assets', async (t) => {
     const mobile = await open(t, devices['iPhone 13']);
-    await mobile.page.goto(origin + '/');
-    await mobile.page.evaluate(() => localStorage.setItem('office-access-until', String(Date.now() + 60e3)));
     await mobile.page.goto(origin + '/office.html');
     await mobile.page.getByText('designed for desktop').waitFor();
-    for (const list of [requests, mobile.requests]) {
-        assert.equal(list.some((p) => p.startsWith('/office/build') || p.startsWith('/office/assets')), false);
+    assert.equal(mobile.requests.some((p) => p.startsWith('/office/build') || p.startsWith('/office/assets')), false);
+});
+
+test('the server gate refuses every office file without the owner session', async () => {
+    process.env.LAYOUT_ADMIN_PASSWORD = 'p'.repeat(40);
+    const gate = await import('../api/office.mjs');
+    const get = (path, cookie) => gate.GET(new Request('https://x/api/office?path=' + path, { headers: cookie ? { cookie } : {} }));
+    for (const path of ['office.html', 'office/build/office.js', 'office/assets/models/desk_set.glb', 'office/assets/textures/textures.json']) {
+        assert.equal((await get(path)).status, 403, path);
+        assert.equal((await get(path, 'office_session=9999999999.forged')).status, 403, path);
     }
+    assert.match(await (await get('office.html')).text(), /private while it is in development/);
+    const wrong = await gate.POST(new Request('https://x/api/office', { method: 'POST', headers: { Authorization: 'Bearer ' + 'q'.repeat(40) } }));
+    assert.equal(wrong.status, 401);
+    const ok = await gate.POST(new Request('https://x/api/office', { method: 'POST', headers: { Authorization: 'Bearer ' + 'p'.repeat(40) } }));
+    assert.equal(ok.status, 204);
+    const cookie = ok.headers.get('set-cookie');
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /SameSite=Strict/);
+    const session = cookie.split(';')[0];
+    assert.equal((await get('office.html', session)).status, 200);
+    assert.equal((await get('office/build/office.js', session)).headers.get('content-type'), 'text/javascript; charset=utf-8');
+    // Sources, tools and anything outside the shipped files stay private even with a session.
+    for (const path of ['office/src/main.js', 'office/tools/model_props.py', 'office/../lib/owner-storage.mjs', 'api/office.mjs']) {
+        assert.equal((await get(path, session)).status, 404, path);
+    }
+    const expired = gate.sign('p'.repeat(40), 1000);
+    assert.equal((await get('office.html', 'office_session=' + expired)).status, 403);
 });
 
 test('the homepage never requests office resources', async (t) => {
@@ -53,8 +73,6 @@ test('the homepage never requests office resources', async (t) => {
 
 test('desktop office loads, keeps the walker inside the room and clear of furniture', { timeout: 600000 }, async (t) => {
     const { page, failures } = await open(t);
-    await page.goto(origin + '/');
-    await page.evaluate(() => localStorage.setItem('office-access-until', String(Date.now() + 60e3)));
     await page.goto(origin + '/office.html?quality=low');
     await page.waitForFunction(() => window.__office && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
     const result = await page.evaluate(() => {
