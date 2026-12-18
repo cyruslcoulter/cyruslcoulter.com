@@ -22,6 +22,9 @@ export function kelvin(k) {
  * future scenes, controls and dynamic environment lighting can dim or re-colour it.
  */
 export class LightingRig {
+    /** Owner-controllable interior zones. */
+    static ZONES = ['cove', 'spots', 'desk', 'slats'];
+
     constructor(scene, anchors, quality) {
         RectAreaLightUniformsLib.init();
         this.scene = scene;
@@ -76,9 +79,12 @@ export class LightingRig {
         wall((minX + 0.16 + maxX) / 2, maxZ - 0.12, maxX - minX - 0.2, 'x', (minX + maxX) / 2, maxZ + 0.2);
         this.addCircuit('cove', cove, strips);
 
-        // --- Recessed downlights (spot luminaires).
+        // --- Recessed downlights (spot luminaires): desk task pair + room spots.
+        const desk = [], spots = [], deskLenses = [], spotLenses = [];
+        const lensMat = { desk: new THREE.MeshBasicMaterial({ color: warm.clone().multiplyScalar(4.0) }),
+            spots: new THREE.MeshBasicMaterial({ color: warm.clone().multiplyScalar(4.0) }) };
+        this.emissiveMaterials = { cove: stripMat, desk: lensMat.desk, spots: lensMat.spots };
         const downs = [];
-        const lenses = [];
         anchors.downlights.forEach((d, i) => {
             const s = new THREE.SpotLight(warm, 14 * d.lumens, 8, THREE.MathUtils.degToRad(d.cone), 0.55, 2);
             s.position.set(d.x, H - 0.05, d.z);
@@ -96,14 +102,33 @@ export class LightingRig {
             }
             this.group.add(s, s.target);
             downs.push(s);
-            const lens = new THREE.Mesh(new THREE.CircleGeometry(0.017, 24), stripMat);
+            const isDesk = i < 2;
+            const lens = new THREE.Mesh(new THREE.CircleGeometry(0.017, 24), isDesk ? lensMat.desk : lensMat.spots);
             lens.rotation.x = Math.PI / 2; // face down
             lens.position.set(d.x, H - 0.0028, d.z);
             this.group.add(lens);
-            lenses.push(lens);
+            (isDesk ? desk : spots).push(s);
+            (isDesk ? deskLenses : spotLenses).push(lens);
         });
-        this.addCircuit('downlights', downs, lenses);
-        for (const light of [sun,...downs]) {
+        this.addCircuit('desk', desk, deskLenses);
+        this.addCircuit('spots', spots, spotLenses);
+
+        // --- Walnut slat ceiling: concealed linear LED above the slats washing the
+        // felt backer; reads as a soft glow between the slats and lights the desk.
+        const z = anchors.slatZone;
+        const slat = new THREE.RectAreaLight(warm, 2.2, z.x1 - z.x0 - 0.1, z.z1 - z.z0 - 0.1);
+        slat.position.set((z.x0 + z.x1) / 2, anchors.slatBottom + 0.01, (z.z0 + z.z1) / 2);
+        slat.lookAt(slat.position.x, 0, slat.position.z);
+        this.group.add(slat);
+        const slatMat = new THREE.MeshBasicMaterial({ color: warm.clone().multiplyScalar(1.6) });
+        this.emissiveMaterials.slats = slatMat;
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(z.x1 - z.x0 - 0.04, z.z1 - z.z0 - 0.04), slatMat);
+        glow.rotation.x = Math.PI / 2;
+        glow.position.set(slat.position.x, anchors.slatBottom + 0.066, slat.position.z);
+        this.group.add(glow);
+        this.addCircuit('slats', [slat], [glow]);
+        this.slatGlow = glow;
+        for (const light of [sun, ...downs]) {
             light.shadow.autoUpdate = false;
             light.shadow.needsUpdate = true;
         }
@@ -127,11 +152,13 @@ export class LightingRig {
         sky.design[0] = s.energy*(.59+.52*s.cloud)+.078+s.flash*.52;
         this.sky.intensity = sky.level*sky.design[0];
         // Each circuit retains its own user level across changes in daylight.
-        for (const name of ['cove','downlights']) {
+        for (const name of LightingRig.ZONES) {
             const c = this.circuits.get(name);
             const gain = c.level*(1-.56*s.energy);
             c.lights.forEach((l,i) => { l.intensity = c.design[i]*gain; });
-            if (name === 'cove') this.stripMaterial.color.copy(this.warm).multiplyScalar(4*gain);
+            const glow = name === 'slats' ? 1.6 : 4;
+            this.emissiveMaterials[name].color.copy(this.warm).multiplyScalar(glow*Math.max(c.level, 0.0001)*(1-.4*s.energy));
+            for (const e of c.emissives) e.visible = c.level > 0.004;
         }
     }
 
@@ -142,18 +169,34 @@ export class LightingRig {
 
     addCircuit(name, lights, emissives = []) {
         this.circuits.set(name, {
-            lights, emissives, level: 1,
+            lights, emissives, level: 1, target: 1,
             design: lights.map((l) => l.intensity),
         });
     }
 
-    /** Dim a circuit (0 = off, 1 = design level). Emissive fixtures follow. */
-    setLevel(name, level) {
+    /**
+     * Set a circuit's target level (0 = off, 1 = design level). Interior zones fade
+     * to it like a dimmer (see update); lights stay registered at intensity 0 when off
+     * so switching never forces shader recompilation.
+     */
+    setLevel(name, level, immediate = false) {
         const c = this.circuits.get(name);
         if (!c) return;
-        c.level = level;
-        c.lights.forEach((l, i) => { l.intensity = c.design[i] * level; l.visible = level > 0; });
-        for (const e of c.emissives) e.visible = level > 0.01;
+        c.target = THREE.MathUtils.clamp(level, 0, 1);
+        if (immediate || !LightingRig.ZONES.includes(name)) {
+            c.level = c.target;
+            c.lights.forEach((l, i) => { l.intensity = c.design[i] * c.level; });
+        }
+    }
+
+    level(name) { return this.circuits.get(name)?.target ?? 0; }
+
+    /** Smooth dimmer response (~0.6 s), applied before the daylight pass each frame. */
+    update(dt) {
+        for (const name of LightingRig.ZONES) {
+            const c = this.circuits.get(name);
+            c.level = Math.abs(c.target - c.level) < 0.002 ? c.target : THREE.MathUtils.damp(c.level, c.target, 5, dt);
+        }
     }
 
     /** Register an external light (e.g. a display's glow) as its own circuit. */
@@ -165,11 +208,11 @@ export class LightingRig {
     dispose() {
         this.group.traverse((o) => {
             o.geometry?.dispose();
-            if (o.material && o.material !== this.stripMaterial) o.material.dispose();
+            if (o.material && !Object.values(this.emissiveMaterials).includes(o.material)) o.material.dispose();
             o.dispose?.();
             if (o.shadow?.map) o.shadow.map.dispose();
         });
-        this.stripMaterial.dispose();
+        Object.values(this.emissiveMaterials).forEach((m) => m.dispose());
         this.scene.remove(this.group);
     }
 }

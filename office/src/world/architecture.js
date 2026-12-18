@@ -46,7 +46,13 @@ export function buildArchitecture(m, hardware) {
     const wx = minX + WALNUT.thickness;   // finished face of the panels
     anchors.walnutFace = wx;
     // Dark backing visible in the reveals and the base shadow gap.
-    sb.box([minX - 0.02, 0, minZ], [minX + 0.002, H + COVE_DEPTH, maxZ], m.reveal, { castShadow: false });
+    // (split around the concealed door so the opening is clear when the leaf swings in)
+    {
+        const dz0 = CONCEALED_DOOR.hingeZ, dz1 = dz0 + CONCEALED_DOOR.width;
+        sb.box([minX - 0.02, 0, minZ], [minX + 0.002, H + COVE_DEPTH, dz0], m.reveal, { castShadow: false });
+        sb.box([minX - 0.02, 0, dz1], [minX + 0.002, H + COVE_DEPTH, maxZ], m.reveal, { castShadow: false });
+        sb.box([minX - 0.02, CONCEALED_DOOR.height, dz0], [minX + 0.002, H + COVE_DEPTH, dz1], m.reveal, { castShadow: false });
+    }
     const panels = Math.round((maxZ - minZ) / WALNUT.module);
     const panelTop = H + COVE_DEPTH - 0.01;
     let doorPanels = [];

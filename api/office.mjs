@@ -127,7 +127,8 @@ function gatePage(status, game = false) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Office</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c0d;color:#ecebe8;font:15px/1.5 Inter,system-ui,sans-serif}
 p{margin:0 0 1.2rem;color:#c9c6c0}a{color:#0c0c0d;background:#ecebe8;padding:.7rem 1.25rem;text-decoration:none;font-size:.82rem}</style></head>
-<body><main><p>The ${game ? 'arcade' : 'office'} is private while it is in development.</p><a href="/">Back to site</a></main></body></html>`;
+<body><main><p>The ${game ? 'arcade' : 'office'} is private while it is in development.</p>
+<p>If you were just using it, your owner session has ended. Unlock Edit Layout on the site to open it again.</p><a href="/">Back to site</a></main></body></html>`;
     return new Response(html, { status, headers: { 'Content-Type': types.html, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 }
 

@@ -20,6 +20,7 @@ export class OfficeUI {
         this.root = root;
         root.insertAdjacentHTML('beforeend', `
             <div class="o-dot" hidden></div>
+            <div class="o-prompt" aria-live="polite"><kbd>E</kbd><span></span></div>
             <section class="o-panel o-loading" aria-live="polite">
                 <p class="o-eyebrow">Cyrus L Coulter</p>
                 <h1>Office</h1>
@@ -32,21 +33,28 @@ export class OfficeUI {
                 <p class="o-keys"><span>W A S D</span> move <span>Mouse</span> look <span>E</span> interact <span>Esc</span> menu</p>
                 <div class="o-actions">
                     <button type="button" data-enter>Enter office</button>
-                    <a href="/" data-leave>Back to site</a>
+                    <a href="/" data-leave>Return to website</a>
                 </div>
-                <details class="o-settings">
+                <details class="o-settings" data-section="settings">
                     <summary>Settings</summary>
-                    <label>Graphics
-                        <select data-quality>${QUALITY_ORDER.map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select>
-                    </label>
-                    <label>Master volume <input data-volume type="range" min="0" max="1" step=".01"></label>
-                    <label>Reduce flashes <input type="checkbox" data-reduced checked></label>
                     <label>Mouse sensitivity
                         <input type="range" min="0.4" max="2.5" step="0.05" data-sensitivity>
                     </label>
+                    <p class="o-perf">Weather, time, lights and displays are changed from the computer on the desk.</p>
+                </details>
+                <details class="o-settings" data-section="audio">
+                    <summary>Audio</summary>
+                    <label>Ambient volume <input data-volume type="range" min="0" max="1" step=".01"></label>
+                </details>
+                <details class="o-settings" data-section="graphics">
+                    <summary>Graphics</summary>
+                    <label>Quality
+                        <select data-quality>${QUALITY_ORDER.map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select>
+                    </label>
+                    <label>Reduce lightning flashes <input type="checkbox" data-reduced checked></label>
                     <p class="o-perf" data-perf></p>
                 </details>
-                <details class="o-settings o-weather">
+                <details class="o-settings o-weather" data-dev hidden>
                     <summary>Environment <span>Owner</span></summary>
                     <label>Weather <select data-weather>${Object.entries(LABELS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
                     ${ranges.map(([key,name,max,step]) => `<label class="o-range">${name}
@@ -65,6 +73,24 @@ export class OfficeUI {
         this.status = root.querySelector('.o-status');
         this.menu = root.querySelector('.o-menu');
         this.stats = root.querySelector('.o-stats');
+        this.promptEl = root.querySelector('.o-prompt');
+        this.promptText = this.promptEl.querySelector('span');
+        // Diagnostics (seed replay, clock speed, raw weather fields) are development tools.
+        if (new URLSearchParams(location.search).has('dev')) root.querySelector('[data-dev]').hidden = false;
+    }
+
+    /** Contextual "[E] …" prompt under the crosshair; null hides it. */
+    prompt(label) {
+        if (label === this.lastPrompt) return;
+        this.lastPrompt = label;
+        if (label) this.promptText.textContent = label;
+        this.promptEl.classList.toggle('o-show', !!label);
+    }
+
+    /** Hide the crosshair and prompt while a screen is in use. */
+    setFocusMode(on) {
+        this.dot.hidden = on || !this.menu.hidden;
+        if (on) this.prompt(null);
     }
 
     progress(fraction, label) {
@@ -83,6 +109,7 @@ export class OfficeUI {
         this.loading.hidden = true;
         this.menu.hidden = false;
         this.dot.hidden = true;
+        this.prompt(null);
         this.menu.querySelector('[data-title]').textContent = first ? 'Enter' : 'Paused';
         this.menu.querySelector('[data-enter]').textContent = first ? 'Enter office' : 'Resume';
     }
@@ -133,6 +160,7 @@ export class OfficeUI {
         this.menu.remove();
         this.dot.remove();
         this.stats.remove();
+        this.promptEl.remove();
         this.loading.remove();
     }
 
