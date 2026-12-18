@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { ASSET_ROOT, STUDIO } from '../config.js';
+import { suiteMaterials } from './suite.js';
+
+export async function loadSuite(assets,next) {
+    const ktx=new KTX2Loader().setTranscoderPath('/office/build/').setWorkerLimit(1).detectSupport(assets.renderer);
+    const models={}, maps={};
+    MeshoptDecoder.useWorkers(2);
+    try {
+        for(const name of ['stipple','coat','tray']) {
+            const tex=assets.track(await ktx.loadAsync(ASSET_ROOT+'textures/studio_'+name+'.ktx2'));
+            tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+            tex.repeat.setScalar(name==='tray'?2:4);
+            tex.anisotropy=assets.anisotropy;
+            assets.textures.set('studio_'+name,tex);
+            maps[name]=tex;
+            await next();
+            assets.renderer.initTexture(tex);
+        }
+        for(const id of ['desk','rail','hangers','fig','pc']){
+            await next();
+            models[id]=await assets.model('studio_'+id);
+        }
+    } finally {
+        MeshoptDecoder.useWorkers(0);
+        ktx.dispose();
+    }
+    return {models,maps};
+}
+export function furnitureMaterials(base,{stipple,coat,tray},breeze) {
+    const m=suiteMaterials(base,stipple,coat);
+    const mat=(color,roughness=.53,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+    Object.assign(m,{
+        chrome:base.chrome.clone(),glassDark:base.glassDark.clone(),
+        legend:mat(0xf3f0e6),metal:mat(0xbcbabc,.35,.76),copper:mat(0xe6a35a,.38,.71),
+        escape:mat(0x902915),white:mat(0xe7e6e2),lens:mat(0x22394b,.08,.65),
+        vein:mat(0x86904a),rotor:mat(0x303136),sleeve:mat(0x555659),chip:mat(0x77726e),
+        braid:mat(0x1c1c20,.77),fins:mat(0x979796,.4,.73),pcb:mat(0x282829,1),
+        fig0:mat(0x2f632a,.32),fig1:mat(0x446b29,.29),
+        panel:new THREE.MeshPhysicalMaterial({color:0xfefefe,ior:1.52,transmission:.98,roughness:.044,
+            thickness:.004,attenuationColor:new THREE.Color(0xc0c0c0),attenuationDistance:.016,clearcoat:0})
+    });
+    m.rotor.side=THREE.DoubleSide;
+    m.tray=m.powder.clone();
+    for (const a of [m.pcb,m.tray]) a.roughnessMap=a.metalnessMap=a.aoMap=tray;
+    for(const key of ['brushed','aluDark']){
+        const a=m[key];
+        m[key]=new THREE.MeshPhysicalMaterial({color:a.color,roughness:a.roughness,metalness:1,
+            roughnessMap:a.roughnessMap,normalMap:a.normalMap,anisotropy:.41});
+    }
+    for(const a of [m.plastic,m.braid,m.ceramic]){
+        a.normalMap=stipple; a.normalScale.setScalar(a===m.braid?.6:.18);
+    }
+    for(const a of [m.fig0,m.fig1,m.vein,m.stem]){
+        a.side=THREE.DoubleSide; a.alphaToCoverage=true;
+        a.customProgramCacheKey=()=> 'fig-physical';
+        a.onBeforeCompile=s=>{
+            s.uniforms.breeze=breeze;
+            s.vertexShader='uniform vec2 breeze;\n'+s.vertexShader.replace('#include <begin_vertex>',
+            `#include <begin_vertex>
+            vec3 centre=(modelMatrix*vec4(position,1.)).xyz;
+            float offset=.008*smoothstep(.41,1.65,centre.y)*sin(breeze.x*.72+centre.y*1.3)*breeze.y;
+            transformed.x+=offset/length(modelMatrix[0].xyz);`);
+            s.fragmentShader=s.fragmentShader
+                .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n if(!gl_FrontFacing)roughnessFactor=.73;')
+                .replace('#include <opaque_fragment>',`
+                outgoingLight+=diffuseColor.rgb*max(dot(normal,mat3(viewMatrix)*vec3(0.,.3,1.)),0.)*.22*reflectedLight.indirectDiffuse.g;
+                #include <opaque_fragment>`);
+        };
+    }
+    return m;
+}
+
+export function assemble(s,m,models,furnishings) {
+    const {desk,pc,fig,rail,hangers}=models;
+    const rotors=[];
+    for(const root of Object.values(models)) root.traverse(o=>{
+        if(o.name.startsWith('Rotor_'))rotors.push(o);
+        if(!o.isMesh)return;
+        const id=o.material.name;
+        o.material.dispose();
+        o.material=m[root===pc && id==='powder'?'tray':id];
+        if(!o.material)throw Error('Studio material '+id);
+        if(['rotor','braid','legend','vein','chip'].includes(id))o.castShadow=false;
+    });
+    const chair=furnishings.chair.clone(),tv=furnishings.tv.clone();
+    desk.position.set(STUDIO.desk[0],0,STUDIO.desk[1]);
+    pc.position.set(-8.56,.74,4.233);
+    const window=new THREE.Mesh(new THREE.BoxGeometry(.448,.468,.004),m.panel);
+    window.position.set(0,.263,-.113); pc.add(window);
+    fig.position.set(STUDIO.plant[0],0,STUDIO.plant[1]);
+    chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);chair.rotation.y=0;
+    tv.position.set(-9.313,1.45,1.85);tv.rotation.y=Math.PI/2;
+    rail.position.set(-4.55,2.26,.025);
+    hangers.position.set(-.009,2.26,0);
+    hangers.rotation.y=rail.rotation.y=Math.PI/2;
+    s.second.panel.add(hangers);
+    s.studio.add(rail,desk,pc,fig,chair,tv);
+    s.models={desk,chair,tv,fig,pc,rail,hangers};
+    s.fans=rotors;
+    s.fansOn=true;
+    const frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
+    const bounds=new THREE.Sphere(new THREE.Vector3(-8.56,1,4.233),.36);
+    s.spin=(dt,camera)=>{
+        if(!s.fansOn||!s.group.visible||!s.studio.visible)return;
+        frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        if(frustum.intersectsSphere(bounds))rotors.forEach((o,i)=>{
+            o.rotation[o.name[6]]+=dt*(2.32+i*.095);
+        });
+    };
+    rotors.forEach((o,i)=>o.rotation[o.name[6]]=i*1.36);
+}
+

@@ -11,6 +11,7 @@ const root = new URL('../', import.meta.url);
 const sessionSeconds = 12 * 3600;
 const cookieName = 'office_session';
 const types = {
+    wasm:'application/wasm',ktx2:'image/ktx2',
     svg: 'image/svg+xml', bin: 'application/octet-stream',
     html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
     json: 'application/json; charset=utf-8', webp: 'image/webp', glb: 'model/gltf-binary', txt: 'text/plain; charset=utf-8',
