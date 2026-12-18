@@ -30,10 +30,15 @@ export class Display {
         this.setBrightness(nits);
     }
 
-    /** ~1 emissive unit ≈ 100 nits at the office exposure. */
-    setBrightness(nits) {
+    /**
+     * Screen luminance relative to the room: calibrated so a ~200-nit panel sits just
+     * below white at the day exposure instead of clipping and blooming. `adapt` is the
+     * eye/camera adaptation (exposure) so screens do not flare when the room is dark.
+     */
+    setBrightness(nits, adapt = this.adapt ?? 1) {
         this.nits = nits;
-        this.material.emissiveIntensity = this.texture ? nits / 100 : 0;
+        this.adapt = adapt;
+        this.material.emissiveIntensity = this.texture ? (nits / 200) * 0.42 / adapt : 0;
     }
 
     /** Show an image/canvas/video element or texture, cropped to fill (object-fit: cover). */
@@ -97,6 +102,11 @@ export class DisplaySystem {
     }
 
     get(id) { return this.displays.get(id); }
+
+    /** Follow the renderer exposure (relative to the daytime calibration of 0.78). */
+    setAdaptation(exposure) {
+        for (const d of this.displays.values()) d.setBrightness(d.nits, exposure / 0.78);
+    }
 
     /** Every display inherits the website landing-page background for Phase 1. */
     async loadLandingBackground() {

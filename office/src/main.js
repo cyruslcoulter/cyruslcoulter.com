@@ -71,7 +71,7 @@ export async function startOffice(root, { onLeave } = {}) {
     // Light spill from the wall display, tinted by what it shows.
     const wall = displays.get('wall');
     if (wall) {
-        const spill = new THREE.RectAreaLight(wall.averageColor(), wall.nits / 100 * 1.6, DISPLAY.activeWidth, DISPLAY.activeHeight);
+        const spill = new THREE.RectAreaLight(wall.averageColor(), wall.nits / 200 * 0.5, DISPLAY.activeWidth, DISPLAY.activeHeight);
         spill.position.set(DISPLAY.centreX, DISPLAY.centreY, ROOM.maxZ - 0.02);
         spill.lookAt(DISPLAY.centreX, DISPLAY.centreY, 0);
         lighting.addExternal('display', spill);
@@ -106,6 +106,7 @@ export async function startOffice(root, { onLeave } = {}) {
         // Interior exposure follows the eye's adaptation between day and night.
         const night = city.uniforms.uNight.value;
         renderer.toneMappingExposure = 0.78 + 0.6 * night;
+        displays.setAdaptation(renderer.toneMappingExposure);
         city.bakeShadows(renderer, lighting.sunDirection, office.quality.shadowMap >= 4096 ? 4096 : 2048);
         city.uniforms.uCityShadowOn.value = night > 0.6 ? 0 : 1;
         probes.build({ size: office.quality.probeSize, bounces: 2, outdoor: [city.group, exterior.group], city,

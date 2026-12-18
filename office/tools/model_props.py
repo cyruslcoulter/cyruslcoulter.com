@@ -167,6 +167,18 @@ def finish(obj, bevel=0.0, segs=2, angle=35):
     w.weight = 50
 
 
+def spin(obj, ang):
+    """Rotate an object about its own centre (box()/cyl() bake their location into
+    the mesh, so a plain rotation_euler would swing them around the parent origin)."""
+    me = obj.data
+    c = sum((v.co for v in me.vertices), Vector()) / max(1, len(me.vertices))
+    for v in me.vertices:
+        v.co -= c
+    obj.location = obj.location + c
+    obj.rotation_euler = (0, 0, ang)
+    return obj
+
+
 def join(name, objs, parent=None):
     objs = [o for o in objs if o]
     for o in objs:
@@ -464,7 +476,7 @@ def build_accessories(parent):
     box('nb_band', (0.006, 0.2135, 0.0195), (0.055, 0, 0.0098), M['rubber'], nb)
     pen = cyl('pen', 0.0048, 0.142, (0.705, -0.02, 0.0048), M['brushed'], root, verts=24, bevel=0.0012,
               rot=('X', math.radians(90)))
-    pen.rotation_euler = (0, 0, math.radians(-8))
+    spin(pen, math.radians(-8))
     clip = box('pen_clip', (0.0025, 0.05, 0.002), (0.705, 0.02, 0.0098), M['chrome'], root)
     # Stoneware mug, lathe profile + handle.
     prof = [(0.0, 0.0), (0.036, 0.0), (0.040, 0.004), (0.041, 0.05), (0.042, 0.094), (0.0395, 0.095),
@@ -495,7 +507,7 @@ def build_accessories(parent):
     mug_root.rotation_euler = (0, 0, math.radians(35))
     # Phone, face down.
     ph = box('phone', (0.0716, 0.147, 0.0078), (-0.66, 0.06, 0.0039), M['glass'], root, bevel=0.0035, segs=4)
-    ph.rotation_euler = (0, 0, math.radians(12))
+    spin(ph, math.radians(12))
     cam = box('phone_cam', (0.03, 0.03, 0.0015), (-0.66 + 0.012, 0.06 + 0.048, 0.0085), M['alu'], root, bevel=0.004)
     return root
 
@@ -553,7 +565,7 @@ def build_chair():
         parts.append(cyl('stem', 0.006, 0.03, (tip.x, tip.y, 0.072), M['chrome'], verts=12))
         perp = Vector((-math.sin(a), math.cos(a), 0))
         housing = box('caster_h', (0.05, 0.024, 0.034), (tip.x, tip.y, 0.058), M['plastic'], bevel=0.008, segs=3)
-        housing.rotation_euler = (0, 0, a + math.pi / 2)
+        spin(housing, a + math.pi / 2)
         parts.append(housing)
         for s in (-1, 1):
             c = tip + perp * 0.0 + Vector((math.cos(a), math.sin(a), 0)) * 0.012
@@ -602,7 +614,7 @@ def build_chair():
         z = (bh / 2) * math.copysign(abs(math.sin(t)) ** 0.35, math.sin(t))
         y = by + 0.05 * (2 * x / bw) ** 2 * 0.8 - 0.04 * (z / bh)
         frame_pts.append((x, y, bz + bh / 2 + z))
-    back_parts.append(tube_path('back_frame', frame_pts, 0.011, M['plastic'], closed=True))
+    back_parts.append(tube_path('back_frame', frame_pts, 0.0085, M['plastic'], closed=True))
     bm = bmesh.new()
     nx_, nz_ = 16, 18
     verts = []
