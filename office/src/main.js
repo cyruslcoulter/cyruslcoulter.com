@@ -457,7 +457,7 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.bind({
         quality: office.qualityName,
         sensitivity: prefs.sensitivity || 1,
-        onEnter: () => { controls.lock(); audio.start(); },
+        onEnter: () => { enterFullscreen(); controls.lock(); audio.start(); },
         volume: prefs.volume ?? .5,
         onQuality: (q) => setQuality(q),
         onSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); computer.screen.invalidate(); },
@@ -483,8 +483,34 @@ export async function startOffice(root, { onLeave } = {}) {
         controls.setSoft(true);
         controls.lock();
     }
+    // Full screen with the Escape key captured (Keyboard Lock, Chromium): Esc then
+    // reaches the page instead of the browser dropping the mouse lock, so the office
+    // releases and re-takes the lock itself and Esc toggles pause cleanly.
+    let escCaptured = false;
+    function enterFullscreen() {
+        if (prefs.fullscreen === false) return;
+        const capture = () => navigator.keyboard?.lock?.(['Escape']).then(() => { escCaptured = true; }, () => {});
+        if (document.fullscreenElement) { capture(); return; }
+        document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(capture, () => {});
+    }
+    const onFullscreen = () => { if (!document.fullscreenElement) escCaptured = false; };
+    document.addEventListener('fullscreenchange', onFullscreen);
+    const fsBox = root.querySelector('[data-fullscreen]');
+    fsBox.checked = prefs.fullscreen !== false;
+    fsBox.addEventListener('change', () => {
+        prefs.fullscreen = fsBox.checked;
+        writePrefs(prefs);
+        if (!fsBox.checked && document.fullscreenElement) { navigator.keyboard?.unlock?.(); document.exitFullscreen().catch(() => {}); }
+    });
+
     const onPauseKey = (e) => {
         if (e.code !== 'Escape' || e.repeat || screenMode.using) return;
+        if (controls.locked) {
+            // Only reachable when Esc is captured: pause by releasing the lock ourselves.
+            e.preventDefault();
+            controls.unlock();
+            return;
+        }
         // Esc while walking without the lock pauses, as it does when locked.
         if (controls.soft && !controls.locked) {
             e.preventDefault();
@@ -525,6 +551,9 @@ export async function startOffice(root, { onLeave } = {}) {
         document.removeEventListener('keydown', onKey);
         document.removeEventListener('keydown', onAlt);
         document.removeEventListener('keydown', onPauseKey);
+        document.removeEventListener('fullscreenchange', onFullscreen);
+        if (escCaptured) navigator.keyboard?.unlock?.();
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
         canvas.removeEventListener('click', onViewClick);
         web.dispose();
         document.removeEventListener('wheel', onWheel);

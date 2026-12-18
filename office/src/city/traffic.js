@@ -115,20 +115,41 @@ export function buildMovers(plan, uniforms, { maxDist = 4200 } = {}) {
     trains(plan.metro.map(([x, z]) => [x, G + 11.05, z]), 6, 18, 15, 3000, [0.72, 0.74, 0.76], 2.2);
     trains(plan.rail.filter(([x, z]) => Math.hypot(x, z) < 9000).map(([x, z]) => [x, G + 0.35, z]), 8, 25, 24, 9000, [0.58, 0.6, 0.62], 2.4);
 
-    // ----- Boats on the river and ships on the lake.
-    const boats = [
-        { off: -35, L: 72, W: 11, H: 3, speed: 3.2, color: [0.32, 0.18, 0.12] },
-        { off: 30, L: 32, W: 8, H: 5, speed: 5.5, color: [0.85, 0.85, 0.82] },
-        { off: -20, L: 14, W: 4, H: 2.2, speed: 8, color: [0.9, 0.9, 0.88] },
-        { off: 40, L: 26, W: 7, H: 4.5, speed: 4.5, color: [0.18, 0.3, 0.45] },
+    // ----- Boats on the river (both directions) and ships on the lake.
+    // Kinds of river traffic, as on a downtown river: architecture tour boats, water
+    // taxis, motor yachts, a tug pushing a barge. Each boat runs the downtown reach
+    // and then sits out a while (loop longer than the path), so they come and go.
+    const BOAT_TYPES = [
+        { L: 30, W: 7.5, H: 2.6, speed: 3.0, color: [0.86, 0.86, 0.84] },   // tour boat
+        { L: 15, W: 4.4, H: 2.0, speed: 6.0, color: [0.9, 0.72, 0.12] },    // water taxi
+        { L: 19, W: 5.0, H: 2.4, speed: 7.0, color: [0.92, 0.92, 0.9] },    // motor yacht
+        { L: 58, W: 11, H: 2.0, speed: 2.4, color: [0.32, 0.2, 0.14] },     // barge (pushed by the tug below)
+        { L: 11, W: 3.4, H: 1.6, speed: 7.5, color: [0.15, 0.24, 0.38] },   // runabout
     ];
-    boats.forEach((b, i) => {
-        const pts = riverPath(b.off).filter(([x, z]) => Math.hypot(x, z) < 9000).map(([x, z]) => [x, WATER_Y + 0.05, z]);
-        const row = addPath(i % 2 ? pts.reverse() : pts);
-        if (row < 0) return;
+    const boatRng = rng(9173);
+    const reach = (off) => riverPath(off).filter(([x, z]) => Math.abs(z) < 7000).map(([x, z]) => [x, WATER_Y + 0.05, z]);
+    for (let dir = 0; dir < 2; dir++) {
+        const pts = reach(dir ? 28 : -28);
+        const row = addPath(dir ? pts.reverse() : pts);
+        if (row < 0) continue;
         const P = paths[row];
-        inst.push([row, P.L, b.speed, P.L * (0.15 + 0.2 * i), P.L, 0, 0, b.L, b.W, b.H, 3, ...b.color]);
-    });
+        for (let i = 0; i < 7; i++) {
+            const t = BOAT_TYPES[(i + dir * 2) % BOAT_TYPES.length];
+            const loop = P.L * (1.35 + boatRng() * 0.5);
+            const phase = boatRng() * loop;
+            const lateral = (boatRng() - 0.5) * 22;
+            const push = t.L > 40;                       // barge: tug pushes from behind
+            inst.push([row, P.L, t.speed, phase, loop, lateral, 0, t.L, t.W, t.H, 3, ...t.color]);
+            let back = t.L / 2;
+            if (push) {
+                inst.push([row, P.L, t.speed, phase - back - 7, loop, lateral, 0, 13, 6, 3.2, 3, 0.62, 0.12, 0.08]);
+                back += 14;
+            }
+            // Wake: a flat foam wedge trailing the stern.
+            const wl = t.L * (1.2 + t.speed * 0.25);
+            inst.push([row, P.L, t.speed, phase - back - wl / 2, loop, lateral, 0, wl, t.W * 1.6, 0.06, 4, 0.78, 0.8, 0.8]);
+        }
+    }
     for (let i = 0; i < 3; i++) {
         const x = lakeShoreX(0) + 3500 + i * 2200;
         const row = addPath([[x, WATER_Y + 0.05, -20000], [x + 600, WATER_Y + 0.05, 20000]]);

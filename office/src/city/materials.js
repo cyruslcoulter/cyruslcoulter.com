@@ -711,9 +711,20 @@ export function moverMaterial(uniforms, pathTex, rows) {
                 #endif
             `)
             .replace('#include <begin_vertex>', `
-                vec3 lp = position * vec3(aSize.y, aSize.z, aSize.x) * visibleK;
+                vec3 pp = position;
+                if (aSize.w > 2.5 && aSize.w < 3.5) {
+                    // Boat: pointed bow, low hull, short wheelhouse/cabin set aft.
+                    if (pp.y > 0.06) { pp.z = pp.z * 0.7 - 0.14; pp.x *= 0.82; pp.y = 0.05 + (pp.y - 0.05) * 1.35; }
+                    else pp.x *= mix(1.0, 0.08, smoothstep(0.15, 0.5, pp.z));
+                } else if (aSize.w > 3.5) {
+                    // Wake: hull-wide at the stern end, spreading behind.
+                    pp.x *= mix(1.0, 0.35, smoothstep(-0.5, 0.5, pp.z));
+                    if (pp.y > 0.06) pp *= 0.0;
+                }
+                vec3 lp = pp * vec3(aSize.y, aSize.z, aSize.x) * visibleK;
                 // Cabin taper for cars, raised superstructure aft for boats.
                 vec3 transformed = pos + side * lp.x + up * (lp.y + aSize.z * 0.5) + fwd * lp.z;
+                if (aSize.w > 3.5) transformed += up * 0.35;    // wake rides on the waves, not in them
                 vCityPos = transformed;
             `);
         shader.fragmentShader = shader.fragmentShader
@@ -724,7 +735,9 @@ export function moverMaterial(uniforms, pathTex, rows) {
                 // Glass band (windows / windscreens).
                 float band = step(0.05, vLocal.y) * step(vLocal.y, 0.35);
                 if (kind < 1.5) band *= step(abs(vLocal.z), 0.3);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.035, 0.04), band);`)
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.035, 0.04), band);
+                // Boats: dark boot-top at the waterline.
+                if (kind > 2.5 && kind < 3.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.07, 0.08), step(vLocal.y, -0.38));`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 {
                     float kind = vSize.w;
@@ -732,7 +745,7 @@ export function moverMaterial(uniforms, pathTex, rows) {
                     float lamp = step(-0.2, vLocal.y) * step(vLocal.y, 0.05) * step(0.25, abs(vLocal.x));
                     vec3 e = vec3(0.0);
                     if (kind < 1.5) e = (front * vec3(1.0, 0.95, 0.85) * 6.0 + back * vec3(1.0, 0.05, 0.02) * 2.5) * lamp;
-                    else e = vec3(1.0, 0.85, 0.6) * 0.8 * step(0.05, vLocal.y) * step(vLocal.y, 0.35);
+                    else if (kind < 3.5) e = vec3(1.0, 0.85, 0.6) * 0.8 * step(0.05, vLocal.y) * step(vLocal.y, 0.35);
                     totalEmissiveRadiance = e * uNight * uLightLevel;
                 }`);
         patchCommon(shader, uniforms, { vertexWorld: false });

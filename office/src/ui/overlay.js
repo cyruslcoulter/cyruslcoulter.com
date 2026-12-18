@@ -53,6 +53,7 @@ export class OfficeUI {
                         <select data-quality>${QUALITY_ORDER.map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select>
                     </label>
                     <label>Reduce lightning flashes <input type="checkbox" data-reduced checked></label>
+                    <label>Full screen (Esc pauses and resumes) <input type="checkbox" data-fullscreen checked></label>
                     <p class="o-perf" data-perf></p>
                 </details>
                 <details class="o-settings o-weather" data-dev hidden>

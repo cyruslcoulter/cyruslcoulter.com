@@ -235,6 +235,12 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         for (let i = 0; i < 30; i++) o.controls.update(1 / 30);
         document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w' }));
         out.walked = Math.abs(o.controls.position.z - z0) > 0.05 || o.controls.velocity.length() > 0;
+        // Cursor resting at the window edge keeps turning (no lock yet after Esc).
+        const yaw0 = o.controls.yaw;
+        o.controls.cursorX = 0.005; o.controls.cursorY = 0.5;
+        for (let i = 0; i < 10; i++) o.controls.update(0.05);
+        out.edgeTurn = o.controls.yaw - yaw0 > 0.5;
+        o.controls.cursorX = 0.5;
         // Hovering a desk screen redraws it only when the hovered control changes.
         const sc = o.computer.screen;
         sc.render();
@@ -285,6 +291,7 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
     assert.deepEqual(r.skeleton, { tiles: 1, width: 1600, frames: 0 });
     assert.deepEqual(r.pauseEsc, [true, true]);
     assert.equal(r.walked, true);
+    assert.equal(r.edgeTurn, true);
     assert.deepEqual(r.hoverRedraw, [false, false]);
     assert.deepEqual(r.repause, [false, false]);
     assert.match(r.keypad, /^Turn off spotlights/);

@@ -40,6 +40,7 @@ export class FirstPersonController {
         this.onKeyUp = (e) => this.keys.delete(e.code);
         this.onMouseMove = (e) => {
             if (!this.enabled) return;
+            if (!this.locked) { this.cursorX = e.clientX / innerWidth; this.cursorY = e.clientY / innerHeight; }
             // Ignore the occasional huge delta some browsers emit on lock.
             if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
             this.yaw -= e.movementX * this.sensitivity;
@@ -90,6 +91,7 @@ export class FirstPersonController {
      */
     setSoft(on) {
         this.soft = on;
+        this.cursorX = this.cursorY = undefined;
         this.enabled = this.locked || on;
         this.dom.style.cursor = on ? 'none' : '';
         if (!this.enabled) this.keys.clear();
@@ -97,6 +99,16 @@ export class FirstPersonController {
 
     update(dt) {
         dt = Math.min(dt, 0.05);
+        // Without pointer lock the cursor stops at the window edge: keep turning while
+        // it rests there, so the view can still go all the way round.
+        if (this.soft && !this.locked && this.cursorX !== undefined) {
+            const edge = 0.04, rate = 2.4;
+            if (this.cursorX < edge) this.yaw += rate * dt * (1 - this.cursorX / edge);
+            else if (this.cursorX > 1 - edge) this.yaw -= rate * dt * (1 - (1 - this.cursorX) / edge);
+            if (this.cursorY < edge) this.pitch += rate * 0.6 * dt * (1 - this.cursorY / edge);
+            else if (this.cursorY > 1 - edge) this.pitch -= rate * 0.6 * dt * (1 - (1 - this.cursorY) / edge);
+            this.pitch = THREE.MathUtils.clamp(this.pitch, -1.45, 1.45);
+        }
         const f = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
         const s = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
         const wish = new THREE.Vector3(
