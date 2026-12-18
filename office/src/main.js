@@ -8,8 +8,9 @@ import { LightingRig } from './world/lighting.js';
 import { Exterior } from './world/exterior.js';
 import { DisplaySystem } from './world/displays.js';
 import { loadFurnishings } from './world/furnishings.js';
-import { EnvironmentProbes } from './world/environment.js';
-import { City, CityEnvironment, CITY_LAYER } from './city/index.js';
+import { Environment } from './weather/environment.js';
+import { Ambience } from './weather/audio.js';
+import { City, CITY_LAYER } from './city/index.js';
 import { OfficeUI } from './ui/overlay.js';
 import { DISPLAY, ROOM, QUALITY, QUALITY_ORDER } from './config.js';
 
@@ -94,26 +95,12 @@ export async function startOffice(root, { onLeave } = {}) {
     const city = new City();
     await city.build((p, label) => ui.progress(0.84 + p * 0.1, label));
     scene.add(city.group, city.nearGroup);
-    const environment = new CityEnvironment(city, { lighting, exterior, renderer });
-    const timePresets = { day: 10.5, evening: 19.6, night: 21.75 };
-    const startTime = params.get('time') in timePresets ? params.get('time') : prefs.time || 'day';
-
     ui.progress(0.95, 'Lighting the room');
     office.setupPipeline(scene, camera, cityCamera);
-    const probes = new EnvironmentProbes(renderer, scene);
-    function relight(name) {
-        environment.setTime(timePresets[name]);
-        // Interior exposure follows the eye's adaptation between day and night.
-        const night = city.uniforms.uNight.value;
-        renderer.toneMappingExposure = 0.78 + 0.6 * night;
-        displays.setAdaptation(renderer.toneMappingExposure);
-        city.bakeShadows(renderer, lighting.sunDirection, office.quality.shadowMap >= 4096 ? 4096 : 2048);
-        city.uniforms.uCityShadowOn.value = night > 0.6 ? 0 : 1;
-        probes.build({ size: office.quality.probeSize, bounces: 2, outdoor: [city.group, exterior.group], city,
-            cityProbeAt: new THREE.Vector3(650, -170, -900),
-            hide: [...lighting.circuits.values()].flatMap((c) => c.emissives) });
-    }
-    relight(startTime);
+    office.resize();
+    const audio = new Ambience(prefs.volume ?? .5);
+    const environment = new Environment({ office,scene,camera,city,exterior,lighting,displays,
+        glass:m.glass,audio,params,reduced:prefs.reduced ?? true });
     renderer.compile(scene, camera);
     renderer.compile(scene, cityCamera);
 
@@ -147,30 +134,31 @@ export async function startOffice(root, { onLeave } = {}) {
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
         state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
-        setTime: (name) => relight(name),
+        setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
         // Used by automated QA to render a specific viewpoint deterministically.
-        renderNow: () => { controls.apply(0); office.render(0.016); },
+        renderNow: () => { controls.apply(0); environment.update(0); office.render(0.016); },
     };
 
     function frame() {
         raf = requestAnimationFrame(frame);
         clock.update();
-        const dt = clock.getDelta();
-        // When the menu is open the room is still: redraw rarely to spare the GPU.
-        if (!controls.enabled) {
-            idle += dt;
-            if (idle < 0.5 && frames > 2) return;
-            idle = 0;
-        }
+        const delta = clock.getDelta();
+        if (document.hidden) return;
+        idle += delta;
+        if (!controls.enabled && idle < .45 && state.rendered) return;
+        const frameTime = idle;
+        const dt = Math.min(.5,idle);
+        idle = 0;
+        state.rendered = true;
         controls.update(dt);
-        exterior.update(dt);
         city.update(dt);
-        const t0 = performance.now();
+        environment.update(controls.enabled ? dt : Math.min(dt,.45));
+        audio.update(camera,environment.state,city.aircraft.planes,controls.enabled);
         office.render(dt);
         frames++;
-        acc += dt;
+        acc += frameTime;
         if (acc >= 0.5) {
             state.fps = frames / acc;
             state.frameMs = 1000 / state.fps;
@@ -182,10 +170,10 @@ export async function startOffice(root, { onLeave } = {}) {
             frames = 0; acc = 0;
         }
         if (measuring.until && controls.enabled) {
-            measuring.samples.push(dt);
+            measuring.samples.push(frameTime);
             if (performance.now() > measuring.until) autoTune();
         }
-        void t0;
+
     }
 
     // Adaptive quality: after entering, sample ~4 s of frames; if the median is
@@ -211,6 +199,8 @@ export async function startOffice(root, { onLeave } = {}) {
         lighting.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
         lighting.sun.shadow.map?.dispose();
         lighting.sun.shadow.map = null;
+        lighting.sun.shadow.needsUpdate = true;
+        environment.invalidate();
         ui.setQuality(name);
         if (remember) { prefs.quality = name; writePrefs(prefs); }
     }
@@ -218,23 +208,29 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.bind({
         quality: office.qualityName,
         sensitivity: prefs.sensitivity || 1,
-        onEnter: () => controls.lock(),
+        onEnter: () => { controls.lock(); audio.start(); },
         onQuality: (q) => setQuality(q),
         onSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); },
-        time: startTime,
-        onTime: (t) => { relight(t); prefs.time = t; writePrefs(prefs); },
+        environment, volume: prefs.volume ?? .5,
+        onVolume: (v) => { audio.setVolume(v); prefs.volume = v; writePrefs(prefs); },
+        onReduced: (v) => { environment.change('reduced',v); prefs.reduced = v; writePrefs(prefs); },
     });
     let entered = false;
     controls.on('lockchange', (locked) => {
         if (locked) {
             ui.hideMenu();
             if (!entered) { entered = true; measuring = { until: performance.now() + 4500, samples: [] }; }
-        } else ui.showMenu(false);
+        } else { audio.pause(); ui.showMenu(false); }
+
     });
 
+    const visibility = () => {
+        if (document.hidden) audio.pause();
+        else if (controls.enabled) audio.start();
+    };
+    document.addEventListener('visibilitychange',visibility);
     const onResize = () => office.resize();
     window.addEventListener('resize', onResize);
-    office.resize();
     ui.progress(1, 'Ready');
     ui.showMenu(true);
     frame();
@@ -245,7 +241,9 @@ export async function startOffice(root, { onLeave } = {}) {
         cancelAnimationFrame(raf);
         window.removeEventListener('resize', onResize);
         controls.dispose();
-        probes.dispose();
+        document.removeEventListener('visibilitychange',visibility);
+        window.removeEventListener('pagehide',dispose);
+        environment.dispose();
         city.dispose();
         lighting.dispose();
         exterior.dispose();
@@ -258,10 +256,18 @@ export async function startOffice(root, { onLeave } = {}) {
         // Report what is still resident before the context is released (QA).
         window.__officeReleased = { ...renderer.info.memory };
         office.dispose();
+        // Detach menu listeners and their references to the simulation.
+        ui.dispose();
+        canvas.remove();
         delete window.__office;
         onLeave?.();
     }
     window.addEventListener('pagehide', dispose, { once: true });
-    root.querySelector('[data-leave]').addEventListener('click', dispose);
+    root.querySelector('[data-leave]').addEventListener('click', event => {
+        // Explicit navigation also works when the anchor is detached on disposal.
+        event.preventDefault();
+        dispose();
+        if (!onLeave) location.assign('/');
+    });
     return { dispose, scene, camera, controls };
 }

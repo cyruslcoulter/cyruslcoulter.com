@@ -1,6 +1,19 @@
 // Minimal, architectural UI: a loading line, the entry prompt, a single-dot
 // crosshair and an Escape menu. All styling lives in office.css.
+import { LABELS } from '../weather/model.js';
 import { QUALITY_ORDER } from '../config.js';
+
+const ranges = [
+    ['hours','Solar time',23.99,.01], ['rate','Clock speed',120,1],
+    ['rain','Rain',1,.01], ['flakes','Snow',1,.01], ['cloud','Cloud cover',1,.01],
+    ['fog','Fog density',1,.01], ['wind','Wind',26,.1], ['light','Daylight',1.5,.01],
+];
+function format(key,v) {
+    if (key==='hours') return [Math.floor(v), Math.floor(v*60)%60].map(n=>String(n).padStart(2,'0')).join(':');
+    if (key==='wind') return v.toFixed(1)+' m/s';
+    if (key==='rate') return v+'×';
+    return Math.round(v*100)+'%';
+}
 
 export class OfficeUI {
     constructor(root) {
@@ -26,13 +39,23 @@ export class OfficeUI {
                     <label>Graphics
                         <select data-quality>${QUALITY_ORDER.map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select>
                     </label>
-                    <label>Time of day
-                        <select data-time><option value="day">Day</option><option value="evening">Evening</option><option value="night">Night</option></select>
-                    </label>
+                    <label>Master volume <input data-volume type="range" min="0" max="1" step=".01"></label>
+                    <label>Reduce flashes <input type="checkbox" data-reduced checked></label>
                     <label>Mouse sensitivity
                         <input type="range" min="0.4" max="2.5" step="0.05" data-sensitivity>
                     </label>
                     <p class="o-perf" data-perf></p>
+                </details>
+                <details class="o-settings o-weather">
+                    <summary>Environment <span>Owner</span></summary>
+                    <label>Weather <select data-weather>${Object.entries(LABELS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+                    ${ranges.map(([key,name,max,step]) => `<label class="o-range">${name}
+                        <input type="range" min="0" max="${max}" step="${step}" data-field="${key}"><output></output>
+                    </label>`).join('')}
+                    <form data-replay><label>Seed <input data-seed type="number" min="0" max="4294967295" step="1" required></label>
+                         <button type="submit">Replay</button></form>
+                    <p class="o-perf" data-air></p>
+                    <button type="button" data-reset>Randomize visit</button>
                 </details>
             </section>
             <div class="o-stats" hidden></div>`);
@@ -56,6 +79,7 @@ export class OfficeUI {
     }
 
     showMenu(first) {
+        this.sync?.();
         this.loading.hidden = true;
         this.menu.hidden = false;
         this.dot.hidden = true;
@@ -68,10 +92,33 @@ export class OfficeUI {
         this.dot.hidden = false;
     }
 
-    bind({ onEnter, onQuality, onSensitivity, quality, sensitivity, time, onTime }) {
-        const t = this.menu.querySelector('[data-time]');
-        t.value = time;
-        t.addEventListener('change', () => onTime(t.value));
+    bind({ onEnter, onQuality, onSensitivity, quality, sensitivity, environment, volume, onVolume, onReduced }) {
+        const get = q => this.menu.querySelector(q);
+        const vol=get('[data-volume]'), reduced=get('[data-reduced]'), weather=get('[data-weather]'), seed=get('[data-seed]');
+        vol.value=volume;
+        vol.oninput=()=>onVolume(+vol.value);
+        reduced.checked=environment.reduced;
+        reduced.onchange=()=>onReduced(reduced.checked);
+        const sliders=[...this.menu.querySelectorAll('[data-field]')];
+        this.sync = () => {
+            const state=environment.state;
+            weather.value=state.type;
+            seed.value=state.seed;
+            for (const input of sliders) {
+                const key=input.dataset.field;
+                if (input!==document.activeElement) input.value=state[key];
+                input.nextElementSibling.value=format(key,state[key]);
+            }
+            get('[data-air]').textContent=`${Math.round(state.temperature)} °C · ${Math.round(100*state.humidity)}% RH · ${state.visibilityKm.toFixed(1)} km visibility`;
+        };
+        for (const input of sliders) input.oninput=()=>{
+            environment.change(input.dataset.field,+input.value);
+            this.sync();
+        };
+        weather.onchange=()=>{ environment.change('type',weather.value); this.sync(); };
+        get('[data-replay]').onsubmit=e=>{ e.preventDefault(); environment.change('seed',+seed.value); this.sync(); };
+        get('[data-reset]').onclick=()=>{ environment.change('random'); this.sync(); };
+        get('.o-weather').ontoggle=()=>{ if (get('.o-weather').open) this.sync(); };
         this.menu.querySelector('[data-enter]').addEventListener('click', onEnter);
         const q = this.menu.querySelector('[data-quality]');
         q.value = quality;
@@ -79,6 +126,14 @@ export class OfficeUI {
         const s = this.menu.querySelector('[data-sensitivity]');
         s.value = sensitivity;
         s.addEventListener('input', () => onSensitivity(Number(s.value)));
+    }
+
+    dispose() {
+        this.sync = null;
+        this.menu.remove();
+        this.dot.remove();
+        this.stats.remove();
+        this.loading.remove();
     }
 
     setQuality(name) { this.menu.querySelector('[data-quality]').value = name; }

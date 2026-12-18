@@ -1,3 +1,4 @@
+import { CLOUDS, cloudUniforms } from '../weather/clouds.js';
 import * as THREE from 'three';
 import { STREET_Y } from './plan.js';
 import { STYLE } from './geometry.js';
@@ -8,6 +9,9 @@ import { STYLE } from './geometry.js';
  */
 export function createCityUniforms() {
     return {
+        ...cloudUniforms(),
+        uReduced: { value: 1 }, uDeck: { value: 0 },
+        uWind: { value: new THREE.Vector2() }, uRain: { value: 0 },
         uTime: { value: 0 },
         uNight: { value: 0 },                 // 0 = day, 1 = full night
         uOccOffice: { value: 0.9 },           // fraction of office floors lit
@@ -58,6 +62,9 @@ function withCityLights(m) {
 }
 
 const COMMON = `
+${CLOUDS}
+uniform float uDeck, uRain;
+uniform vec2 uWind;
 uniform float uTime, uNight, uOccOffice, uOccRes, uDayInterior, uWet, uSnow, uSeason, uLightLevel, uTraffic;
 uniform vec3 uSunDir, uHazeColor, uSunHazeColor;
 uniform float uHazeDensity, uHazeHeight;
@@ -71,13 +78,18 @@ float cityNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(cityHash(i), cityHash(i + vec2(1, 0)), f.x), mix(cityHash(i + vec2(0, 1)), cityHash(i + vec2(1, 1)), f.x), f.y);
 }
+float cloudShadow(vec3 wp) {
+    float h = max(0.,uBase-wp.y)/max(.065,uSunDir.y);
+    float mass = massAt(wp.xz+h*uSunDir.xz-uDrift);
+    return (1.-.72*smoothstep(.85,1.22,mass+uCloud))/uLocal;
+}
 float cityShadowAt(vec3 wp, vec3 n) {
     if (uCityShadowOn < 0.5) return 1.0;
     vec4 sc = uCityShadowMatrix * vec4(wp + n * 1.2, 1.0);
     vec3 c = sc.xyz / sc.w * 0.5 + 0.5;
     if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
     float s = 0.0;
-    vec2 t = vec2(1.0 / 4096.0);
+    vec2 t = 1. / vec2(textureSize(uCityShadow,0));
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
         float d = texture2D(uCityShadow, c.xy + vec2(float(i), float(j)) * t).r;
         s += c.z - 0.0008 > d ? 0.0 : 1.0;
@@ -94,7 +106,16 @@ vec3 cityAtmosphere(vec3 col, vec3 wp) {
     float T = exp(-dist * density);
     float sunAmt = pow(max(dot(V, uSunDir), 0.0), 6.0) * (1.0 - uNight);
     vec3 scatter = mix(uHazeColor, uSunHazeColor, sunAmt);
-    return col * T + scatter * (1.0 - T);
+    if (uDeck < -.01 && V.y < -.001) {
+        vec2 plane = cameraPosition.xz + V.xz*(uDeck-cameraPosition.y)/V.y - uDrift;
+        float froth = cityNoise(plane/188.)*.66+cityNoise(plane/54.)*.24+cityNoise(plane/21.)*.1;
+        float veil = smoothstep(-42.,46.,uDeck-wp.y+96.*(froth-.5));
+        scatter = mix(scatter,uHazeColor*(.72+.48*froth),veil);
+        T *= 1.-veil;
+    }
+    // Bound specular outliers before the half-float probe convolution.
+    if (any(isnan(col)) || any(isinf(col))) col = vec3(.12);
+    return clamp(col * T + scatter * (1.0 - T),0.,12.);
 }
 `;
 
@@ -116,7 +137,7 @@ function patchCommon(shader, uniforms, { vertexWorld = true } = {}) {
         .replace('#include <common>', '#include <common>\n' + COMMON)
         .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
             'getDirectionalLightInfo( directionalLight, directLight );',
-            'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cityShadowAt( vCityPos, gCityN );'))
+            'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudShadow(vCityPos) * cityShadowAt( vCityPos, gCityN );'))
         .replace('#include <logdepthbuf_fragment>', 'gCityN = normalize( cross( dFdx( vCityPos ), dFdy( vCityPos ) ) );\n#include <logdepthbuf_fragment>')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = cityAtmosphere( gl_FragColor.rgb, vCityPos );');
 }
@@ -159,10 +180,12 @@ vec3 room(vec2 f, vec2 cellSize, vec3 V, vec3 N, float r, float lit, vec3 lightC
     d.z = max(d.z, 0.05);
     float depth = 5.0 + r * 6.0;
     vec3 p = vec3(f * cellSize, 0.0);
-    float tx = d.x > 0.0 ? (cellSize.x * 1.6 - p.x) / d.x : (-p.x - cellSize.x * 0.6) / d.x;
-    float ty = d.y > 0.0 ? (cellSize.y - p.y) / d.y : -p.y / d.y;
+    // Parallel rays never intersect that wall. Avoid -infinity at
+    // axis-aligned cube probe pixels, which would poison the whole mip chain.
+    float tx = abs(d.x)<1e-5 ? 1e6 : d.x > 0.0 ? (cellSize.x * 1.6 - p.x) / d.x : (-p.x - cellSize.x * 0.6) / d.x;
+    float ty = abs(d.y)<1e-5 ? 1e6 : d.y > 0.0 ? (cellSize.y - p.y) / d.y : -p.y / d.y;
     float tz = depth / d.z;
-    float t = min(min(tx, ty), tz);
+    float t = max(0.,min(min(tx, ty), tz));
     vec3 h = p + d * t;
     vec3 wallC = mix(vec3(0.42, 0.40, 0.37), vec3(0.30, 0.31, 0.33), r);
     vec3 c;
@@ -207,9 +230,9 @@ Facade facadeShade() {
         float n = cityNoise(rp * 0.35) * 0.6 + cityNoise(rp * 2.1) * 0.4;
         vec3 c = mix(vec3(0.20, 0.20, 0.205), vec3(0.32, 0.31, 0.30), n);
         if (style == ${STYLE.GREEN_ROOF}.0) c = mix(vec3(0.045, 0.075, 0.03), vec3(0.09, 0.12, 0.05), n) * (1.0 - 0.4 * uSeason) + vec3(0.06, 0.03, 0.0) * uSeason;
-        c = mix(c, vec3(0.82), uSnow * smoothstep(0.6, 0.9, N.y));
+        c = mix(c, vec3(0.82), smoothstep(.0,.82,uSnow*(.65+.85*n)) * smoothstep(0.6, 0.9, N.y));
         o.albedo = c * (1.0 - 0.35 * uWet);
-        o.rough = mix(0.88, 0.35, uWet);
+        o.rough = mix(.88, .12+.21*n, uWet);
         return o;
     }
 
@@ -297,9 +320,12 @@ Facade facadeShade() {
 
     // Lighting state of this window (fixed thresholds -> occupancy changes are gradual).
     float occ = profile == 1.0 ? uOccRes : profile == 3.0 ? 0.75 : profile == 2.0 ? 0.0 : uOccOffice;
+    float phase = profile == 1.0 ? rnd : floorRnd;
+    occ += .07*sin(uTime*(.013+.025*phase) + 570.*phase);
+    float floorsOn = smoothstep(floorRnd-.009,floorRnd+.009,occ*1.1);
     float lit;
-    if (profile == 1.0) lit = step(rnd, occ);                                // apartments: individual
-    else lit = step(floorRnd, occ * 1.1) * step(rnd, 0.92);                  // offices: floor by floor
+    if (profile == 1.0) lit = smoothstep(rnd-.008,rnd+.008,occ);                                // apartments: individual
+    else lit = floorsOn * step(rnd, 0.92);                  // offices: floor by floor
     if (style == ${STYLE.LOBBY}.0) lit = 1.0;
     if (style == ${STYLE.CONSTRUCTION}.0) lit = step(rnd, 0.15);
     if (style == ${STYLE.GARAGE}.0) lit = 1.0;
@@ -312,15 +338,15 @@ Facade facadeShade() {
     // Blinds: lowered partly in some windows.
     float blind = cityHash(id + bid + 9.7);
     if (blind > 0.62 && f.y > 1.0 - (blind - 0.62) * 2.0) roomC = vec3(0.55, 0.53, 0.5) * mix(vec3(1.0), lightCol, lit);
-    float nightGain = mix(uDayInterior, 2.2 * uLightLevel, uNight);
+    float nightGain = mix(uDayInterior, 3.15 * uLightLevel, uNight);
     // Averaged lighting keeps floor-by-floor structure so distant towers show lit and
     // dark floors rather than a uniform glow.
-    float onAvg = profile == 1.0 ? occ * (0.4 + 1.2 * floorRnd) : step(floorRnd, occ * 1.1) * 0.92;
+    float onAvg = profile == 1.0 ? occ * (0.4 + 1.2 * floorRnd) : floorsOn * 0.92;
     if (style == ${STYLE.LOBBY}.0) onAvg = 1.0;
-    vec3 interior = roomC * ds * mix(uDayInterior, nightGain * lit, uNight);
+    vec3 interior = roomC * ds * mix(uDayInterior, nightGain * lit*(.52+.95*cityHash(id+bid+4.75)), uNight);
     // Distant facades average their windows; lit interiors are a minority of the
     // facade area, so the averaged glow stays well below a single lit window.
-    vec3 interiorAvg = vec3(0.3) * mix(uDayInterior, nightGain * onAvg * 0.3, uNight) * mix(vec3(1.0), lightTemp(0.4), uNight);
+    vec3 interiorAvg = vec3(0.3) * mix(uDayInterior, nightGain * onAvg * 0.31, uNight) * mix(vec3(1.0), lightTemp(0.4), uNight);
 
     // Glass optical response.
     float panelVar = cityHash(id * 1.31 + bid);
@@ -469,10 +495,10 @@ Ground groundShade() {
         o.albedo = c * (1.0 - 0.15 * clamp(joint, 0.0, 1.0));
         lightPool = 0.25;
     }
-    o.albedo = mix(o.albedo, vec3(0.8), uSnow * (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0 ? 0.3 : 0.9));
+    o.albedo = mix(o.albedo, vec3(0.8), smoothstep(0.,.8,uSnow*(.66+n)) * (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0 ? 0.3 : 0.9));
     o.albedo *= 1.0 - 0.3 * uWet;
     // Street lighting at night (warm LED pools).
-    o.emissive = vec3(1.0, 0.78, 0.52) * lightPool * 0.06 * uNight * uLightLevel * (1.0 + uWet * 1.5);
+    o.emissive = vec3(1.0, 0.78, 0.52) * lightPool * 0.06 * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
     return o;
 }
 `;
@@ -488,12 +514,13 @@ export function waterMaterial(uniforms, envMap) {
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
                 {
-                    vec2 p = vCityPos.xz;
+                    vec2 p = vCityPos.xz-uDrift*.08;
                     float t = uTime;
                     vec2 g = vec2(0.0);
                     g += (vec2(cityNoise(p * 0.08 + vec2(t * 0.05, 0.0)), cityNoise(p * 0.08 + vec2(0.0, t * 0.04) + 13.1)) - 0.5) * 0.35;
                     g += (vec2(cityNoise(p * 0.45 - t * 0.15), cityNoise(p * 0.45 + 7.3 + t * 0.12)) - 0.5) * 0.18;
-                    g *= mix(1.0, 2.2, uWet) / (1.0 + length(vCityPos - cameraPosition) / 700.0);
+                    g += uRain*.125*(vec2(cityNoise(p*1.4+t*2.),cityNoise(p*1.1-t*2.))-.5);
+                    g *= (.71+.06*length(uWind)+.62*uRain) / (1.0 + length(vCityPos - cameraPosition) / 700.0);
                     vec3 nw = normalize(vec3(g.x, 1.0, g.y));
                     normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
                 }`)
@@ -612,7 +639,7 @@ export function pointLightsMaterial(uniforms) {
         uniforms: { ...uniforms, uPixelRatio: { value: 1 } },
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         vertexShader: `
-            uniform float uTime, uNight, uLightLevel, uPixelRatio;
+            uniform float uTime, uNight, uLightLevel, uPixelRatio, uReduced, uDeck;
             uniform float uHazeDensity, uHazeHeight;
             attribute vec3 aColor; attribute vec4 aMode; // mode, phase, size, dayVisible
             varying vec3 vColor; varying float vAlpha;
@@ -622,14 +649,14 @@ export function pointLightsMaterial(uniforms) {
                 float mode = aMode.x;
                 float on = mix(aMode.w, 1.0, uNight) * uLightLevel;
                 vec3 col = aColor;
-                if (mode == 1.0) on *= step(fract(uTime * 0.5 + aMode.y), 0.45);            // aviation (30 fpm)
+                if (mode == 1.0) on *= mix(.55+.45*sin(uTime*2.7+aMode.y*6.28),.6,uReduced);            // aviation (30 fpm)
                 if (mode == 2.0) {                                                         // traffic signal
                     float ph = fract(uTime / 60.0 + aMode.y);
                     col = ph < 0.45 ? vec3(0.2, 1.0, 0.4) : ph < 0.5 ? vec3(1.0, 0.7, 0.1) : vec3(1.0, 0.1, 0.05);
                 }
-                if (mode == 3.0) on *= step(fract(uTime * 1.1 + aMode.y), 0.06);           // strobe
+                if (mode == 3.0) on *= mix(.25+.22*sin(uTime*2.+aMode.y*6.28),.3,uReduced);           // strobe
                 float hazeT = exp(-dist * uHazeDensity * 0.6);
-                vColor = col; vAlpha = on * hazeT;
+                vColor = col; vAlpha = on * hazeT * (uDeck < 0. ? smoothstep(uDeck-45.,uDeck+45.,(modelMatrix*vec4(position,1.)).y) : 1.);
                 gl_PointSize = clamp(aMode.z * 900.0 / dist, 1.2, 9.0) * uPixelRatio;
                 gl_Position = projectionMatrix * mv;
             }`,

@@ -1,3 +1,4 @@
+import { coverAtOffice } from '../weather/clouds.js';
 import * as THREE from 'three';
 import { buildPlan, STREET_Y, NEAR_RADIUS, MID_RADIUS, VIEW_RADIUS, hash2 } from './plan.js';
 import { CityWriter, shapePoly } from './geometry.js';
@@ -291,6 +292,7 @@ export class City {
         Object.values(this.materials || {}).forEach((m) => m.dispose());
         this.movers?.userData.texture.dispose();
         this.aircraft?.dispose();
+        this.uniforms.uField.value.dispose();
         this.shadowTarget?.depthTexture?.dispose();
         this.shadowTarget?.dispose();
         this.group.removeFromParent();
@@ -323,65 +325,53 @@ function mergeSimple(list) {
     return geo;
 }
 
-// --------------------------------------------------------------- environment
-/**
- * CityEnvironment: the single control surface Phase 3 (time of day, weather) uses.
- * setTime(hours) moves the sun and derives night level / occupancy; setConditions()
- * takes visibility, wetness, snow, cloud cover, season and traffic.
- */
+// One solar clock and one light field for all city materials, the sky and room.
 export class CityEnvironment {
-    constructor(city, { lighting, exterior, renderer, onChange } = {}) {
-        this.city = city;
-        this.lighting = lighting;
-        this.exterior = exterior;
-        this.renderer = renderer;
-        this.onChange = onChange;
-        this.state = { hours: 10.5, visibilityKm: 32, wet: 0, snow: 0, cloud: 0.3, season: 0, traffic: 1 };
+    constructor(city, { lighting, exterior }) {
+        Object.assign(this, { city, lighting, exterior });
     }
 
-    /** Sun position for a mid-latitude (≈42°N) late-spring day; east = +x, north = -z. */
-    sunFor(hours) {
-        const decl = THREE.MathUtils.degToRad(18), lat = THREE.MathUtils.degToRad(42);
-        const H = THREE.MathUtils.degToRad((hours - 12) * 15);
-        const alt = Math.asin(Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H));
-        const az = Math.atan2(-Math.sin(H), Math.tan(decl) * Math.cos(lat) - Math.sin(lat) * Math.cos(H)); // from north, east positive
-        return new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+    sunFor(hours, declination = 18) {
+        const rad = Math.PI / 180, d = rad*declination, lat = rad*42, a = rad*(hours-12)*15;
+        const x = -Math.sin(a)*Math.cos(d);
+        const y = Math.sin(lat)*Math.sin(d)+Math.cos(lat)*Math.cos(d)*Math.cos(a);
+        const z = Math.sin(lat)*Math.cos(d)*Math.cos(a)-Math.cos(lat)*Math.sin(d);
+        return new THREE.Vector3(x,y,z);
     }
 
-    setTime(hours) {
-        this.state.hours = hours;
-        const sun = this.sunFor(hours);
-        const u = this.city.uniforms;
-        const night = THREE.MathUtils.smoothstep(-sun.y, -0.02, 0.12);
-        u.uNight.value = night;
+    setConditions(s, strike) {
+        const u = this.city.uniforms, f = THREE.MathUtils.smoothstep;
+        this.state = s;
+        const h = s.hours, sun = this.sunFor(h,s.declination);
+        const night = f(-sun.y,-.035,.145), low = 1-f(sun.y,.01,.35);
+        const twilight = low*(1-night);
+        s.night = u.uNight.value = night;
+        s.energy = (.46+.54*f(sun.y,-.07,.38)) * (1-night) * s.diffuse * s.light;
         u.uSunDir.value.copy(sun);
-        // Occupancy curves: offices empty out after 18:00, homes light up in the evening.
-        const h = ((hours % 24) + 24) % 24;
-        const office = h < 7 ? 0.08 : h < 9 ? 0.5 : h < 17.5 ? 0.92 : h < 20 ? 0.45 : h < 23 ? 0.22 : 0.1;
-        const home = h < 6 ? 0.08 : h < 8 ? 0.45 : h < 17 ? 0.2 : h < 23 ? 0.62 : 0.25;
-        u.uOccOffice.value = office;
-        u.uOccRes.value = home;
-        u.uTraffic.value = this.state.traffic * (h < 5 ? 0.15 : h < 7 ? 0.5 : h < 20 ? 1 : h < 23 ? 0.55 : 0.3);
-        this.lighting?.setSunDirection(sun);
-        this.lighting?.setDaylight?.(1 - night, Math.max(0, sun.y));
-        this.exterior?.setSun(sun, night);
-        // In-scattered radiance matches the sky's horizon radiance (HDR, pre-exposure).
-        const hazeDay = new THREE.Color(1.02, 1.18, 1.42), hazeNight = new THREE.Color(0.03, 0.032, 0.045);
-        u.uHazeColor.value.copy(hazeDay).lerp(hazeNight, night);
-        // Low sun warms the haze near the solar azimuth.
-        const low = 1 - THREE.MathUtils.smoothstep(sun.y, 0.05, 0.4);
-        u.uSunHazeColor.value.setRGB(2.2, 1.9 - 0.5 * low, 1.45 - 0.75 * low).multiplyScalar(1 - night);
-        this.onChange?.(this.state);
-    }
-
-    setConditions(c) {
-        Object.assign(this.state, c);
-        const u = this.city.uniforms, s = this.state;
-        u.uHazeDensity.value = 3.912 / (s.visibilityKm * 1000);
+        u.uCloud.value = s.cloud;
+        u.uBase.value = s.base - 300;
+        u.uDrift.value.fromArray(s.offset);
+        u.uWind.value.set(s.wx,s.wz);
+        u.uLocal.value = coverAtOffice(u,sun);
+        u.uDeck.value = s.deck;
         u.uWet.value = s.wet;
+        u.uRain.value = s.rain;
         u.uSnow.value = s.snow;
         u.uSeason.value = s.season;
-        this.exterior?.setClouds?.(s.cloud);
-        this.setTime(s.hours);
+        u.uReduced.value = Number(s.reduced);
+        u.uHazeDensity.value = 3.912 / (s.visibilityKm * 1000);
+        u.uHazeHeight.value = s.fog ? 600 : 1250;
+        u.uHazeColor.value.setRGB(1.02+.15*twilight,1.18-.24*twilight,1.42-.51*twilight)
+            .multiplyScalar(s.energy+s.flash*.55).lerp(new THREE.Color(.039,.042,.064),night);
+        u.uSunHazeColor.value.setRGB(2.2,1.9-.59*low,1.45-.85*low).multiplyScalar(s.energy)
+            .lerp(u.uHazeColor.value,1-s.sun);
+        const shift = (a,b,c,d) => f(h,a,b)*(1-f(h,c,d));
+        u.uOccOffice.value = .1 + .78*shift(6,9,17,20)+.14*shift(19,20,22,24);
+        u.uOccRes.value = .09 + .26*shift(5,7,8,10)+.17*shift(8,10,16,18)+.56*shift(16,19,21.5,24);
+        u.uTraffic.value = .22 + .78*shift(4,7,19,24);
+        u.uDayInterior.value = .028+.02*(1-s.energy);
+        this.lighting.setSunDirection(night >= .999 ? sun.clone().negate() : sun);
+        this.lighting.setDaylight(s,sun.y,u.uLocal.value);
+        this.exterior.setConditions(s,u,strike);
     }
 }

@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { authorized, ownerPassword } from '../lib/owner-storage.mjs';
 
-// Owner-only gate for the interactive office (in development). Every office URL is
+// Owner-only gate for the office and games (in development). Every office URL is
 // routed here (see vercel.json) ahead of the static files, so neither the page nor
 // its engine, models or textures can be fetched without a session cookie. The cookie
 // is issued only to a request carrying the layout publishing password.
@@ -11,11 +11,96 @@ const root = new URL('../', import.meta.url);
 const sessionSeconds = 12 * 3600;
 const cookieName = 'office_session';
 const types = {
+    svg: 'image/svg+xml', bin: 'application/octet-stream',
     html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
     json: 'application/json; charset=utf-8', webp: 'image/webp', glb: 'model/gltf-binary', txt: 'text/plain; charset=utf-8',
 };
 // Only shipped runtime files are served; sources, tools and docs stay private.
 const servable = /^(office\.html|office\/office\.css|office\/build\/[\w.-]+|office\/assets\/(textures|models)\/[\w.-]+)$/;
+
+const games = new Set(
+    [
+        'arcade-art.js',
+        'arcade.css',
+        'arcade.js',
+        'armory-audio.js',
+        'armory-effects.js',
+        'armory-render.js',
+        'armory-settings.js',
+        'armory.bin',
+        'armory.js',
+        'armory.webp',
+        'arms-basecolor.webp',
+        'arms-normal.webp',
+        'bazaar.webp',
+        'bot-combat.js',
+        'bot-goals.js',
+        'bot-navigation.js',
+        'bot-senses.js',
+        'bots.js',
+        'couriers.webp',
+        'deathmatch.css',
+        'deathmatch.js',
+        'districts.js',
+        'facades.webp',
+        'fresco.js',
+        'ground-gear.js',
+        'impact-surfaces.js',
+        'limestone-normal.webp',
+        'limestone.webp',
+        'market-art.js',
+        'market-light.js',
+        'market-physics.js',
+        'market-props.bin',
+        'market-props.js',
+        'market-renderer.js',
+        'match-ui.js',
+        'metal-color.webp',
+        'metal-normalgl.webp',
+        'metal-roughness.webp',
+        'models.js',
+        'panorama.webp',
+        'patina-normal.webp',
+        'patina.webp',
+        'paving.webp',
+        'powder.webp',
+        'relics.webp',
+        'rig-bloom.bin',
+        'rig-cicada.bin',
+        'rig-eclipse.bin',
+        'rig-engine.js',
+        'rig-finch.bin',
+        'rig-firefly.bin',
+        'rig-gale.bin',
+        'rig-kestrel.bin',
+        'rig-loader.bin',
+        'rig-needle.bin',
+        'rig-ox.bin',
+        'rig-sights.bin',
+        'rig-sundial.bin',
+        'rig-vesper.bin',
+        'sett-normal.webp',
+        'sett.webp',
+        'solstice-controls.js',
+        'solstice.css',
+        'solstice.js',
+        'solstice.svg',
+        'sound-cues.js',
+        'spawn-points.js',
+        'squads.js',
+        'sunmarket.js',
+        'sunset.webp',
+        'timber-normal.webp',
+        'timber.webp',
+        'tinyqueue.js',
+        'weapon-audio.bin',
+        'weapon-rigs.js',
+        'weapons.js',
+        'world-weapons.js',
+        'arcade.html',
+        'solstice.html'
+    ]
+);
 
 function key(password) {
     return createHash('sha256').update('office-session:' + password).digest();
@@ -37,12 +122,12 @@ export function validSession(request, password, now = Date.now()) {
     return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-function gatePage(status) {
+function gatePage(status, game = false) {
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Office</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c0d;color:#ecebe8;font:15px/1.5 Inter,system-ui,sans-serif}
 p{margin:0 0 1.2rem;color:#c9c6c0}a{color:#0c0c0d;background:#ecebe8;padding:.7rem 1.25rem;text-decoration:none;font-size:.82rem}</style></head>
-<body><main><p>The office is private while it is in development.</p><a href="/">Back to site</a></main></body></html>`;
+<body><main><p>The ${game ? 'arcade' : 'office'} is private while it is in development.</p><a href="/">Back to site</a></main></body></html>`;
     return new Response(html, { status, headers: { 'Content-Type': types.html, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 }
 
@@ -65,8 +150,9 @@ export async function POST(request) {
 export async function GET(request) {
     const url = new URL(request.url);
     const path = (url.searchParams.get('path') || 'office.html').replace(/^\/+/, '');
-    if (!validSession(request, ownerPassword())) return path === 'office.html' || path === 'office/' ? gatePage(403) : new Response(null, { status: 403 });
-    if (path.includes('..') || !servable.test(path)) return new Response(null, { status: 404 });
+    if (!validSession(request, ownerPassword())) return path.endsWith('.html') || path === 'office/' ? gatePage(403, games.has(path))
+        : new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    if (path.includes('..') || (!servable.test(path) && !games.has(path))) return new Response(null, { status: 404 });
     let body;
     try {
         body = await readFile(new URL(path, root));
@@ -77,8 +163,7 @@ export async function GET(request) {
     return new Response(body, {
         headers: {
             'Content-Type': types[ext] || 'application/octet-stream',
-            // Private: browsers may cache, shared caches and CDNs may not.
-            'Cache-Control': ext === 'html' ? 'private, no-cache' : 'private, max-age=3600',
+            'Cache-Control': 'private, no-store',
             'X-Robots-Tag': 'noindex',
             'X-Content-Type-Options': 'nosniff',
         },

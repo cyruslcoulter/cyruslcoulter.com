@@ -45,6 +45,11 @@ export class LightingRig {
         sun.target.position.set(0, 1.0, 0);
         this.group.add(sun, sun.target);
         this.sun = sun;
+        this.sky = new THREE.HemisphereLight(0xc5dbff,0x928577,.4);
+        this.group.add(this.sky);
+        this.addCircuit('skylight',[this.sky]);
+        sun.layers.enable(1);
+        this.sky.layers.enable(1);
         this.sunDirection = new THREE.Vector3();
         this.setSunDirection(new THREE.Vector3(0.66, 0.42, -0.62));
         this.addCircuit('sun', [sun]);
@@ -98,17 +103,36 @@ export class LightingRig {
             lenses.push(lens);
         });
         this.addCircuit('downlights', downs, lenses);
+        for (const light of [sun,...downs]) {
+            light.shadow.autoUpdate = false;
+            light.shadow.needsUpdate = true;
+        }
+        this.lastShadow = new THREE.Vector3();
     }
 
-    /** Daylight level 0..1 and sun elevation (sin) for colour/intensity (Phase 3 hook). */
-    setDaylight(day, elevation) {
-        const c = this.circuits.get('sun');
-        const k = day * Math.min(1, elevation / 0.25 + 0.15);
-        c.design[0] = 5.5;
-        this.sun.intensity = 5.5 * k * c.level;
-        this.sun.visible = k > 0.001;
-        const warm = Math.max(0, 1 - elevation / 0.35);
-        this.sun.color.copy(kelvin(5600 - 2400 * warm));
+    setDaylight(s, elevation, transmission) {
+        const f = THREE.MathUtils.smoothstep;
+        const k = 5.65*f(elevation,-.018,.235)*s.sun*transmission*s.light;
+        const moon = s.night >= .999 ? .035*s.sun : 0;
+        const sun = this.circuits.get('sun'), sky = this.circuits.get('skylight');
+        sun.design[0] = k+moon;
+        this.sun.intensity = sun.level*sun.design[0];
+        this.sun.color.copy(kelvin(s.night > .9 ? 8300 : 3200+2480*f(elevation,0,.4)));
+        this.sun.shadow.radius = 2+4*s.cloud;
+        if (this.lastShadow.distanceToSquared(this.sunDirection) > .000001) {
+            this.lastShadow.copy(this.sunDirection);
+            this.sun.shadow.needsUpdate = true;
+        }
+        this.sky.color.copy(kelvin(6800+2000*s.cloud+1700*s.night));
+        sky.design[0] = s.energy*(.59+.52*s.cloud)+.078+s.flash*.52;
+        this.sky.intensity = sky.level*sky.design[0];
+        // Each circuit retains its own user level across changes in daylight.
+        for (const name of ['cove','downlights']) {
+            const c = this.circuits.get(name);
+            const gain = c.level*(1-.56*s.energy);
+            c.lights.forEach((l,i) => { l.intensity = c.design[i]*gain; });
+            if (name === 'cove') this.stripMaterial.color.copy(this.warm).multiplyScalar(4*gain);
+        }
     }
 
     setSunDirection(dir) {
