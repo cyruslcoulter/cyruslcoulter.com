@@ -43,7 +43,7 @@ function preset(i){
 const V=(...a)=>new THREE.Vector3(...a);
 export class StudioLights{
     constructor(rig){
-        this.rig=rig;this.time=0;this.custom={};this.config=preset(1);
+        this.day={value:1};this.rig=rig;this.time=0;this.custom={};this.config=preset(1);
         try{
             const data=JSON.parse(localStorage.getItem(key));
             if(data?.config?.zones?.length===9){this.custom=data.custom||{};this.config=data.config;}
@@ -70,7 +70,6 @@ export class StudioLights{
             circuit.level=circuit.target=level;
             return {...z,level,fx:c.mono?0:z.fx,a:lch(c.mono?c.shared:z.hex),b:lch(z.end)};
         });
-        this.age=1;
         if(save)try{localStorage.setItem(key,JSON.stringify({config:c,custom:this.custom}));}catch{}
     }
     level(i,v){
@@ -105,7 +104,7 @@ export class StudioLights{
     }
     update(dt,displays,energy){
         if(!this.s)return;
-        this.time+=dt; this.age+=dt;
+        this.day.value=energy;this.time+=dt; this.age+=dt;
         const colors=this.linear;
         this.tones.forEach((z,i)=>sample(z,this.time,.24,colors[i]).multiplyScalar(z.level));
         if(this.age>=.5){
@@ -116,17 +115,31 @@ export class StudioLights{
         this.bounce.lerp(this.estimate,1-Math.exp(-dt/.4));
         const [cove,desk,tv,hall]=this.lights;
         add(cove.color.copy(colors[0]),colors[1],.5);
+        add(cove.color,sky,.31*energy);
         desk.color.copy(colors[2]).add(colors[3]);
         tv.color.copy(colors[4]);add(hall.color.copy(colors[6]),warm,.32);
-        const ambient=displays.averageColor();
+        // Sample content only after an image or application changes.
+        if(this.image!==displays.wallpaper.texture||!this.ambient){
+            this.image=displays.wallpaper.texture;
+            this.ambient=displays.averageColor();
+        }
+        const ambient=this.ambient;
         const power=d=>d.texture?d.level*d.brightness*d.gain:0;
-        add(desk.color,ambient,.08*this.s.panels.reduce((a,d)=>a+power(d),0));
-        add(tv.color,ambient,.4*power(this.s.wall.display));
-        [cove,desk,tv,hall].forEach((l,i)=>l.intensity=this.s.group.visible?[2.8,1.32,1.35,2][i]*(1-.36*energy):0);
+        for(const d of this.s.panels)add(desk.color,d.app?softWhite:ambient,.08*power(d));
+        const screen=this.s.wall.display;
+        add(tv.color,screen.app?softWhite:ambient,.4*power(screen));
+        [cove,desk,tv,hall].forEach((l,i)=>l.intensity=this.s.group.visible?[4.3,1.32,1.35,3.4][i]*(1-.36*energy):0);
         updateKeypadLeds(this.pad,id=>this.rig.level(id));
-        if(this.s.group.visible||!this.s.ready)this.paths(this.tones,this.time);
+        if(this.s.group.visible||!this.s.ready){
+            if(this.last!==this.tones||this.tones.some(z=>z.level&&z.fx)){
+                this.paths(this.tones,this.time);
+                this.last=this.tones;
+            }
+        }
     }
 }
+const softWhite=new THREE.Color(0x716d62);
+const sky=new THREE.Color(0xd9ecff);
 const warm=new THREE.Color(white(2850));
 function add(o,c,k){o.r+=k*c.r;o.g+=k*c.g;o.b+=k*c.b;return o;}
 
@@ -183,7 +196,7 @@ function buildStrips(s,m){
             if(!z.level||!k){attr.setXYZ(j,0,0,0);return;}
             const c=sample(z,t,u/totals[i],value);
             const v=z.level*k;
-            const intensity=v+.15*Math.max(0,v-1);
+            const intensity=v+(s.bloom?.15:0)*Math.max(0,v-1);
             attr.setXYZ(j,c.r*intensity,c.g*intensity,c.b*intensity);
         });
         attr.needsUpdate=true;
@@ -192,21 +205,41 @@ function buildStrips(s,m){
 
 // Local diffuse estimate avoids lighting the original office through solid walls.
 export function patchBounce(m,lights){
-    for(const a of [m.board,m.floor,m.walnut,m.walnutDesk,m.base,m.rug,m.ceramic,m.plastic,m.tray,m.aluDark]){
+    for(const a of [m.board,m.floor,m.walnut,m.walnutDesk,m.base,m.rug,m.ceramic,m.plastic,m.tray,m.aluDark,m.rotor,m.brushed,m.powder,m.fins,m.pcb,m.metal,m.rubber]){
         const previous=a.onBeforeCompile;
         a.customProgramCacheKey=()=>a===m.board?'seams-bounce':'studio-bounce';
         a.onBeforeCompile=(s,r)=>{
             previous.call(a,s,r);
+            s.uniforms.studioDay=lights.day;
             s.uniforms.studioBounce={value:lights.bounce};
             s.uniforms.emitters={value:lights.linear};
-            s.fragmentShader='uniform vec3 studioBounce,emitters[9];\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+            s.fragmentShader='uniform float studioDay; uniform vec3 studioBounce,emitters[9];\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
             vec3 p=vBoxWorld;
             vec3 spill=studioBounce+emitters[0]*exp(-abs(2.97-p.y)*5.)*1.5
                 +emitters[5]*exp(-abs(p.y-.1)*4.)*.7
                 +emitters[7]*exp(-length((p-vec3(-8.85,.43,-.7))*vec3(3.,1.3,3.)))*4.
                 +emitters[2]*exp(-length((p-vec3(-7.3,.55,4.23))*vec3(.8,2.,2.)))
                 +emitters[8]*exp(-12.*distance(p,vec3(-8.56,1.17,4.24)))*5.;
-            outgoingLight+=spill*diffuseColor.rgb;
+            float vertical=1.-abs((vec4(normal,0.)*viewMatrix).xyz.y);
+            vec3 windowLight=vec3(.76,.86,1.)*studioDay*(.21+.21*vertical);
+            outgoingLight+=(spill+windowLight)*diffuseColor.rgb;
+            // Broad and narrow contact layers, retained on tiers without GTAO.
+            if(p.y<.017){
+                vec2 q=p.xz;
+                float fig=length(q-vec2(-8.85,-.70));
+                float feet=length(abs(q-vec2(-7.30,4.45))-vec2(1.38,.30));
+                float chair=length(q-vec2(-7.45,3.60));
+                float edge=min(min(abs(p.x+9.30),abs(p.x+4.50)),abs(p.z-4.85));
+                float desk=length(max(vec2(0.),abs(q-vec2(-7.30,4.45))-vec2(1.32,.25)));
+                outgoingLight*=1.-.55*exp(-max(0.,fig-.155)*17.)-.52*exp(-feet*22.)-.20*exp(-chair*4.)
+                    -.29*exp(-edge*14.)-.25*exp(-desk*4.);
+            }
+            if(abs(p.y-.74)<.001){
+                vec2 q=p.xz;
+                float tower=length(max(vec2(0.),abs(q-vec2(-8.56,4.233))-vec2(.225,.115)));
+                float speaker=length(vec2(min(abs(q.x+6.27),abs(q.x+8.58)),q.y-4.551));
+                outgoingLight*=1.-.53*exp(-tower*36.)-.52*exp(-speaker*26.);
+            }
             #include <opaque_fragment>`);
         };
     }

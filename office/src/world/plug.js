@@ -31,6 +31,7 @@ export class Plug {
         this.p=p;
         Object.assign(this.leaf,this.pose(p));
         this.panel.position.set(this.leaf.minX+.03,0,this.leaf.minZ+.55);
+        if(this.hangers)this.hangers.position.x=-4.55-this.panel.position.x;
         this.panel.updateMatrixWorld(true);
         this.where.copy(this.panel.position); this.where.y=1.45;
         this.phase=p===1?'open':p===0?'closed':this.target?'opening':'closing';

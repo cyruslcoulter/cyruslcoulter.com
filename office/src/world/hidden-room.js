@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STUDIO, HALL, ROOM } from '../config.js';
+import { STUDIO, HALL } from '../config.js';
 import { StaticBuilder } from './builder.js';
 import { buildHall,buildStudio } from './suite.js';
 import { Plug } from './plug.js';
@@ -59,6 +59,11 @@ export class HiddenRoom {
         this.hall.add(second);
         this.second=new Plug(second,-4.47,-1,colliders,sfx);
         this.plug=this.first.plug;
+        // Flush return at the strike. This remains touchable from Office 1
+        // after the original walnut face has disappeared into its pocket.
+        this.returnPad=new THREE.Mesh(new THREE.BoxGeometry(.004,.38,.09),m.walnut);
+        this.returnPad.position.set(-2.679,1.26,-.009);
+        this.returnPad.visible=false;arch.group.add(this.returnPad);
         // Keep the existing games host and interaction on the side return.
         this.tv=tv.clone(true);
         this.tv.scale.setScalar(.46); this.tv.rotation.set(0,0,0);
@@ -69,10 +74,10 @@ export class HiddenRoom {
         this.display.app='games';
         this.group.visible=false;
     }
-    build(m) {
+    build(m,hall) {
         this.room=buildStudio(m);
         this.studio.add(this.room);
-        this.hall.add(buildHall(m));
+        this.hall.add(buildHall(hall));
         const slab=new StaticBuilder('Sliding walnut');
         slab.box([-.03,.008,-.55],[.03,2.208,.55],m.walnut,{grainAxis:1,radius:.001});
         this.second.panel.add(slab.build());
@@ -89,9 +94,16 @@ export class HiddenRoom {
         }
         for (const [x,z] of [[-2.72,-.1],[-4.47,1.3]])
             frame.box([x-.014,0,z-.11],[x+.014,3,z+.11],m.board);
+        // Set the stations into the flared returns so they can be seen
+        // and reached while standing within the 1.2 m passage.
+        frame.box([-4.49,-.04,-.215],[-2.701,0,0],hall.floor);
+        frame.box([-4.49,-.04,1.2],[-2.701,0,1.414],hall.floor);
+        frame.box([-4.49,0,-.01],[-4.425,2.22,.03],hall.base);
+        frame.box([-4.49,0,1.17],[-4.425,2.22,1.415],hall.base);
+        frame.box([-2.78,0,-.21],[-2.728,2.22,.03],hall.base);
         this.hall.add(frame.build());
-        station(m,this.first,this.hall,-2.742,-.1,-1,'hall-office');
-        station(m,this.second,this.hall,-4.449,1.30,1,'hall-studio');
+        station(m,this.first,this.hall,-2.785,-.10,-1,'hall-office');
+        station(m,this.second,this.hall,-4.42,1.30,1,'hall-studio');
         station(m,this.second,this.studio,-4.507,1.30,-1,'studio-hall');
     }
     bind(interactions) {
@@ -104,11 +116,12 @@ export class HiddenRoom {
     operate(){if(!this.ready)return false; this.discovered=true; return this.first.operate();}
     setOpen(open){this.first.setOpen(open);this.discovered||=open;}
     update(dt,p) {
+        this.sfx?.space?.(p,this.first.p,this.second.p);
         this.first.update(dt,p); this.second.update(dt,p);
+        this.returnPad.visible=this.ready&&this.first.p>.2;
         const inHall=p.x<-2.68 && p.x>-4.53, inStudio=p.x<=-4.5;
         this.group.visible=this.ready && (inHall || inStudio || this.first.p>0 || this.second.p>0);
         this.studio.visible=this.group.visible && (inStudio || this.first.p>0 || this.second.p>0);
-        this.sfx?.space?.(p,this.first.p,this.second.p);
     }
-    dispose(){ this.first.stop();this.second.stop(); }
+    dispose(){ this.releaseScreens?.();this.first.stop();this.second.stop(); }
 }

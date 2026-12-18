@@ -28,7 +28,7 @@ async function open(t, options = {}) {
         if (url.pathname === '/api/layout') return route.fulfill({ json: options.layout || {} });
         if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
         const file = normalize(url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
-        if (file.startsWith('..') || !/\.(js|css|html|png|webp|glb|json)$/.test(file)) return route.abort();
+        if (file.startsWith('..') || !/\.(js|css|html|png|webp|glb|json|ktx2|wasm)$/.test(file)) return route.abort();
         await route.fulfill({ path: join(root, file) });
     });
     return { page, failures, requests, writes, context };
@@ -45,7 +45,10 @@ test('the server gate refuses every office file without the owner session', asyn
     process.env.LAYOUT_ADMIN_PASSWORD = 'p'.repeat(40);
     const gate = await import('../api/office.mjs');
     const get = (path, cookie) => gate.GET(new Request('https://x/api/office?path=' + path, { headers: cookie ? { cookie } : {} }));
-    for (const path of ['arcade.html','solstice.html','solstice.js','market-renderer.js','weapon-audio.bin','office.html', 'office/build/office.js', 'office/assets/models/desk_set.glb', 'office/assets/textures/textures.json']) {
+    const wing=['office/build/basis_transcoder.js','office/build/basis_transcoder.wasm',
+        ...['desk','pc','fig','rail','hangers'].map(k=>'office/assets/models/studio_'+k+'.glb'),
+        ...['coat','stipple','tray'].map(k=>'office/assets/textures/studio_'+k+'.ktx2')];
+    for (const path of [...wing,'arcade.html','solstice.html','solstice.js','market-renderer.js','weapon-audio.bin','office.html', 'office/build/office.js', 'office/assets/models/desk_set.glb', 'office/assets/textures/textures.json']) {
         assert.equal((await get(path)).status, 403, path);
         assert.equal((await get(path, 'office_session=9999999999.forged')).status, 403, path);
     }
@@ -58,7 +61,7 @@ test('the server gate refuses every office file without the owner session', asyn
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
     const session = cookie.split(';')[0];
-    for (const page of ['office.html','solstice.html','arcade.html','solstice.js','weapon-audio.bin']) {
+    for (const page of [...wing,'office.html','solstice.html','arcade.html','solstice.js','weapon-audio.bin']) {
         const r = await get(page,session);
         assert.equal(r.status,200,page);
         assert.match(r.headers.get('cache-control'), /private, no-store/);
@@ -83,7 +86,9 @@ test('the homepage never requests office resources', async (t) => {
 test('desktop office loads, keeps the walker inside the room and clear of furniture', { timeout: 600000 }, async (t) => {
     const { page, failures } = await open(t);
     await page.goto(origin + '/office.html?quality=low&seed=721&weather=clear&time=day');
-    await page.waitForFunction(() => window.__office && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
+    await page.waitForFunction(()=>window.__office,null,{timeout:420000});
+    await page.evaluate(()=>__office.state.qaFrozen=true);
+    await page.waitForFunction(() => window.__office?.hiddenRoom.ready && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
     assert.equal(await page.evaluate(()=>__office.environment.audio.ctx === undefined),true);
     const settings = await page.evaluate(async () => {
         const o=__office, env=o.environment, audio=env.audio;
@@ -158,9 +163,50 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
     assert.ok(result.worst < 1e-3, 'penetration ' + result.worst);
     assert.ok(Math.abs(result.speed - 1.35) < 0.02, 'speed ' + result.speed);
     assert.ok(Math.abs(result.eye - 1.64) < 0.01);
-    assert.deepEqual(result.displays.sort(), ['monitor-left', 'monitor-right', 'vestibule', 'wall']);
+    assert.deepEqual(result.displays.sort(), ['monitor-1','monitor-2','monitor-3','monitor-4','monitor-left', 'monitor-right', 'vestibule', 'wall','wall-2']);
     // Spawn is just inside the entrance, facing into the room.
     assert.ok(result.spawn[1] > 1.5 && result.spawn[0] < -1.5);
+    const suite=await page.evaluate(()=>{
+        const {hiddenRoom:s,controls,interactions,camera,scene,screenMode}=__office;
+        const aim=(x,z,point)=>{
+            controls.position.set(x,0,z);
+            controls.resolve();
+            s.update(0,controls.position);
+            camera.position.set(controls.position.x,1.64,controls.position.z);
+            camera.lookAt(point);
+            camera.updateMatrixWorld(true);
+            scene.updateMatrixWorld(true);
+            interactions.update(1,true);
+            return interactions.current?.id;
+        };
+        const positions={'hall-office':[-3.15,.44],'hall-studio':[-4.03,.6],'studio-hall':[-5.15,1.29]};
+        const switches=[];
+        for(const door of [s.first,s.second])for(const button of door.buttons){
+            for(let step=0;step<2;step++){
+                const target=aim(...positions[button.id],button.group.position);
+                interactions.activate();
+                s.update(3,controls.position);
+                switches.push([target,door.phase]);
+            }
+        }
+        const primary=s.panels[2];
+        const id=aim(-7.95,3.13,primary.mesh.position);
+        interactions.activate();
+        screenMode.update(1);
+        const active=[id,screenMode.ready,primary.app];
+        const apps=['website','displays','lighting','environment','audio','system'];
+        const rendered=apps.map(name=>{
+            s.computer.launch(name);
+            s.computer.update(0,true);
+            return s.computer.screen.regions.length>7;
+        });
+        screenMode.exit(false);
+        screenMode.update(1);
+        return {switches,active,rendered,exit:!primary.app&&!screenMode.using};
+    });
+    assert.deepEqual(suite.switches,['hall-office','hall-studio','studio-hall'].flatMap(id=>[[id,'open'],[id,'closed']]));
+    assert.deepEqual(suite.active,['computer-2',true,'computer']);
+    assert.ok(suite.rendered.every(Boolean)&&suite.exit);
     // The metropolis is built, and leaving the office releases its GPU geometry.
     const city = await page.evaluate(() => {
         const o = window.__office;
@@ -184,7 +230,9 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         tiles: [{ id: 'a', title: 'About', content: 'Hello', w: 2, h: 1 }, { id: 'h', title: 'Hidden', content: 'x', w: 1, h: 1, hidden: true }] };
     const { page, failures, writes, requests } = await open(t, { layout });
     await page.goto(origin + '/office.html?quality=low&seed=99&weather=clear&time=day');
-    await page.waitForFunction(() => window.__office && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
+    await page.waitForFunction(()=>window.__office,null,{timeout:420000});
+    await page.evaluate(()=>__office.state.qaFrozen=true);
+    await page.waitForFunction(() => window.__office?.hiddenRoom.ready && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
     const r = await page.evaluate(async () => {
         const o = __office, out = {};
         const look = (x, z, yaw, pitch) => {

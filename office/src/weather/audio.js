@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { RUG } from '../config.js';
+import { RUG,STUDIO } from '../config.js';
 
 export function onRug(x,z) {
+    const [cx,cz,w,d]=STUDIO.rug;
+    if(Math.abs(x-cx)<w/2&&Math.abs(z-cz)<d/2)return true;
     return Math.abs(x-RUG.centre[0]) <= RUG.width/2 && Math.abs(z-RUG.centre[1]) <= RUG.depth/2;
 }
 

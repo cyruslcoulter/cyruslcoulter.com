@@ -120,7 +120,7 @@ export function buildHall(m) {
     // Recess each end for the latch-side buttons and the first leaf's pocket.
     for(const z of [0,1.2]){
         const side=z===0?-1:1;
-        const start=side===1?-4.29:-4.5, end=side===1?-2.85:-2.9;
+        const start=side===1?-4.075:-4.5, end=side===1?-2.85:-3.135;
         b.box([start,0,z-.008],[end,3,z+.008],m.board);
         b.box([start,.005,z-.013],[end,.105,z+.013],m.base);
         const x=side===1?start:end;

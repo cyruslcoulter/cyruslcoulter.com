@@ -29,11 +29,12 @@ export class CityCopy extends Pass {
 
 const maxDrops = 11000;
 const { northPanels, eastPanels, headHeight, sillHeight } = GLAZING;
-const panels = northPanels + eastPanels;
+const original = northPanels + eastPanels;
+const panels = original+4;
 const height = ROOM.height-headHeight-sillHeight;
-const width = i => i<northPanels ? (ROOM.maxX-ROOM.minX)/northPanels : (ROOM.maxZ-ROOM.minZ)/eastPanels;
-const wind = (s,i) => i<northPanels ? s.wx : s.wz;
-const facing = (s,i) => i<northPanels ? s.wz : -s.wx;
+const width = i => i>=original?1.2:i<northPanels ? (ROOM.maxX-ROOM.minX)/northPanels : (ROOM.maxZ-ROOM.minZ)/eastPanels;
+const wind = (s,i) => i<northPanels||i>=original ? s.wx : s.wz;
+const facing = (s,i) => i<northPanels||i>=original ? s.wz : -s.wx;
 const flow = (d,y) => y*d.slope+.0021*Math.sin(35*y+d.phase)+.0011*Math.cos(83*y+d.phase);
 
 // Exterior beads and rivulets in physical panel coordinates, in metres. Large
@@ -58,13 +59,14 @@ export class WindowWater {
                 float line(float y) { return y*aPath.y+.0021*sin(35.*y+aPath.z)+.0011*cos(83.*y+aPath.z); }
                 void main() {
                     float r = aDrop.z, trail = aPath.x, y = aDrop.y;
-                    bool east = aDrop.w >= ${northPanels}.;
+                    bool studio = aDrop.w >= ${original}.;
+                    bool east = !studio && aDrop.w >= ${northPanels}.;
                     float x = aDrop.x+line(y);
                     vec2 size = vec2(2.*r,2.6*r+trail);
                     if (trail > .0) size.x += .014+2.*abs(trail*aPath.y);
                     vLocal = position.xy*size+vec2(0.,trail*.5);
                     vec2 p = vec2(x,y)+vLocal;
-                    vec3 world = east ? vec3(${ROOM.maxX+.009},p.y,p.x) : vec3(p.x,p.y,${ROOM.minZ-.009});
+                    vec3 world = studio?vec3(p.x,p.y,-1.159):east ? vec3(${ROOM.maxX+.009},p.y,p.x) : vec3(p.x,p.y,${ROOM.minZ-.009});
                     vPath = aPath;
                     vShape = vec4(r,y,line(y),east?1.:0.);
                     gl_Position = projectionMatrix*viewMatrix*vec4(world,1.);
@@ -107,7 +109,7 @@ export class WindowWater {
     spawn(s,i,warm) {
         const r = this.rand;
         const w = width(i), x0 = i<northPanels ? ROOM.minX : ROOM.minZ;
-        const start = x0+(i<northPanels ? i : i-northPanels)*w;
+        const start = i>=original?-9.3+(i-original)*1.2:x0+(i<northPanels ? i : i-northPanels)*w;
         const x = start+.052+(w-.104)*r();
         const y = sillHeight+.02+(height-.04)*r();
         const radius = .00145+.0052*r()**3;

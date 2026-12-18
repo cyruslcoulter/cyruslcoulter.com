@@ -41,11 +41,11 @@ export class LightingRig {
         sun.castShadow = true;
         sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
         const cam = sun.shadow.camera;
-        cam.left = -4.6; cam.right = 4.6; cam.top = 4.6; cam.bottom = -4.6; cam.near = 1; cam.far = 40;
+        cam.left = -8.25; cam.right = 8.25; cam.top = 8.25; cam.bottom = -8.25; cam.near = 1; cam.far = 40;
         sun.shadow.bias = -0.00025;
         sun.shadow.normalBias = 0.02;
         sun.shadow.radius = 3;
-        sun.target.position.set(0, 1.0, 0);
+        sun.target.position.set(-3.3,1,1.22);
         this.group.add(sun, sun.target);
         this.sun = sun;
         this.sky = new THREE.HemisphereLight(0xc5dbff,0x928577,.4);

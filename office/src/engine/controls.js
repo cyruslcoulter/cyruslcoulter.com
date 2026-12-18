@@ -133,7 +133,10 @@ export class FirstPersonController {
     resolve() {
         const r = PLAYER.radius;
         const p = this.position;
-        for (let iter = 0; iter < 4; iter++) {
+        // Tight corners may need more than four alternating projections.
+        // Terminate at convergence to keep the open floor inexpensive.
+        for (let iter = 0; iter < 48; iter++) {
+            const beforeX=p.x,beforeZ=p.z;
             for (const b of this.colliders.boxes) {
                 const cx = THREE.MathUtils.clamp(p.x, b.minX, b.maxX);
                 const cz = THREE.MathUtils.clamp(p.z, b.minZ, b.maxZ);
@@ -173,6 +176,7 @@ export class FirstPersonController {
             const b = this.colliders.bounds;
             p.x = THREE.MathUtils.clamp(p.x, b.minX + r, b.maxX - r);
             p.z = THREE.MathUtils.clamp(p.z, b.minZ + r, b.maxZ - r);
+            if(Math.abs(p.x-beforeX)+Math.abs(p.z-beforeZ)<1e-8)break;
         }
     }
 

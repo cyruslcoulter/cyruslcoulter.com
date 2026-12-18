@@ -122,6 +122,7 @@ export class Wallpaper {
             if (!this.texture) this.setTexture(solidTexture('#0a0a0a'));
             return false;
         }
+        const layoutChanged=JSON.stringify(layout)!==JSON.stringify(this.layout);
         this.layout = layout;
         const photo = layout.backgrounds?.[0];
         const src = photo ? (photo.assetId ? `/api/layout?background=${encodeURIComponent(photo.assetId)}` : photo.dataUrl) : null;
@@ -134,7 +135,7 @@ export class Wallpaper {
             const image = src ? await loadImage(src) : null;
             this.setTexture(image ? imageTexture(image) : solidTexture('#0a0a0a'));
         }
-        if (changed) for (const fn of this.listeners) fn(this);
+        if (changed||layoutChanged) for (const fn of this.listeners) fn(this);
         this.emitLayout?.(layout);
         return changed;
     }

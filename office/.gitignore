@@ -1,2 +1,3 @@
 node_modules
 assets/models/raw/
+tools/__pycache__/

@@ -24,4 +24,3 @@ for a,b,w,h in [(0,102,220,10),(194,274,19,166),(182,340,32,67),(67,338,68,62),(
     radius=np.hypot(np.maximum(0,abs(x-a)-w),np.maximum(0,abs(y-b)-h))
     ao*=1-.63*np.exp(-radius/17)
 export('tray',ao,.51+rng.normal(0,.011,x.shape),np.zeros_like(ao))
-

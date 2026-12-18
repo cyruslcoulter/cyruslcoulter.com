@@ -163,8 +163,8 @@ export class Environment {
     adapt(dt,reset=false) {
         const {camera,office,state:s} = this, p = camera.position;
         const v = camera.getWorldDirection(this.forward);
-        const width = Math.max(.55,Math.min(ROOM.maxX-p.x,p.z-ROOM.minZ));
-        const glass = THREE.MathUtils.smoothstep(Math.max(v.x,-v.z),-.42,.86)
+        const width = Math.max(.55,p.x<-4.48?p.z+1.15:Math.min(ROOM.maxX-p.x,p.z-ROOM.minZ));
+        const glass = THREE.MathUtils.smoothstep(p.x<-4.48?-v.z:Math.max(v.x,-v.z),-.42,.86)
             * (1-THREE.MathUtils.smoothstep(Math.abs(v.y),.27,Math.min(1,.65+1/width)));
         const target = 1.12+.21*s.night+.13*(1-s.diffuse)-.39*s.energy*glass;
         const r = office.renderer;

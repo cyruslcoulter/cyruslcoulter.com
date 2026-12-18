@@ -74,3 +74,30 @@ Record each scan's asset page URL here if that happens.
 - Considered [Takram's volumetric clouds](https://github.com/takram-design-engineering/three-geospatial/tree/main/packages/clouds). The office uses local coordinates and two depth ranges. The layered approach shares the existing renderer and avoids a geospatial pipeline and a full-screen march.
 - Reviewed [Codrops RainEffect](https://github.com/codrops/RainEffect). These drops are original instanced geometry on the two office walls. No Codrops code, textures or audio are distributed.
 - All environmental audio is synthesized at runtime with [Web Audio](https://developer.mozilla.org/en-US/docs/Web/API/PannerNode). No recordings, third-party audio libraries, music or external asset requests were added.
+
+## Office 2
+
+The owner supplied a floor plan and two interior PC photographs. They informed placement
+and proportions only. The photos and plan are excluded from the build and repository.
+All five new GLBs come from the project's `tools/studio.py` Blender geometry, processed
+with gltfpack. Product names and simplified markings identify the equipment shown.
+
+| Runtime asset | Source |
+| --- | --- |
+| `studio_desk.glb` | Project-designed walnut desk, generic 27-inch bezels, dual gas arms, peripherals, stand, speakers and wiring |
+| `studio_pc.glb` | Original geometry based on the owner photos and listed components. No downloaded CAD or logos |
+| `studio_fig.glb` | Seeded branches, violin-shaped leaf meshes with vein geometry, planter and pebbles |
+| `studio_rail.glb`, `studio_hangers.glb` | Original rollers, rail, dampers, plates and fastening hardware |
+| `studio_stipple.ktx2`, `studio_coat.ktx2`, `studio_tray.ktx2` | Project `tools/studio_maps.py`, seeded height field, coating ORM and projected tray occlusion bake. Basis Universal UASTC with full mip chains |
+| `basis_transcoder.js`, `basis_transcoder.wasm` | [Binomial Basis Universal](https://github.com/BinomialLLC/basis_universal) from three 0.187.0 examples, Apache 2.0. See `build/basis-LICENSE.txt` |
+| Other visible materials and sounds | Existing Office 1 PBR sets, chair, TV and site wallpaper system. Procedural glass, gypsum, contact falloff, LED paths, color controls, Web Audio carriage and early reflections are project code |
+
+Product references used for sizing or appearance include the [Phanteks XT Pro](https://phanteks.com/product/xt-pro-black/),
+[Shadow Wings 2](https://www.bequiet.com/en/lp/shadowwings2),
+[Peerless Assassin 120 SE](https://www.thermalright.com/product/peerless-assassin-120-se/),
+[MSI Ventus 3X](https://www.msi.com/Graphics-Card/GeForce-RTX-4070-Ti-SUPER-16G-VENTUS-3X/Specification),
+[Keychron K5 QMK](https://www.keychron.com/collections/mechanical-keyboards/products/keychron-k5-qmk-wireless-mechanical-keyboard-version-2),
+[HyperX Pulsefire Haste](https://supportcenter.hyperx.com/eu_ES/articles/pulsefire-haste/hyperx-pulsefire-haste-specifications/68d6917a7579af534d677480),
+[Creative Pebble](https://en.creative.com/p/speakers/creative-pebble) and
+[Meta Quest 3](https://www.meta.com/quest/quest-3/). Dimensions for obscured details
+and accessories use the owner scale references or visual estimates.

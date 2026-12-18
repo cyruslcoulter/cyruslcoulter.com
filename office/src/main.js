@@ -1,3 +1,6 @@
+import { Metrics } from './engine/metrics.js';
+import { streamSuite } from './world/stream.js';
+import { StudioLights } from './world/studio-lighting.js';
 import * as THREE from 'three';
 import { OfficeRenderer } from './engine/renderer.js';
 import { Assets, disposeTree } from './engine/assets.js';
@@ -109,6 +112,7 @@ export async function startOffice(root, { onLeave } = {}) {
     // Phase 4: concealed door, vestibule and the lighting keypad.
     const hiddenRoom = new HiddenRoom({ m, arch, colliders: arch.colliders, lighting, sfx, tv: furnishings.tv, displays });
     scene.add(hiddenRoom.group);
+    hiddenRoom.lights=lighting.studio=new StudioLights(lighting);
     const keypad = buildKeypad(m);
     scene.add(keypad);
     const environment = new Environment({ office,scene,camera,city,exterior,lighting,displays,
@@ -175,7 +179,7 @@ export async function startOffice(root, { onLeave } = {}) {
                     ['Frame rate', `${state.fps.toFixed(0)} fps`], ['Quality', office.qualityName],
                     ['Draw calls', String(i.calls)], ['Triangles', `${(i.triangles / 1000).toFixed(0)}k`],
                     ['Viewport', `${canvas.width} × ${canvas.height}`], ['Graphics API', 'WebGL 2'],
-                    ['Owner session', 'Active'], ['Build', 'Office · phase 4'],
+                    ['Owner session', 'Active'], ['Build', 'Offices 1 + 2'],
                 ];
             },
         },
@@ -198,7 +202,7 @@ export async function startOffice(root, { onLeave } = {}) {
     const interactions = new InteractionSystem(camera, [arch.group, furnishings.group, hiddenRoom.group, keypad], ui);
     // Concealed door: no prompt from the office until the owner has found the latch.
     const door = interactions.add({
-        id: 'concealed-door', objects: [arch.concealedDoor], distance: 1.7, silent: true,
+        id: 'concealed-door', objects: [arch.concealedDoor,hiddenRoom.returnPad], distance: 1.7, silent: true,
         prompt: () => {
             const inside = controls.position.x < VESTIBULE.wallInner;
             if ((!hiddenRoom.discovered && !inside)) return null;
@@ -309,7 +313,7 @@ export async function startOffice(root, { onLeave } = {}) {
             lights: Object.fromEntries(LightingRig.ZONES.map((z) => [z, lighting.level(z)])),
             tint: tintState.target, door: hiddenRoom.phase === 'open', studioDoor:hiddenRoom.second.isOpen,
             displays: Object.fromEntries([...displays.displays.values()].map((d) => [d.id, { power: d.power, brightness: d.brightness }])),
-            wall: wallHost.mode,
+            wall: wallHost.mode, wall2:hiddenRoom.wall?.mode,
         };
     }
     function restore(s) {
@@ -347,10 +351,11 @@ export async function startOffice(root, { onLeave } = {}) {
     let raf = 0, disposed = false, frames = 0, acc = 0, idle = 0;
     let measuring = { until: 0, samples: [] };
     const stats = params.has('stats');
+    const metrics=stats?new Metrics(renderer):null;
     if (stats) ui.stats.hidden = false;
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
-        state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
+        metrics,state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad, ui,
         useComputer: () => useComputer(), snapshot: () => snapshot(), browseWall: () => browseWall(), web,
         setTime: (name) => environment.setTime(name),
@@ -360,6 +365,7 @@ export async function startOffice(root, { onLeave } = {}) {
         renderFrom: (p, t) => {
             state.qaFrozen = true;
             camera.position.set(p[0], p[1], p[2]);
+            hiddenRoom.update(0,camera.position);hiddenRoom.step?.(.016,camera.position);
             camera.lookAt(t[0], t[1], t[2]);
             camera.updateMatrixWorld();
             environment.update(0);
@@ -371,7 +377,7 @@ export async function startOffice(root, { onLeave } = {}) {
             lighting.update(dt || 10); displays.update(dt || 10); focusDisplays(); hiddenRoom.update(dt || 10, controls.position);
             environment.tint = tintState.target;
             computer.update(0, true); games.update(); wallHost.update(0);
-            environment.update(dt); office.render(0.016);
+            environment.update(dt); hiddenRoom.step?.(dt,controls.position); office.render(0.016);
         },
     };
 
@@ -393,6 +399,8 @@ export async function startOffice(root, { onLeave } = {}) {
         environment.tint = THREE.MathUtils.damp(environment.tint, tintState.target, 1.6, dt);
         environment.update(dt);
         hiddenRoom.update(dt, controls.position);
+        hiddenRoom.step?.(dt,controls.position);
+        if(hiddenRoom.first.speed||hiddenRoom.second.speed)lighting.sun.shadow.needsUpdate=true;
         displays.update(dt);
         focusDisplays();
         if (spill && wall) {
@@ -405,7 +413,9 @@ export async function startOffice(root, { onLeave } = {}) {
         games.update();
         interactions.update(dt, controls.enabled && !screenMode.using);
         audio.update(camera,environment.state,city.aircraft.planes,controls.enabled);
+        metrics?.begin(hiddenRoom,frameTime);
         office.render(dt);
+        metrics?.end();
         frames++;
         acc += frameTime;
         if (acc >= 0.5) {
@@ -413,7 +423,7 @@ export async function startOffice(root, { onLeave } = {}) {
             state.frameMs = 1000 / state.fps;
             if (stats) {
                 const i = renderer.info.render;
-                ui.stats.textContent = `${state.fps.toFixed(0)} fps · ${i.calls} draws · ${(i.triangles / 1000).toFixed(0)}k tris · ${office.qualityName}`;
+                ui.stats.textContent = `${state.fps.toFixed(0)} fps · ${i.calls} draws · ${(i.triangles / 1000).toFixed(0)}k tris · ${metrics.label} · ${office.qualityName} · stream >33 ms ${hiddenRoom.stream?.over33??0} · door >33 ms ${metrics.opening.over33}`;
             }
             ui.setPerf(`${state.fps.toFixed(0)} fps at ${office.qualityName}`);
             frames = 0; acc = 0;
@@ -542,10 +552,21 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.progress(1, 'Ready');
     ui.showMenu(!restored);
     frame();
+    assets.manager.onProgress=undefined;
+    streamSuite({assets,renderer,scene,camera,hiddenRoom,interactions,m,office,environment,
+        controls,lighting,furnishings,os,displays,ui,screenMode,sfx,restoreSuite(){
+            if(!restored)return;
+            for(const d of [...hiddenRoom.panels,hiddenRoom.wall.display]){
+                const saved=restored.displays?.[d.id];
+                if(saved){d.power=d.level=saved.power;d.setOwnerBrightness(saved.brightness);}
+            }
+            if(restored.wall2)hiddenRoom.wall.run(restored.wall2);
+        }},()=>disposed);
 
     function dispose(notify = true) {
         if (disposed) return;
         disposed = true;
+        metrics?.dispose();
         cancelAnimationFrame(raf);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);

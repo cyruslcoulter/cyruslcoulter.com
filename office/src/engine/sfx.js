@@ -59,8 +59,19 @@ export class Sfx {
         p.rolloffFactor = 0.8;
         p.positionX.value = pos.x; p.positionY.value = pos.y ?? 1.2; p.positionZ.value = pos.z;
         const g = c.createGain();
-        g.gain.value = gain;
-        g.connect(p).connect(this.amb.master);
+        const crosses=x=>(this.listenerX-x)*(pos.x-x)<0;
+        const shut=crosses(-2.7)?1-this.doors[0]:crosses(-4.5)?1-this.doors[1]:0;
+        g.gain.value=gain*(1-.62*shut);
+        const filter=c.createBiquadFilter();
+        filter.type='lowpass';filter.frequency.value=14500-13600*shut;
+        g.connect(filter).connect(p).connect(this.amb.master);
+        if(this.hall){
+            for(const [delay,value] of [[.018,.19],[.036,.11],[.057,.065]]){
+                const tap=c.createDelay(.08),amp=c.createGain();
+                tap.delayTime.value=delay;amp.gain.value=value;
+                p.connect(tap).connect(amp).connect(this.amb.master);
+            }
+        }
         return g;
     }
 

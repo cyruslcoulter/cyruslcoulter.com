@@ -9,6 +9,9 @@ export function workstation(s,{os,displays,interactions,ui,screenMode}) {
         const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.5976,.3362),null);
         mesh.position.set(-7.45-2.93*Math.sin(a),1.106,4.753-2.93*(1-Math.cos(a)));
         mesh.rotation.y=Math.PI-a; mesh.translateZ(.00495);
+        // CanvasScreen and its picking code both use glTF top-left UVs.
+        const uv=mesh.geometry.attributes.uv;
+        for(let k=0;k<uv.count;k++)uv.setY(k,1-uv.getY(k));
         mesh.name=id; s.studio.add(mesh);
         panels.push(displays.register(id,mesh,{nits:160,aspect:16/9}));
         displays.showWallpaper(id);
@@ -49,4 +52,3 @@ export function workstation(s,{os,displays,interactions,ui,screenMode}) {
     };
     s.releaseScreens=()=>{off();host.dispose();computer.dispose();};
 }
-

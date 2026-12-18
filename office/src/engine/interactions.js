@@ -31,6 +31,21 @@ export class InteractionSystem {
     }
 
     /** Collect solid meshes and build BVHs (glass, decals and foliage cards are skipped). */
+    async prepare(root,next) {
+        const meshes=[];
+        root.traverse(o=>{if(o.isMesh&&!o.material?.transparent&&!o.material?.alphaTest)meshes.push(o);});
+        let start=performance.now();
+        for(const {geometry:g} of meshes){
+            if(!g.boundsTree){
+                g.computeBoundsTree=computeBoundsTree;
+                g.disposeBoundsTree=disposeBoundsTree;
+                g.computeBoundsTree();
+                this.bvh.push(g);
+            }
+            if(performance.now()-start>1.8){await next();start=performance.now();}
+        }
+    }
+
     refreshMeshes() {
         this.meshes = [];
         for (const root of this.roots) root.traverse((o) => {

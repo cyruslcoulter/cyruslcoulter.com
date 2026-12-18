@@ -34,11 +34,12 @@ def curve(m,points,r,n=18):
     a,b,c,d=map(Vector,points)
     def bez(t):return a*(1-t)**3+b*3*t*(1-t)**2+c*3*t*t*(1-t)+d*t**3
     for j in range(n):rod(m,bez(j/n),bez((j+1)/n),r,n=8)
-def print3(m,s,x,y,z,size,angle=0,italic=0):
+def print3(m,s,x,y,z,size,angle=0,italic=0,flat=False):
     font=bpy.data.curves.new('Stamp','FONT');font.body=s;font.align_x='CENTER';font.align_y='CENTER'
     font.shear=italic;font.size=size*.001;font.extrude=.00012;font.offset=.00012
     o=bpy.data.objects.new('Stamp',font);bpy.context.collection.objects.link(o)
     o.matrix_world=Matrix.Translation(vec((x,y,z)))@Matrix.Rotation(angle,4,'Y')@Matrix(((-1,0,0,0),(0,0,1,0),(0,1,0,0),(0,0,0,1)))
+    if flat:o.matrix_world=Matrix.Translation(vec((x,y,z)))@Matrix.Rotation(pi,4,'Z')
     bpy.context.view_layer.update()
     me=bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     me.transform(o.matrix_world);batch(m,0).from_mesh(me)
@@ -48,7 +49,7 @@ def save(name):
         metal=1 if m in ['aluDark','brushed','chrome','metal','fins'] else 0
         obj=mesh_obj(m,bm,mat(m,(.05,)*3,.48,metal),p or root)
         box_uv(obj,0 if m.startswith('walnut') else None)
-        if b: finish(obj,b/1000,2)
+        finish(obj,b/1000,2)
         tri=obj.modifiers.new('Triangles','TRIANGULATE')
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT,name+'.glb'),export_format='GLB',export_apply=True,export_normals=True,export_texcoords=True,export_tangents=True,export_yup=True,export_cameras=False,export_lights=False)
     print('FINISHED',name)
@@ -91,19 +92,23 @@ def desk():
     # Low profile full size keyboard with independent caps, stepped rows and numpad.
     block('aluDark',150,750,-175,435,13,120,.9)
     layouts=[[1]*23,[1]*13+[2]+[1]*8,[1.5]+[1]*12+[1.5]+[1]*8,[1.75]+[1]*11+[2.25]+[0,0,0]+[1]*4,[2.25]+[1]*10+[2.75]+[0,1,0]+[1]*4,[1.25]*3+[6.25]+[1.25]*4+[1,1,1,2,1,1]]
+    legends=["E123456789012psp+-+-*/-","~1234567890-=<IHPN/*-","TQWERTYUIOP[]|DEP789+","CASDFGHJKL;'E   456+","SZXCVBNM,./S ^ 123E","CMA AMFC<v>0.E"]
     for j,row in enumerate(layouts):
         pos=-64
         for k,w in enumerate(row):
             if w:
                 key='escape' if j==0 and k==0 else 'keycap' if w==1 else 'plastic'
                 block(key,pos+w*9.3,759+j*.36,-127-j*18.7,18.6*w-1.5,6.8,16.5,.9)
-                if w<2:block('legend',pos+w*9.3,762.58+j*.36,-127-j*18.7,3.2,.3,1.3,0)
+                if k<len(legends[j]) and legends[j][k]!=' ':
+                    print3('legend',legends[j][k],pos+w*9.3,762.63+j*.36,-127-j*18.7,5.2,flat=True)
             pos+=18.6*(w or 1)
-    ball('plastic',506,760,-163,66.8,38.2,124.2)
+    ball('plastic',506,762,-163,66.8,38.2,124.2)
     for k in range(7):
         for j in range(5):
             x=(k-3)*7;y=(j-2)*6-19
-            rod('reveal',(506+x,766,-163+y),(506+x,760+19.4*math.sqrt(1-(x/34)**2-(y/63)**2),-163+y),2.7,n=6)
+            rod('reveal',(506+x,766,-163+y),(506+x,762+19.4*math.sqrt(1-(x/34)**2-(y/63)**2),-163+y),2.7,n=6)
+    rod('reveal',(506,781,-163),(506,776,-119),.65,n=6)
+    for x in [478,482]:block('rubber',x,771,-158,4,2,14,.4)
     rod('rubber',(502,778,-124),(510,778,-124),8,n=24)
     curve('braid',[(506,759,-101),(506,743,219),(710,750,180),(750,747,373)],1.6)
     curve('rubber',[(150,752,-121),(140,749,-38),(25,745,130),(10,744,357)],2)
@@ -282,15 +287,15 @@ def fig():
             y=510+j*(102-11*k)
             p=Vector((0,y,0))+v*(22+j*12)+Vector((R(-21,21),0,R(-21,21)))
             rod('stem',last,p,15-j,13-j);last=p
-            if j<2:continue
+            if j<1:continue
             b=a+2.4*j
             d=Vector((cos(b),0,sin(b)));t=Vector((-sin(b),0,cos(b)))
             base=p+d*51+Vector((0,32,0))
             rod('stem',p,base,3.4,2)
             bm=batch('fig'+str(j%2),0)
-            size=R(.76,1.07);rise=R(27,131)
+            size=R(.9,1.18);rise=R(27,131)
             def at(u,s):
-                width=(sin(pi*u)**.56)*(77+17*cos(u*3*pi))
+                width=(sin(pi*u)**.56)*(92+25*cos(u*3*pi))
                 return base+size*(d*(237*u)+t*(width*s)+Vector((0,76*sin(u*3.37)+rise*u+17*s*s+8*s*sin(u*21),0)))
             for n in range(17):
                 u=.002+.996*n/16; row=[]
@@ -305,4 +310,3 @@ def fig():
     save('studio_fig')
 
 desk();rail();pc();fig()
-

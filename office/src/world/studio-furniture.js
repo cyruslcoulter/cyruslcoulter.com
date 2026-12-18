@@ -39,9 +39,11 @@ export function furnitureMaterials(base,{stipple,coat,tray},breeze) {
         vein:mat(0x86904a),rotor:mat(0x303136),sleeve:mat(0x555659),chip:mat(0x77726e),
         braid:mat(0x1c1c20,.77),fins:mat(0x979796,.4,.73),pcb:mat(0x282829,1),
         fig0:mat(0x2f632a,.32),fig1:mat(0x446b29,.29),
-        panel:new THREE.MeshPhysicalMaterial({color:0xfefefe,ior:1.52,transmission:.98,roughness:.044,
+        panel:new THREE.MeshPhysicalMaterial({color:0xfefefe,ior:1.52,transmission:.98,roughness:.013,
             thickness:.004,attenuationColor:new THREE.Color(0xc0c0c0),attenuationDistance:.016,clearcoat:0})
     });
+    m.aluDark.color.set(0x494b50);
+    m.plastic.color.set(0x25272a);m.rotor.color.set(0x393d41);
     m.rotor.side=THREE.DoubleSide;
     m.tray=m.powder.clone();
     for (const a of [m.pcb,m.tray]) a.roughnessMap=a.metalnessMap=a.aoMap=tray;
@@ -94,9 +96,10 @@ export function assemble(s,m,models,furnishings) {
     chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);chair.rotation.y=0;
     tv.position.set(-9.313,1.45,1.85);tv.rotation.y=Math.PI/2;
     rail.position.set(-4.55,2.26,.025);
-    hangers.position.set(-.009,2.26,0);
+    hangers.position.set(-.08,2.26,0);
     hangers.rotation.y=rail.rotation.y=Math.PI/2;
     s.second.panel.add(hangers);
+    s.second.hangers=hangers;
     s.studio.add(rail,desk,pc,fig,chair,tv);
     s.models={desk,chair,tv,fig,pc,rail,hangers};
     s.fans=rotors;
@@ -112,4 +115,3 @@ export function assemble(s,m,models,furnishings) {
     };
     rotors.forEach((o,i)=>o.rotation[o.name[6]]=i*1.36);
 }
-

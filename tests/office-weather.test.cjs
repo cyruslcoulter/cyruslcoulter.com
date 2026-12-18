@@ -78,7 +78,7 @@ test('footstep zones follow the architectural rug and glazing has its own water 
     const w=new Weather(620,'rain',11);
     const pass={target:{texture:null}}, glass=new WindowWater({add(){}});
     glass.update(w.state,0,'low',pass,true);
-    assert.equal(new Set(glass.drops.map(d=>d.i)).size,8);
+    assert.equal(new Set(glass.drops.map(d=>d.i)).size,12);
     assert.ok(pass.enabled);
     const drop=glass.drops.find(d=>d.r>.005 && d.y>.5), start=drop.y;
     for(let i=0;i<10;i++) glass.update(w.step(.05),.05,'low',pass);
