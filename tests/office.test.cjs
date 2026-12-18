@@ -12,22 +12,26 @@ async function open(t, options = {}) {
         args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     });
     t.after(() => browser.close());
-    const context = await browser.newContext({ viewport: { width: 960, height: 540 }, ...options });
+    const { layout, ...contextOptions } = options;
+    const context = await browser.newContext({ viewport: { width: 960, height: 540 }, ...contextOptions });
     const page = await context.newPage();
     const failures = [];
     const requests = [];
+    const writes = [];
     page.on('pageerror', (error) => failures.push(error.message));
     page.on('request', (request) => requests.push(new URL(request.url()).pathname));
     await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
-        if (url.pathname === '/api/layout') return route.fulfill({ json: {} });
+        if (url.pathname === '/api/layout' && route.request().method() !== 'GET') { writes.push(url.pathname); return route.fulfill({ status: 405 }); }
+        if (url.pathname === '/api/layout' && url.searchParams.has('background')) return route.fulfill({ path: join(root, 'sunset.webp'), contentType: 'image/webp' });
+        if (url.pathname === '/api/layout') return route.fulfill({ json: options.layout || {} });
         if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
         const file = normalize(url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
         if (file.startsWith('..') || !/\.(js|css|html|png|webp|glb|json)$/.test(file)) return route.abort();
         await route.fulfill({ path: join(root, file) });
     });
-    return { page, failures, requests };
+    return { page, failures, requests, writes, context };
 }
 
 test('phones get a notice and never load the engine or assets', async (t) => {
@@ -154,7 +158,7 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
     assert.ok(result.worst < 1e-3, 'penetration ' + result.worst);
     assert.ok(Math.abs(result.speed - 1.35) < 0.02, 'speed ' + result.speed);
     assert.ok(Math.abs(result.eye - 1.64) < 0.01);
-    assert.deepEqual(result.displays.sort(), ['monitor-left', 'monitor-right', 'wall']);
+    assert.deepEqual(result.displays.sort(), ['monitor-left', 'monitor-right', 'vestibule', 'wall']);
     // Spawn is just inside the entrance, facing into the room.
     assert.ok(result.spawn[1] > 1.5 && result.spawn[0] < -1.5);
     // The metropolis is built, and leaving the office releases its GPU geometry.
@@ -173,4 +177,99 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
     assert.equal(city.released.geometries, 0);
     await page.waitForFunction(()=>window.testAudio.state==='closed',null,{polling:100});
     assert.deepEqual(failures, []);
+});
+
+test('phase 4: interactions, concealed door, workstation, wallpaper sync and return from games', { timeout: 600000 }, async (t) => {
+    const layout = { appearance: { title: 'QA Title', backgroundDimming: 40 }, backgrounds: [{ assetId: 'bg1' }],
+        tiles: [{ id: 'a', title: 'About', content: 'Hello', w: 2, h: 1 }, { id: 'h', title: 'Hidden', content: 'x', w: 1, h: 1, hidden: true }] };
+    const { page, failures, writes, requests } = await open(t, { layout });
+    await page.goto(origin + '/office.html?quality=low&seed=99&weather=clear&time=day');
+    await page.waitForFunction(() => window.__office && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
+    const r = await page.evaluate(async () => {
+        const o = __office, out = {};
+        const look = (x, z, yaw, pitch) => {
+            o.controls.position.set(x, 0, z); o.controls.yaw = yaw; o.controls.pitch = pitch; o.controls.apply(0);
+            o.camera.updateMatrixWorld(); o.interactions.accum = 1; o.interactions.update(1, true);
+            return o.interactions.current ? document.querySelector('.o-prompt span').textContent : null;
+        };
+        const run = (n, dt = 0.5) => { for (let i = 0; i < n; i++) o.renderNow(dt); };
+        // Wallpaper comes from the published layout (one download, shared by every screen).
+        out.wallpaper = [o.displays.wallpaper.source, o.displays.wallpaper.gain.toFixed(2), o.displays.get('wall').app];
+        out.views = new Set([...o.displays.displays.values()].filter((d) => !d.app).map((d) => d.texture.source.uuid)).size;
+        // Concealed door: no prompt before discovery, opens on a press, prompts afterwards.
+        out.doorBefore = look(-2.15, 0.6, Math.PI / 2, -0.05);
+        o.interactions.activate();
+        run(8);
+        out.door = o.hiddenRoom.phase;
+        out.plugRemoved = !o.arch.colliders.boxes.includes(o.hiddenRoom.plug);
+        // Entrance door is decorative: no prompt.
+        out.entrance = look(-1.9, 1.7, Math.PI, 0);
+        // Wall display power.
+        out.wallPrompt = look(0.75, 0.6, Math.PI, 0);
+        o.interactions.activate(); run(2);
+        out.wallOff = [o.displays.get('wall').power, o.displays.get('wall').material.emissiveIntensity];
+        o.interactions.activate(); run(2);
+        // Keypad: toggle and dim a zone.
+        out.keypad = look(-1.19, 1.9, Math.PI, -0.72);
+        o.interactions.activate(); run(3);
+        out.spots = o.lighting.level('spots');
+        // Workstation: screen mode, apps and smooth weather change.
+        out.computerPrompt = look(-1.75, -0.2, 0, -0.5);
+        o.interactions.activate(); run(3);
+        out.screenMode = [o.screenMode.using, o.screenMode.t];
+        for (const app of ['website', 'lighting', 'displays', 'environment', 'audio', 'system']) { o.computer.launch(app); out.drew = o.computer.update(0, true); }
+        o.os.weather.setType('rain'); run(2, 0.5);
+        out.blending = !!o.environment.blend;
+        run(12, 0.5);
+        out.weather = [o.environment.state.type, !!o.environment.blend, o.environment.state.rain > 0.1];
+        o.os.lighting.setTint(1); run(10, 0.5);
+        out.tint = o.environment.tint > 0.9;
+        o.wallHost.run('website'); out.wallMode = o.wallHost.mode;
+        o.screenMode.exit(false); run(4);
+        out.back = [o.screenMode.using, o.camera.fov];
+        // Leaving for a game saves the room for this tab only.
+        return { ...out, snapshot: o.snapshot() };
+    });
+    assert.deepEqual(r.wallpaper, ['/api/layout?background=bg1', '0.66', null]);
+    assert.equal(r.views, 1);
+    assert.equal(r.doorBefore, null);
+    assert.equal(r.door, 'open');
+    assert.equal(r.plugRemoved, true);
+    assert.equal(r.entrance, null);
+    assert.equal(r.wallPrompt, 'Turn off display');
+    assert.equal(r.wallOff[0], 0);
+    assert.ok(r.wallOff[1] < 0.01);
+    assert.match(r.keypad, /^Turn off spotlights/);
+    assert.equal(r.spots, 0);
+    assert.equal(r.computerPrompt, 'Use computer');
+    assert.deepEqual(r.screenMode, [true, 1]);
+    assert.equal(r.blending, true);
+    assert.deepEqual(r.weather, ['rain', false, true]);
+    assert.equal(r.tint, true);
+    assert.equal(r.wallMode, 'website');
+    assert.deepEqual(r.back, [false, 62]);
+    assert.equal(r.snapshot.door, true);
+    assert.equal(r.snapshot.weather.type, 'rain');
+    assert.equal(r.snapshot.lights.spots, 0);
+    // Return from a game restores the room (and only then).
+    await page.evaluate((s) => { sessionStorage.setItem('office-session-state', JSON.stringify({ ...s, savedAt: Date.now() })); sessionStorage.setItem('office-return', '1'); }, r.snapshot);
+    await page.goto(origin + '/office.html?quality=low&return');
+    await page.waitForFunction(() => window.__office && document.querySelector('.o-menu:not([hidden])'), null, { timeout: 480000 });
+    const back = await page.evaluate(() => ({ type: __office.environment.state.type, door: __office.hiddenRoom.phase, spots: __office.lighting.level('spots'),
+        wall: __office.wallHost.mode, url: location.search, flag: sessionStorage.getItem('office-return'), title: document.querySelector('[data-title]').textContent }));
+    assert.deepEqual(back, { type: 'rain', door: 'open', spots: 0, wall: 'website', url: '?quality=low', flag: null, title: 'Paused' });
+    // The office only ever reads the site's layout.
+    assert.deepEqual(writes, []);
+    assert.ok(requests.filter((p) => p === '/api/layout').length >= 2);
+    assert.deepEqual(failures, []);
+});
+
+test('the arcade leads back to the office only when it was opened from there', async (t) => {
+    const { page } = await open(t);
+    await page.goto(origin + '/arcade.html');
+    assert.equal(await page.locator('#destination').textContent(), 'Back to site');
+    await page.evaluate(() => sessionStorage.setItem('office-return', '1'));
+    await page.reload();
+    assert.equal(await page.locator('#destination').textContent(), 'Back to office');
+    assert.equal(await page.locator('#back').getAttribute('href'), '/office.html?return');
 });

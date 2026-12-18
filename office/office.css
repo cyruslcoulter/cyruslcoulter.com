@@ -57,3 +57,17 @@ body { font: 400 15px/1.5 Inter, "Helvetica Neue", system-ui, sans-serif; -webki
 .o-weather .o-perf { color:#c6c3bc; margin-bottom:.8rem; }
 .o-settings [type=checkbox] { accent-color:#ecebe8; }
 .o-menu:has(.o-weather[open]) { left:1rem; transform:translateY(-50%); }
+
+/* Phase 4: contextual interaction prompt, just below the crosshair. */
+.o-prompt {
+    position: absolute; left: 50%; top: calc(50% + 26px); transform: translate(-50%, 4px);
+    display: flex; align-items: center; gap: .55rem; pointer-events: none;
+    font: 500 12px/1 Inter, "Helvetica Neue", system-ui, sans-serif; letter-spacing: .03em;
+    color: rgba(236, 235, 232, .9); text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+    opacity: 0; transition: opacity .18s ease, transform .18s ease;
+}
+.o-prompt.o-show { opacity: 1; transform: translate(-50%, 0); }
+.o-prompt kbd {
+    font: inherit; font-size: 10.5px; padding: .22rem .42rem; border: 1px solid rgba(236, 235, 232, .45);
+    border-radius: 3px; background: rgba(12, 12, 13, .35);
+}

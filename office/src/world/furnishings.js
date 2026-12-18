@@ -41,7 +41,7 @@ export async function loadFurnishings(assets, m, scene, displays, colliders, anc
     tv.rotation.y = Math.PI;
     group.add(tv);
     const tvScreen = meshOf(tv.getObjectByName('tv_screen'));
-    if (tvScreen) displays.register('wall', tvScreen, { nits: 220, aspect: DISPLAY.activeWidth / DISPLAY.activeHeight });
+    if (tvScreen) displays.register('wall', tvScreen, { nits: 220, aspect: DISPLAY.activeWidth / DISPLAY.activeHeight, panel: 'oled' });
 
     // Bird of paradise in the glass corner, turned so its fullest side faces the room.
     plant.position.set(PLANT.position[0], 0, PLANT.position[1]);

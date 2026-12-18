@@ -4,7 +4,6 @@ import { Assets, disposeTree } from './engine/assets.js';
 import { createMaterials, bindModelMaterials, applyBoxProjection } from './engine/materials.js';
 import { FirstPersonController } from './engine/controls.js';
 import { buildArchitecture } from './world/architecture.js';
-import { LightingRig } from './world/lighting.js';
 import { Exterior } from './world/exterior.js';
 import { DisplaySystem } from './world/displays.js';
 import { loadFurnishings } from './world/furnishings.js';
@@ -13,15 +12,16 @@ import { Ambience } from './weather/audio.js';
 import { City, CITY_LAYER } from './city/index.js';
 import { OfficeUI } from './ui/overlay.js';
 import { DISPLAY, ROOM, QUALITY, QUALITY_ORDER } from './config.js';
-
-const PREFS_KEY = 'office-prefs';
-
-function readPrefs() {
-    try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; }
-}
-function writePrefs(p) {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* private mode */ }
-}
+import { Sfx } from './engine/sfx.js';
+import { InteractionSystem } from './engine/interactions.js';
+import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
+import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
+import { ScreenMode } from './screens/screen-mode.js';
+import { Computer } from './screens/computer.js';
+import { WallHost } from './screens/wall.js';
+import { GamesScreen } from './screens/games.js';
+import { readPrefs, writePrefs, saveSession, takeSession } from './state.js';
+import { LightingRig } from './world/lighting.js';
 
 /**
  * Boot the office into `root`. Returns a handle with dispose(). The module is only
@@ -31,6 +31,7 @@ export async function startOffice(root, { onLeave } = {}) {
     const ui = new OfficeUI(root);
     const params = new URLSearchParams(location.search);
     const prefs = readPrefs();
+    const restored = takeSession();      // set only when a game sends the owner back
     const quality = QUALITY[params.get('quality')] ? params.get('quality') : prefs.quality || 'high';
     const canvas = document.createElement('canvas');
     canvas.className = 'o-canvas';
@@ -70,13 +71,17 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.progress(0.82, 'Preparing displays');
     await displays.loadLandingBackground();
     // Light spill from the wall display, tinted by what it shows.
+    // Kept deliberately low: it reads at night on the floor and desk, never as bloom.
     const wall = displays.get('wall');
+    let spill = null;
     if (wall) {
-        const spill = new THREE.RectAreaLight(wall.averageColor(), wall.nits / 200 * 0.5, DISPLAY.activeWidth, DISPLAY.activeHeight);
+        spill = new THREE.RectAreaLight(displays.averageColor(), 0, DISPLAY.activeWidth, DISPLAY.activeHeight);
         spill.position.set(DISPLAY.centreX, DISPLAY.centreY, ROOM.maxZ - 0.02);
         spill.lookAt(DISPLAY.centreX, DISPLAY.centreY, 0);
         lighting.addExternal('display', spill);
     }
+    const tintSpill = () => spill?.color.copy(displays.averageColor());
+    const offWallpaper = displays.wallpaper.onChange(tintSpill);
 
     // Wait until every texture has arrived before capturing the probes.
     await Promise.race([assets.whenIdle(), new Promise((r) => setTimeout(r, 20000))]);
@@ -99,6 +104,12 @@ export async function startOffice(root, { onLeave } = {}) {
     office.setupPipeline(scene, camera, cityCamera);
     office.resize();
     const audio = new Ambience(prefs.volume ?? .5);
+    const sfx = new Sfx(audio);
+    // Phase 4: concealed door, vestibule and the lighting keypad.
+    const hiddenRoom = new HiddenRoom({ m, arch, colliders: arch.colliders, lighting, sfx, tv: furnishings.tv, displays });
+    scene.add(hiddenRoom.group);
+    const keypad = buildKeypad(m);
+    scene.add(keypad);
     const environment = new Environment({ office,scene,camera,city,exterior,lighting,displays,
         glass:m.glass,audio,params,reduced:prefs.reduced ?? true });
     renderer.compile(scene, camera);
@@ -108,22 +119,210 @@ export async function startOffice(root, { onLeave } = {}) {
     controls.sensitivity = 0.0021 * (prefs.sensitivity || 1);
     controls.on('interact', () => interact());
 
-    // E: contextual interaction. Phase 1 registers no actions; interactive objects
-    // (concealed door, display, computer) declare userData.interactive and later
-    // phases add handlers here.
-    const handlers = new Map();
-    const raycaster = new THREE.Raycaster();
-    raycaster.far = 2.2;
-    function interact() {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        const hits = raycaster.intersectObjects([arch.group, furnishings.group], true);
-        for (const h of hits) {
-            let o = h.object;
-            while (o && !o.userData?.interactive) o = o.parent;
-            if (o) { handlers.get(o.userData.interactive)?.(o, h); return; }
-            if (!h.object.material?.transparent) return;
+    // ------------------------------------------------ Phase 4: interaction
+    const screenMode = new ScreenMode({ camera, canvas, controls });
+    const wallHost = new WallHost(displays);
+    const lastLevel = new Map();
+    const tintState = { target: 0 };
+    const sync = (q, v, prop = 'value') => { const el = root.querySelector(q); if (el) el[prop] = v; };
+    const zoneNames = [['cove', 'Perimeter cove'], ['spots', 'Recessed spots'], ['slats', 'Walnut slat ceiling'], ['desk', 'Desk lighting']];
+    const os = {
+        environment, wallpaper: displays.wallpaper, wall: wallHost,
+        wallpaperImage: () => displays.wallpaper.texture?.image,
+        lighting: {
+            zones: zoneNames,
+            get: (id) => lighting.level(id),
+            set: (id, v) => { lighting.setLevel(id, v); if (v > 0.01) lastLevel.set(id, v); },
+            tint: () => tintState.target,
+            setTint: (v) => { tintState.target = THREE.MathUtils.clamp(v, 0, 1); environment.invalidate(); },
+            all: (v) => LightingRig.ZONES.forEach((z) => os.lighting.set(z, v)),
+        },
+        displays: {
+            list: [['monitor-right', 'Primary monitor'], ['monitor-left', 'Second monitor'], ['wall', 'Wall display'], ['vestibule', 'Games screen']],
+            get: (id) => displays.get(id),
+            power: (id, on) => {
+                displays.get(id)?.setPower(on);
+                // Switching off the screen you are using ends the session at the desk.
+                if (!on && id === 'monitor-right' && screenMode.using) setTimeout(() => screenMode.exit(false), 350);
+            },
+        },
+        weather: {
+            setType: (v) => environment.transition('type', v),
+            setHours: (h) => environment.transition('hours', h),
+            randomize: () => environment.transition('random', Math.random() * 24),
+            targetHours: () => environment.targetHours(),
+        },
+        audio: {
+            volume: () => prefs.volume ?? .5,
+            setVolume: (v) => { audio.setVolume(v); prefs.volume = v; writePrefs(prefs); sync('[data-volume]', v); },
+        },
+        graphics: {
+            quality: () => office.qualityName,
+            setQuality: (q) => setQuality(q),
+            reduced: () => environment.reduced,
+            setReduced: (v) => { environment.change('reduced', v); prefs.reduced = v; writePrefs(prefs); sync('[data-reduced]', v, 'checked'); },
+            sensitivity: () => prefs.sensitivity || 1,
+            setSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); sync('[data-sensitivity]', v); },
+        },
+        site: {
+            openTab: () => window.open('/', '_blank', 'noopener'),
+            exit: () => leave(),
+        },
+        system: {
+            info: () => {
+                const i = renderer.info.render;
+                return [
+                    ['Frame rate', `${state.fps.toFixed(0)} fps`], ['Quality', office.qualityName],
+                    ['Draw calls', String(i.calls)], ['Triangles', `${(i.triangles / 1000).toFixed(0)}k`],
+                    ['Viewport', `${canvas.width} × ${canvas.height}`], ['Graphics API', 'WebGL 2'],
+                    ['Owner session', 'Active'], ['Build', 'Office · phase 4'],
+                ];
+            },
+        },
+    };
+
+    // The workstation runs on the primary (right) monitor; the left one keeps the wallpaper.
+    const computer = new Computer(os);
+    const primary = displays.get('monitor-right');
+    if (primary) { primary.app = 'computer'; primary.setSource(computer.texture, { fit: false }); }
+    const offComputerWallpaper = displays.wallpaper.onChange(() => computer.screen.invalidate());
+
+    const games = new GamesScreen({
+        onLaunch: (game) => {
+            saveSession(snapshot());
+            leave(game.href, false);
+        },
+    });
+    hiddenRoom.display?.setSource(games.texture, { fit: false });
+
+    const interactions = new InteractionSystem(camera, [arch.group, furnishings.group, hiddenRoom.group, keypad], ui);
+    // Concealed door: no prompt from the office until the owner has found the latch.
+    const door = interactions.add({
+        id: 'concealed-door', objects: [arch.concealedDoor], distance: 1.7, silent: true,
+        prompt: () => {
+            const moving = hiddenRoom.phase !== 'open' && hiddenRoom.phase !== 'closed';
+            const inside = controls.position.x < VESTIBULE.wallInner;
+            if (moving || (!hiddenRoom.discovered && !inside)) return null;
+            return hiddenRoom.isOpen ? 'Close door' : 'Open door';
+        },
+        action: () => hiddenRoom.operate(),
+    });
+    door.enabled = () => true;
+    interactions.add({
+        id: 'wall-display', objects: [furnishings.tv], distance: 3.4,
+        prompt: () => (wall?.on ? 'Turn off display' : 'Turn on display'),
+        action: () => wall?.toggle(),
+    });
+    const monitorObjects = ['MonitorLeft', 'MonitorRight'].map((n) => furnishings.desk.getObjectByName(n)).filter(Boolean);
+    interactions.add({
+        id: 'computer', objects: monitorObjects, distance: 1.6,
+        prompt: () => 'Use computer',
+        action: () => useComputer(),
+    });
+    keypad.userData.buttons.forEach((button, i) => {
+        const key = KEYS[i];
+        const isTint = key.id === 'tint';
+        const get = () => (isTint ? tintState.target : lighting.level(key.id));
+        const set = (v) => (isTint ? os.lighting.setTint(v) : os.lighting.set(key.id, v));
+        interactions.add({
+            id: 'key:' + key.id, objects: [button, keypad.userData.leds[i]], distance: 1.4,
+            prompt: () => {
+                const v = get();
+                if (isTint) return `${v > 0.01 ? 'Clear' : 'Tint'} glass${v > 0.01 ? ` · ${Math.round(v * 100)}%` : ''} · scroll to adjust`;
+                return `Turn ${v > 0.01 ? 'off' : 'on'} ${key.name}${v > 0.01 ? ` · ${Math.round(v * 100)}%` : ''} · scroll to dim`;
+            },
+            action: () => {
+                const on = get() > 0.01;
+                sfx.relay(keypad.position, !on);
+                set(on ? 0 : (lastLevel.get(key.id) ?? 1));
+            },
+            wheel: (dy) => {
+                const v = THREE.MathUtils.clamp(get() - Math.sign(dy) * 0.1, 0, 1);
+                set(Math.round(v * 10) / 10);
+                sfx.tick(keypad.position, { freq: 4200, peak: 0.08, decay: 0.008 });
+            },
+        });
+    });
+    if (hiddenRoom.tv) interactions.add({
+        id: 'games', objects: [hiddenRoom.tv], distance: 2.4,
+        prompt: () => 'Play games',
+        action: () => {
+            hiddenRoom.display?.setPower(true);
+            ui.setFocusMode(true);
+            screenMode.enter(hiddenRoom.screenMesh, games.screen, { distance: 1.2, fov: 44 });
+        },
+    });
+
+    // Up close the eye adapts to the screen in use, as it would at a real desk.
+    function focusDisplays() {
+        for (const d of displays.displays.values()) {
+            const f = screenMode.using && screenMode.active.mesh === d.mesh ? 1 + 0.9 * screenMode.t : 1;
+            if (Math.abs(d.focus - f) > 1e-3) { d.focus = f; d.apply(); }
         }
     }
+
+    function useComputer() {
+        if (!primary) return;
+        primary.setPower(true);
+        computer.screen.invalidate();
+        ui.setFocusMode(true);
+        screenMode.enter(primary.mesh, computer.screen, { distance: 0.6, fov: 40 });
+    }
+    screenMode.on('exit', (relocked) => {
+        ui.setFocusMode(false);
+        if (!relocked && !controls.enabled) { audio.pause(); ui.showMenu(false); }
+    });
+    const onKey = (e) => {
+        if (!screenMode.using) return;
+        if (e.code === 'Escape') screenMode.exit(false);
+        else if (e.code === 'KeyE' && !e.repeat) screenMode.exit(true);
+    };
+    document.addEventListener('keydown', onKey);
+    controls.on('interact', () => interactions.activate());
+    const onWheel = (e) => { if (controls.enabled && !screenMode.using && interactions.wheel(e.deltaY)) e.preventDefault(); };
+    document.addEventListener('wheel', onWheel, { passive: false });
+
+    /** Everything restored when a game sends the owner back (sessionStorage only). */
+    function snapshot() {
+        const p = screenMode.using ? screenMode.from.pos : camera.position;
+        const w = environment.model;
+        return {
+            player: { x: controls.position.x, z: controls.position.z, yaw: controls.yaw, pitch: controls.pitch, y: p.y },
+            weather: { seed: w.seed, type: w.type, hours: environment.targetHours(), manual: w.manual },
+            lights: Object.fromEntries(LightingRig.ZONES.map((z) => [z, lighting.level(z)])),
+            tint: tintState.target, door: hiddenRoom.phase === 'open',
+            displays: Object.fromEntries([...displays.displays.values()].map((d) => [d.id, { power: d.power, brightness: d.brightness }])),
+            wall: wallHost.mode,
+        };
+    }
+    function restore(s) {
+        if (s.player) {
+            Object.assign(controls.position, { x: s.player.x, z: s.player.z });
+            controls.yaw = s.player.yaw;
+            controls.pitch = s.player.pitch;
+        }
+        if (s.door) hiddenRoom.setOpen(true);
+        controls.resolve();
+        controls.apply(0);
+        if (s.weather) {
+            const w = environment.model;
+            w.reset(s.weather.seed, s.weather.type, s.weather.hours);
+            w.manual = { ...(s.weather.manual || {}) };
+            environment.update(0, true);
+            environment.invalidate(true);
+        }
+        for (const [z, v] of Object.entries(s.lights || {})) lighting.setLevel(z, v, true);
+        tintState.target = environment.tint = s.tint || 0;
+        for (const [id, d] of Object.entries(s.displays || {})) {
+            const disp = displays.get(id);
+            if (!disp) continue;
+            disp.setOwnerBrightness(d.brightness);
+            disp.power = disp.level = d.power;
+            disp.apply();
+        }
+        if (s.wall && s.wall !== 'wallpaper') wallHost.run(s.wall);
+    }
+    if (restored) restore(restored);
 
     // --------------------------------------------------------- frame loop
     const clock = new THREE.Timer();
@@ -134,11 +333,19 @@ export async function startOffice(root, { onLeave } = {}) {
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
         state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
+        interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad,
+        useComputer: () => useComputer(), snapshot: () => snapshot(),
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
         // Used by automated QA to render a specific viewpoint deterministically.
-        renderNow: () => { controls.apply(0); environment.update(0); office.render(0.016); },
+        renderNow: (dt = 0) => {
+            if (screenMode.using) screenMode.update(dt); else controls.apply(0);
+            lighting.update(dt || 10); displays.update(dt || 10); focusDisplays(); hiddenRoom.update(dt || 10, controls.position.x);
+            environment.tint = tintState.target;
+            computer.update(0, true); games.update(); wallHost.update(0);
+            environment.update(dt); office.render(0.016);
+        },
     };
 
     function frame() {
@@ -147,14 +354,30 @@ export async function startOffice(root, { onLeave } = {}) {
         const delta = clock.getDelta();
         if (document.hidden) return;
         idle += delta;
-        if (!controls.enabled && idle < .45 && state.rendered) return;
+        const busy = screenMode.using || hiddenRoom.phase === 'opening' || hiddenRoom.phase === 'closing';
+        if (!controls.enabled && !busy && idle < .45 && state.rendered) return;
         const frameTime = idle;
         const dt = Math.min(.5,idle);
         idle = 0;
         state.rendered = true;
-        controls.update(dt);
+        if (screenMode.using) screenMode.update(dt);
+        else controls.update(dt);
         city.update(dt);
-        environment.update(controls.enabled ? dt : Math.min(dt,.45));
+        lighting.update(dt);
+        environment.tint = THREE.MathUtils.damp(environment.tint, tintState.target, 1.6, dt);
+        environment.update(controls.enabled || screenMode.using ? dt : Math.min(dt,.45));
+        hiddenRoom.update(dt, controls.position.x);
+        displays.update(dt);
+        focusDisplays();
+        if (spill && wall) {
+            const show = wall.texture ? wall.level * (0.25 + 0.75 * wall.brightness) * wall.gain : 0;
+            spill.intensity = wall.nits / 200 * 0.5 * show;
+        }
+        updateKeypadLeds(keypad, (id) => (id === 'tint' ? tintState.target : lighting.level(id)));
+        wallHost.update(dt);
+        computer.update(dt, screenMode.using && screenMode.active?.screen === computer.screen);
+        games.update();
+        interactions.update(dt, controls.enabled && !screenMode.using);
         audio.update(camera,environment.state,city.aircraft.planes,controls.enabled);
         office.render(dt);
         frames++;
@@ -209,18 +432,19 @@ export async function startOffice(root, { onLeave } = {}) {
         quality: office.qualityName,
         sensitivity: prefs.sensitivity || 1,
         onEnter: () => { controls.lock(); audio.start(); },
+        volume: prefs.volume ?? .5,
         onQuality: (q) => setQuality(q),
-        onSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); },
-        environment, volume: prefs.volume ?? .5,
-        onVolume: (v) => { audio.setVolume(v); prefs.volume = v; writePrefs(prefs); },
-        onReduced: (v) => { environment.change('reduced',v); prefs.reduced = v; writePrefs(prefs); },
+        onSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); computer.screen.invalidate(); },
+        environment,
+        onVolume: (v) => { audio.setVolume(v); prefs.volume = v; writePrefs(prefs); computer.screen.invalidate(); },
+        onReduced: (v) => { environment.change('reduced',v); prefs.reduced = v; writePrefs(prefs); computer.screen.invalidate(); },
     });
     let entered = false;
     controls.on('lockchange', (locked) => {
         if (locked) {
             ui.hideMenu();
             if (!entered) { entered = true; measuring = { until: performance.now() + 4500, samples: [] }; }
-        } else { audio.pause(); ui.showMenu(false); }
+        } else if (!screenMode.using) { audio.pause(); ui.showMenu(false); }
 
     });
 
@@ -232,14 +456,27 @@ export async function startOffice(root, { onLeave } = {}) {
     const onResize = () => office.resize();
     window.addEventListener('resize', onResize);
     ui.progress(1, 'Ready');
-    ui.showMenu(true);
+    ui.showMenu(!restored);
     frame();
 
-    function dispose() {
+    function dispose(notify = true) {
         if (disposed) return;
         disposed = true;
         cancelAnimationFrame(raf);
         window.removeEventListener('resize', onResize);
+        document.removeEventListener('keydown', onKey);
+        document.removeEventListener('wheel', onWheel);
+        offWallpaper();
+        offComputerWallpaper();
+        interactions.dispose();
+        screenMode.dispose();
+        computer.dispose();
+        games.dispose();
+        wallHost.dispose();
+        hiddenRoom.dispose();
+        keypad.userData.textures.forEach((t) => t.dispose());
+        keypad.userData.materials.forEach((mat) => mat.dispose());
+        keypad.userData.geometries.forEach((g) => g.dispose());
         controls.dispose();
         document.removeEventListener('visibilitychange',visibility);
         window.removeEventListener('pagehide',dispose);
@@ -260,14 +497,17 @@ export async function startOffice(root, { onLeave } = {}) {
         ui.dispose();
         canvas.remove();
         delete window.__office;
-        onLeave?.();
+        if (notify) onLeave?.();
     }
     window.addEventListener('pagehide', dispose, { once: true });
+    function leave(href = '/', notify = true) {
+        dispose(notify);
+        if (!onLeave || !notify) location.assign(href);
+    }
     root.querySelector('[data-leave]').addEventListener('click', event => {
         // Explicit navigation also works when the anchor is detached on disposal.
         event.preventDefault();
-        dispose();
-        if (!onLeave) location.assign('/');
+        leave();
     });
     return { dispose, scene, camera, controls };
 }

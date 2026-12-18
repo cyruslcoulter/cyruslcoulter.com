@@ -73,12 +73,26 @@ Audio uses filtered noise, positional sources and distance-based scheduling.
   `uOccOffice` / `uOccRes` turns windows on and off gradually and never in sync.
   Offices switch floor by floor, homes window by window. `uLightLevel` dims all city
   lights (street lights, signals, crowns); aviation beacons stay on.
-- **Displays:** `DisplaySystem.get('wall' | 'monitor-left' | 'monitor-right').setSource()`
-  accepts an image, canvas, video or texture. `setBrightness(nits)` adjusts output.
-- **Interactions (E):** objects with `userData.interactive` are hit-tested from the
-  crosshair; register a handler in `main.js` (`handlers.set(name, fn)`).
-- **Concealed door:** the `ConcealedDoor` group pivots on its hinge edge; the volume
-  reserved behind the walnut wall is `CONCEALED_DOOR.reservedSpace` in `config.js`.
+- **Interactions (E / scroll):** `InteractionSystem.add({ id, objects, distance, prompt(hit),
+  action(hit), wheel?(dy), silent? })` in `main.js`. One BVH-accelerated ray
+  (three-mesh-bvh) from the crosshair; the nearest solid surface wins, so nothing works
+  through walls, glass or furniture. `prompt` returning null hides the prompt; `silent`
+  targets still respond to E (the concealed latch before it is discovered).
+- **Displays:** `DisplaySystem.get(id)` for `monitor-left`, `monitor-right` (primary,
+  runs the computer), `wall`, `vestibule`. Each has `setPower`, `setOwnerBrightness`,
+  `setSource(texture, { fit })`; displays without an `app` show the site wallpaper,
+  resolved from `/api/layout` (read only) and shared as one image upload.
+- **Wall display apps:** `WallHost.register({ id, name, create(host) -> { texture,
+  update?, dispose } })` (`src/screens/wall.js`). Built in: Wallpaper, Website.
+- **Computer apps:** add an entry to `APPS` in `src/screens/computer.js`
+  (`{ id, name, glyph, draw(ui, os, area) }`). `os` is the services object in
+  `main.js`: lighting, displays, weather, audio, graphics, site, system.
+- **Screen UI:** `src/screens/canvas-ui.js` — canvas render-to-texture, immediate-mode
+  widgets, input mapped from raycast UVs; redraws only when something changed.
+- **Concealed door / vestibule:** `src/world/hidden-room.js` (touch latch + motorised
+  pivot; colliders swap on open/close). Games launch from the vestibule screen
+  (`src/screens/games.js`), saving the room to sessionStorage (`src/state.js`); the
+  arcade links back with `/office.html?return`.
 
 ## QA
 

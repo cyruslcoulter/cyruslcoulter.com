@@ -157,8 +157,11 @@ function route() {
     game = games.find(item=>location.hash==='#'+item.id);
     byId('room').hidden = !game;
     byId('lobby').hidden = !!game;
-    byId('back').href = game?'#':'/';
-    byId('destination').textContent = game?'All games':'Back to site';
+    // Opened from the office's games room: the lobby leads back there instead.
+    let office = false;
+    try { office = sessionStorage.getItem('office-return') === '1'; } catch {}
+    byId('back').href = game?'#':office?'/office.html?return':'/';
+    byId('destination').textContent = game?'All games':office?'Back to office':'Back to site';
     document.title = (game?game.name+' · ':'')+'Arcade · Cyrus Coulter';
     window.scrollTo(0,0);
     if (!game) return showGames();
