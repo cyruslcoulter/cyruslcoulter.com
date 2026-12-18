@@ -210,13 +210,26 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
         screenMode.update(1);
         const tv=[tvId,tvPrompt,s.wall.mode,!!document.querySelector('.o-web'),screenMode.using];
         screenMode.exit(false);screenMode.update(1);
-        return {switches,active,rendered,exit,tv};
+        // Hexagon light panels: E switches, scroll dims, Q opens the colour and scene card.
+        const hx=s.hex; hx.set({on:true,brightness:.5,scene:'sunset'});
+        const hexId=aim(-7.0,3.3,hx.objects[4].getWorldPosition(new hx.objects[4].position.constructor()));
+        interactions.activate(); const offAfterE=!hx.state.on;
+        interactions.activate();
+        interactions.wheel(-100); const brighter=Math.round(hx.state.brightness*100);
+        interactions.alternate(); screenMode.update(1);
+        const card=document.querySelector('.o-hex');
+        card?.querySelector('[data-scene=ocean]')?.click();
+        const hex=[hexId,offAfterE,hx.state.on,brighter,!!card,hx.state.scene,screenMode.using];
+        screenMode.exit(false);screenMode.update(1);
+        hex.push(!document.querySelector('.o-hex'));
+        return {switches,active,rendered,exit,tv,hex};
     });
     // One door between the offices: only the hall station for the office door remains.
     assert.deepEqual(suite.switches,['hall-office'].flatMap(id=>[[id,'open'],[id,'closed']]));
     assert.deepEqual(suite.active,['computer-2',true,'computer']);
     assert.ok(suite.rendered.every(Boolean)&&suite.exit);
     assert.deepEqual(suite.tv,['wall-display-2','Browse website','website',true,true]);
+    assert.deepEqual(suite.hex,['hex-panels',true,true,55,true,'ocean',true,true]);
     // The metropolis is built, and leaving the office releases its GPU geometry.
     const city = await page.evaluate(() => {
         const o = window.__office;

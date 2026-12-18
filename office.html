@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#0c0c0d">
 <title>Office · Cyrus L Coulter</title>
-<link rel="stylesheet" href="/office/office.css?v=8">
+<link rel="stylesheet" href="/office/office.css?v=9">
 <script type="module">
 // Development entry. This page and every office file are served only with the owner
 // session issued by Edit Layout (api/office.mjs). The office is desktop-only: on
@@ -21,7 +21,7 @@ const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobi
 if (mobile) {
     message('The office is designed for desktop computers.');
 } else {
-    import('/office/build/office.js?v=15')
+    import('/office/build/office.js?v=16')
         .then(({ startOffice }) => startOffice(root))
         .catch((error) => {
             console.error(error);

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { STUDIO } from '../config.js';
 import { Computer } from './computer.js';
 import { WallHost } from './wall.js';
+import { HexPanels } from '../world/hex-panels.js';
+import { HexControl } from '../ui/hex-control.js';
 
 export function workstation(s,{os,displays,interactions,ui,screenMode,browse,sfx}) {
     const panels=[];
@@ -47,20 +49,19 @@ export function workstation(s,{os,displays,interactions,ui,screenMode,browse,sfx
             if(!wall.on)return wall.setPower(true);
             browse(wall,host);
         }});
-    decor(s,interactions,sfx);
     s.updateScreens=dt=>{
         host.update(dt);
         if(primary.app==='computer')computer.update(dt,true);
     };
     s.releaseScreens=()=>{off();host.dispose();computer.dispose();};
+    decor(s,interactions,sfx,ui,screenMode);
 }
 
 /**
- * Corner speakers (one high in each corner, toed in toward the room) and a cluster
- * of hexagonal light panels on the wall above the desk. E on a panel switches the
- * cluster on or off; colours drift slowly between warm amber and dusk blue.
+ * Corner speakers (one high in each corner, toed in toward the room) and the
+ * hexagon light panels on the wall above the desk (see world/hex-panels.js).
  */
-function decor(s,interactions,sfx){
+function decor(s,interactions,sfx,ui,screenMode){
     const g=new THREE.Group();g.name='Studio decor';
     const cab=new THREE.MeshStandardMaterial({color:0x111113,roughness:.62});
     const grille=new THREE.MeshStandardMaterial({color:0x1b1c1f,roughness:.95});
@@ -78,31 +79,30 @@ function decor(s,interactions,sfx){
         body.castShadow=true;
         sp.add(body,face,arm);g.add(sp);
     }
-    // Honeycomb of 10 panels, 23 cm across flats, on the south wall over the desk.
-    const R=.13, hexGeo=new THREE.CylinderGeometry(R,R,.012,6);
-    hexGeo.rotateX(Math.PI/2);
-    const cells=[[0,0],[1,0],[2,0],[-1,0],[.5,1],[1.5,1],[-.5,1],[0,-1],[1,-1],[.5,2]];
-    const w=Math.sqrt(3)*R, panels=[];
-    for(const [i,j] of cells){
-        const mat=new THREE.MeshStandardMaterial({color:0x2a2a2c,roughness:.5,emissive:0x000000});
-        const h=new THREE.Mesh(hexGeo,mat);
-        h.position.set(-7.05-i*w,1.72+j*R*1.5,4.85-.008);
-        h.userData.phase=(i*.37+j*.61)%1;
-        g.add(h);panels.push(h);
-    }
+    // Hexagon light panels on the south wall over the desk. E switches them, scroll
+    // dims, Q faces the cluster with its controls (scenes, colour, brightness, motion).
+    // Cells are [column, height in panel heights]: a ten-panel cluster rising right.
+    const hex=new HexPanels({
+        cells:[[-3,.5],[-2,0],[-2,1],[-1,.5],[-1,1.5],[0,1],[0,2],[1,1.5],[2,1],[2,2]],
+        origin:[-7.14,1.6],wallZ:STUDIO.maxZ,
+    });
+    g.add(hex.group);
     s.studio.add(g);
-    let on=true, level=1;
-    const amber=new THREE.Color(1,.55,.18), dusk=new THREE.Color(.25,.42,1), c=new THREE.Color();
-    interactions.add({id:'hex-panels',objects:panels,distance:3,prompt:()=>on?'Turn off panels':'Turn on panels',
-        action:()=>{on=!on;sfx?.relay?.(panels[0].position,on);}});
-    let t=0;
-    s.decor=dt=>{
-        t+=dt;
-        level+=( (on?1:0)-level)*Math.min(1,dt*4);
-        for(const h of panels){
-            const k=.5+.5*Math.sin(t*.18+h.userData.phase*6.28);
-            c.copy(amber).lerp(dusk,k).multiplyScalar(.55*level);
-            h.material.emissive.copy(c);
-        }
+    s.hex=hex;
+    const control=new HexControl(ui.root,hex);
+    const pct=()=>Math.round(hex.state.brightness*100)+'%';
+    interactions.add({id:'hex-panels',objects:hex.objects,distance:3.2,
+        prompt:()=>hex.state.on?`Turn off panels · ${pct()} · scroll to dim`:'Turn on panels',
+        altPrompt:()=>'Colour & scenes',
+        action:()=>{hex.set({on:!hex.state.on});sfx?.tick?.(hex.objects[0].position,{freq:2600,peak:.2,decay:.02});},
+        alt:()=>s.openHex(),
+        wheel:dy=>hex.set({on:true,brightness:hex.state.brightness-Math.sign(dy)*.05}),
+    });
+    s.openHex=()=>{
+        ui.setFocusMode(true);
+        screenMode.enter(hex.frame,null,{distance:2.1,fov:46,overlay:control});
     };
+    s.decor=dt=>hex.update(dt);
+    const release=s.releaseScreens;
+    s.releaseScreens=()=>{release?.();control.dispose();hex.dispose();};
 }
