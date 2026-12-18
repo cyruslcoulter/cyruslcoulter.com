@@ -8,16 +8,39 @@ export const STYLE = {
 };
 export const PROFILE = { OFFICE: 0, RESIDENTIAL: 1, NONE: 2, HOTEL: 3 };
 
-// Facade attribute layout (per vertex):
-//  aF  = (u along facade in metres, style, seed, lighting profile)
-//  aP  = (floor height, bay width, glass type, base height above street)
-//  aC  = (wall/glass tint rgb, reflectivity)
+// Facade attribute layout (per vertex). Normals are not stored: city materials are
+// flat shaded and derive them from screen-space derivatives.
+//  position  float32 x3
+//  aF  float32 x4  (u along facade in metres, style, seed, lighting profile)
+//  aP  float16 x4  (floor height, bay width, glass type, reflectivity)
+//  aC  uint8n  x4  (tint rgb, unused)
+// Indexed: walls share four vertices per quad.
+class Grow {
+    constructor(Type, n = 4096) { this.Type = Type; this.a = new Type(n); this.n = 0; }
+    reserve(k) {
+        if (this.n + k <= this.a.length) return;
+        let len = this.a.length * 2;
+        while (len < this.n + k) len *= 2;
+        const b = new this.Type(len);
+        b.set(this.a.subarray(0, this.n));
+        this.a = b;
+    }
+    push4(x, y, z, w) { this.reserve(4); const a = this.a, n = this.n; a[n] = x; a[n + 1] = y; a[n + 2] = z; a[n + 3] = w; this.n += 4; }
+    push3(x, y, z) { this.reserve(3); const a = this.a, n = this.n; a[n] = x; a[n + 1] = y; a[n + 2] = z; this.n += 3; }
+    view() { return this.a.subarray(0, this.n); }
+}
+
 export class Bucket {
     constructor(withFacade = true) {
         this.withFacade = withFacade;
-        this.pos = []; this.nrm = []; this.f = []; this.p = []; this.c = [];
+        this.pos = new Grow(Float32Array);
+        this.f = withFacade ? new Grow(Float32Array) : null;
+        this.p = withFacade ? new Grow(Float32Array) : null;
+        this.c = new Grow(Uint8Array);
+        this.idx = new Grow(Uint32Array);
     }
-    get count() { return this.pos.length / 3; }
+    get count() { return this.pos.n / 3; }
+    get triangles() { return this.idx.n / 3; }
 }
 
 export class CityWriter {
@@ -38,54 +61,43 @@ export class CityWriter {
 
     set(attrs) { Object.assign(this.attr, attrs); return this; }
 
-    vert(x, y, z, nx, ny, nz, u) {
+    vert(x, y, z, u) {
         const b = this.cur, a = this.attr;
-        b.pos.push(x, y, z);
-        b.nrm.push(nx, ny, nz);
+        const i = b.count;
+        b.pos.push3(x, y, z);
         if (b.withFacade) {
-            b.f.push(u, a.style, a.seed, a.profile);
-            b.p.push(a.floorH, a.bayW, a.glass, a.base);
-            b.c.push(a.color[0], a.color[1], a.color[2], a.refl);
-        } else {
-            b.c.push(a.color[0], a.color[1], a.color[2], a.refl);
+            b.f.push4(u, a.style, a.seed, a.profile);
+            b.p.push4(a.floorH, a.bayW, a.glass, a.refl);
         }
+        const c = a.color;
+        b.c.push4(Math.min(255, c[0] * 255) | 0, Math.min(255, c[1] * 255) | 0, Math.min(255, c[2] * 255) | 0, Math.min(255, a.refl * 255) | 0);
+        return i;
     }
 
-    tri(a, b, c, n, ua = 0, ub = 0, uc = 0) {
-        this.vert(a[0], a[1], a[2], n[0], n[1], n[2], ua);
-        this.vert(b[0], b[1], b[2], n[0], n[1], n[2], ub);
-        this.vert(c[0], c[1], c[2], n[0], n[1], n[2], uc);
-    }
+    tri(i, j, k) { const b = this.cur; b.idx.reserve(3); b.idx.push3(i, j, k); }
 
-    /** Vertical wall quad from (x0,z0)->(x1,z1), outward normal on the right-hand side. */
+    /** Vertical (or leaning) wall quad from (x0,z0)->(x1,z1); faces outward for rectPoly winding. */
     wall(x0, z0, x1, z1, y0, y1, u0 = 0, topX0, topZ0, topX1, topZ1) {
         const tx0 = topX0 ?? x0, tz0 = topZ0 ?? z0, tx1 = topX1 ?? x1, tz1 = topZ1 ?? z1;
-        const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz) || 1;
-        // Normal from the bottom edge; tapered walls lean, so include the slope.
-        const e1 = [dx, 0, dz], e2 = [tx0 - x0, y1 - y0, tz0 - z0];
-        let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-        const nl = Math.hypot(...n) || 1;
-        n = n.map((v) => v / nl);
+        const L = Math.hypot(x1 - x0, z1 - z0) || 1;
         const u1 = u0 + L;
-        const A = [x0, y0, z0], B = [x1, y0, z1], C = [tx1, y1, tz1], D = [tx0, y1, tz0];
-        this.tri(A, B, C, n, u0, u1, u1);
-        this.tri(A, C, D, n, u0, u1, u0);
+        const a = this.vert(x0, y0, z0, u0), b = this.vert(x1, y0, z1, u1), c = this.vert(tx1, y1, tz1, u1), d = this.vert(tx0, y1, tz0, u0);
+        this.tri(a, b, c);
+        this.tri(a, c, d);
         return u1;
     }
 
     /** Horizontal convex polygon (rectPoly winding) facing up or down. */
     cap(poly, y, up = true) {
-        const n = up ? [0, 1, 0] : [0, -1, 0];
+        const first = this.cur.count;
+        for (const p of poly) this.vert(p[0], y, p[1], p[0]);
         for (let i = 1; i < poly.length - 1; i++) {
-            const a = [poly[0][0], y, poly[0][1]], b = [poly[i][0], y, poly[i][1]], c = [poly[i + 1][0], y, poly[i + 1][1]];
-            if (up) this.tri(a, b, c, n, poly[0][0], poly[i][0], poly[i + 1][0]);
-            else this.tri(a, c, b, n, poly[0][0], poly[i + 1][0], poly[i][0]);
+            if (up) this.tri(first, first + i, first + i + 1);
+            else this.tri(first, first + i + 1, first + i);
         }
     }
 
-    /**
-     * Extruded convex polygon (winding as rectPoly: walls face outward). topPoly allows taper. Returns perimeter length.
-     */
+    /** Extruded convex polygon (winding as rectPoly: walls face outward). topPoly allows taper. */
     prism(poly, y0, y1, { top = true, topPoly = null, wallStyle, roofStyle = STYLE.ROOF, bottom = false } = {}) {
         let u = 0;
         const tp = topPoly || poly;
@@ -104,7 +116,7 @@ export class CityWriter {
         return u;
     }
 
-    /** Axis-free box from centre, half extents and yaw. */
+    /** Box from centre, half extents and yaw. */
     box(cx, cz, hw, hd, y0, y1, yaw = 0, opts) {
         return this.prism(rectPoly(cx, cz, hw, hd, yaw), y0, y1, opts);
     }

@@ -7,11 +7,13 @@ const G = STREET_Y;
 // Palettes (linear-ish albedo). Glass tints are what the reflective coating adds.
 const GLASS = [
     [0.30, 0.38, 0.46], [0.42, 0.45, 0.48], [0.26, 0.36, 0.34], [0.24, 0.22, 0.20], [0.20, 0.24, 0.28], [0.36, 0.40, 0.44],
+    [0.14, 0.15, 0.16], [0.34, 0.30, 0.24],
 ];
 const STONE = [
     [0.36, 0.17, 0.11], [0.30, 0.15, 0.10], [0.52, 0.47, 0.39], [0.62, 0.58, 0.50], [0.40, 0.39, 0.37], [0.66, 0.64, 0.60], [0.24, 0.23, 0.22],
 ];
-const PANEL = [[0.62, 0.61, 0.58], [0.48, 0.48, 0.47], [0.70, 0.67, 0.60], [0.30, 0.31, 0.33], [0.55, 0.53, 0.50]];
+const PANEL = [[0.62, 0.61, 0.58], [0.48, 0.48, 0.47], [0.70, 0.67, 0.60], [0.30, 0.31, 0.33], [0.55, 0.53, 0.50],
+    [0.60, 0.50, 0.40], [0.42, 0.30, 0.24], [0.74, 0.72, 0.68], [0.36, 0.34, 0.30]];
 const METAL = [[0.55, 0.56, 0.58], [0.12, 0.12, 0.13], [0.70, 0.70, 0.70], [0.32, 0.30, 0.27]];
 
 const pick = (arr, r) => arr[Math.floor(r * arr.length) % arr.length];
@@ -41,6 +43,12 @@ export class BuildingGenerator {
     tower(poly, y0, y1, o) {
         const w = this.w;
         const { style, tier, seed, color, glass, floorH = 4.0, bayW = 1.5, profile = PROFILE.OFFICE, refl = 0.55 } = o;
+        // Far tier: fold lobbies into the shaft, drop cornices and crowns (sub-pixel there).
+        if (tier === 2) {
+            if (style === STYLE.LOBBY) return 0;
+            if (y0 - G < 12.5) y0 = G;
+            if (o.minor) return 0;
+        }
         w.set({ style, seed, color, glass, floorH, bayW, profile, refl, base: y0 - G });
         return w.prism(poly, y0, y1, { wallStyle: style, roofStyle: o.roofStyle ?? STYLE.ROOF, topPoly: o.topPoly });
     }
@@ -85,13 +93,14 @@ export class BuildingGenerator {
     roof(poly, top, o) {
         const { tier, x, z, r, tall, style } = o;
         const w = this.w;
+        if (tier === 2 && !tall) return top;
         const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cz = poly.reduce((a, p) => a + p[1], 0) / poly.length;
         const ph = tall ? 8 + r() * 8 : 3.5 + r() * 2;
         const k = tall ? 0.55 + r() * 0.2 : 0.3 + r() * 0.2;
         const pent = scalePoly(poly, k, cx, cz);
         w.set({ style: STYLE.MECH, base: top - G });
         w.prism(pent, top, top + ph, { wallStyle: STYLE.MECH });
-        if (tier === 0 && tall) {
+        if (tier === 0 && tall && r() < 0.6) {
             w.begin(tier, x, z, 'detail').set({ color: [0.45, 0.46, 0.47], refl: 0.3 });
             // Cooling units on the roof deck around the penthouse.
             const n = 2 + Math.floor(r() * 4);
@@ -99,10 +108,13 @@ export class BuildingGenerator {
                 const [px, pz] = bil([poly[0], poly[1], poly[2], poly[3] || poly[2]], 0.15 + r() * 0.7, 0.12 + r() * 0.2);
                 w.box(px, pz, 2 + r() * 2, 1.5 + r(), top, top + 2.2 + r() * 1.5, r() * 3);
             }
-            // Building maintenance unit: track ring and a gantry arm.
-            w.set({ color: [0.75, 0.72, 0.62] });
-            w.box(cx, cz, Math.max(4, Math.hypot(pent[0][0] - cx, pent[0][1] - cz) * 0.9), 0.6, top + ph, top + ph + 1.6, r() * 3);
-            w.box(cx, cz, 0.5, 9, top + ph + 1.6, top + ph + 2.6, r() * 3);
+            // Building maintenance unit parked on the penthouse roof.
+            if (r() < 0.4) {
+                w.set({ color: [0.62, 0.6, 0.55] });
+                const yaw = r() * 3;
+                w.box(cx, cz, 1.6, 1.6, top + ph, top + ph + 2.5, yaw);
+                w.box(cx + Math.cos(yaw) * 5, cz + Math.sin(yaw) * 5, 5, 0.35, top + ph + 2.5, top + ph + 3.1, yaw);
+            }
             w.begin(tier, x, z, 'facade');
         }
         let peak = top + ph;
@@ -121,7 +133,7 @@ export class BuildingGenerator {
     waterTank(x, z, y, tier, r) {
         const w = this.w;
         w.begin(tier, x, z, 'detail').set({ color: [0.30, 0.22, 0.15], refl: 0.1 });
-        const p = shapePoly('round', x, z, 2.6, 2.6);
+        const p = shapePoly('round', x, z, 2.6, 2.6).filter((_, i) => i % 2 === 0);
         w.prism(p, y + 3, y + 8);
         w.prism(p, y + 8, y + 10, { topPoly: scalePoly(p, 0.05, x, z) });
         w.set({ color: [0.12, 0.12, 0.12] });
@@ -161,7 +173,7 @@ export class BuildingGenerator {
             }
         }
         // Crown: glass parapet extension that glows softly at night.
-        if (r() < 0.6) this.tower(p, G + h, G + h + floorH * 1.2, { ...base, style: STYLE.CROWN, roofStyle: STYLE.ROOF });
+        if (r() < 0.6) this.tower(p, G + h, G + h + floorH * 1.2, { ...base, style: STYLE.CROWN, roofStyle: STYLE.ROOF, minor: true });
         this.out.crowns.push([x, G + h, z, h]);
         return this.roof(p, G + h + (r() < 0.6 ? floorH * 1.2 : 0), { tier, x, z, r, tall: true, style: r() < 0.3 ? 'spire' : '' });
     }
@@ -171,13 +183,11 @@ export class BuildingGenerator {
         const color = pick(PANEL, r());
         const floorH = 3.15 + r() * 0.2, bayW = 2.6 + r() * 1.4;
         const base = { tier, seed, color, glass: 4, floorH, bayW, profile: PROFILE.RESIDENTIAL, refl: 0.25 };
+        const green = r() < 0.35;
         this.tower(poly, G, G + floorH * 2, { ...base, style: STYLE.LOBBY });
-        this.tower(poly, G + floorH * 2, G + h, { ...base, style: STYLE.RESIDENTIAL });
+        this.tower(poly, G + floorH * 2, G + h, { ...base, style: STYLE.RESIDENTIAL, roofStyle: green ? STYLE.GREEN_ROOF : STYLE.ROOF });
         if (tier === 0) this.balconies(poly, G + floorH * 2, G + h, floorH, [color[0] * 1.1, color[1] * 1.1, color[2] * 1.1], tier, x, z);
-        if (r() < 0.35) {
-            this.out.roofGardens.push([x, G + h, z, poly]);
-            this.w.set({ style: STYLE.GREEN_ROOF });
-        }
+        if (green && tier < 2) this.out.roofGardens.push([x, G + h, z, poly]);
         return this.roof(poly, G + h, { tier, x, z, r, tall: h > 80 });
     }
 
@@ -191,8 +201,8 @@ export class BuildingGenerator {
         // Projecting cornice.
         const cx = x, cz = z;
         const corn = scalePoly(poly, 1.04, cx, cz);
-        this.tower(corn, G + h, G + h + 1.4, { ...base, style: STYLE.SOLID });
-        let top = G + h + 1.4;
+        this.tower(corn, G + h, G + h + 1.4, { ...base, style: STYLE.SOLID, minor: true });
+        let top = G + h + (tier === 2 ? 0 : 1.4);
         if (tier <= 1 && r() < 0.45) this.waterTank(...bil([poly[0], poly[1], poly[2], poly[3] || poly[2]], 0.3 + r() * 0.4, 0.3 + r() * 0.4), top, tier, r);
         if (r() < 0.6) top = this.roof(poly, top, { tier, x, z, r, tall: false });
         return top;

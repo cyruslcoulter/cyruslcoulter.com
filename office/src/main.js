@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OfficeRenderer } from './engine/renderer.js';
 import { Assets, disposeTree } from './engine/assets.js';
-import { createMaterials, bindModelMaterials } from './engine/materials.js';
+import { createMaterials, bindModelMaterials, applyBoxProjection } from './engine/materials.js';
 import { FirstPersonController } from './engine/controls.js';
 import { buildArchitecture } from './world/architecture.js';
 import { LightingRig } from './world/lighting.js';
@@ -9,6 +9,7 @@ import { Exterior } from './world/exterior.js';
 import { DisplaySystem } from './world/displays.js';
 import { loadFurnishings } from './world/furnishings.js';
 import { EnvironmentProbes } from './world/environment.js';
+import { City, CityEnvironment, CITY_LAYER } from './city/index.js';
 import { OfficeUI } from './ui/overlay.js';
 import { DISPLAY, ROOM, QUALITY, QUALITY_ORDER } from './config.js';
 
@@ -44,7 +45,10 @@ export async function startOffice(root, { onLeave } = {}) {
     const renderer = office.renderer;
     const scene = new THREE.Scene();
     scene.name = 'Office';
-    const camera = new THREE.PerspectiveCamera(62, canvas.clientWidth / Math.max(1, canvas.clientHeight), 0.05, 20000);
+    const camera = new THREE.PerspectiveCamera(62, canvas.clientWidth / Math.max(1, canvas.clientHeight), 0.05, 160);
+    // The city renders in its own depth range (see OfficeRenderer.setupPipeline).
+    const cityCamera = new THREE.PerspectiveCamera(62, camera.aspect, 6, 40000);
+    cityCamera.layers.set(CITY_LAYER);
 
     const assets = new Assets(renderer, (p) => ui.progress(0.1 + p * 0.7, 'Loading materials and furniture'));
     assets.setAnisotropy(office.quality.anisotropy);
@@ -58,7 +62,7 @@ export async function startOffice(root, { onLeave } = {}) {
     scene.add(arch.group);
     const lighting = new LightingRig(scene, arch.anchors, office.quality);
     const exterior = new Exterior(scene, lighting.sunDirection);
-    exterior.sky.userData.noAO = true;
+    exterior.group.traverse((o) => o.layers.set(CITY_LAYER));
 
     const displays = new DisplaySystem();
     const furnishings = await loadFurnishings(assets, m, scene, displays, arch.colliders, arch.anchors);
@@ -76,11 +80,41 @@ export async function startOffice(root, { onLeave } = {}) {
     // Wait until every texture has arrived before capturing the probes.
     await Promise.race([assets.whenIdle(), new Promise((r) => setTimeout(r, 20000))]);
 
-    ui.progress(0.9, 'Lighting the room');
-    office.setupPipeline(scene, camera);
-    const probes = new EnvironmentProbes(renderer, scene, exterior);
-    probes.build({ size: office.quality.probeSize, bounces: 2 });
+    // Interior reflections use the room box for parallax correction.
+    {
+        const mats = [];
+        for (const root of [arch.group, furnishings.group]) root.traverse((o) => { if (o.isMesh) mats.push(...[o.material].flat()); });
+        applyBoxProjection(mats, {
+            min: new THREE.Vector3(ROOM.minX, 0, ROOM.minZ), max: new THREE.Vector3(ROOM.maxX, ROOM.height + 0.17, ROOM.maxZ),
+            probe: new THREE.Vector3(0, 1.45, -0.2),
+        });
+    }
+
+    // Phase 2: the metropolis, generated in the browser from a seeded plan.
+    const city = new City();
+    await city.build((p, label) => ui.progress(0.84 + p * 0.1, label));
+    scene.add(city.group, city.nearGroup);
+    const environment = new CityEnvironment(city, { lighting, exterior, renderer });
+    const timePresets = { day: 10.5, evening: 19.6, night: 21.75 };
+    const startTime = params.get('time') in timePresets ? params.get('time') : prefs.time || 'day';
+
+    ui.progress(0.95, 'Lighting the room');
+    office.setupPipeline(scene, camera, cityCamera);
+    const probes = new EnvironmentProbes(renderer, scene);
+    function relight(name) {
+        environment.setTime(timePresets[name]);
+        // Interior exposure follows the eye's adaptation between day and night.
+        const night = city.uniforms.uNight.value;
+        renderer.toneMappingExposure = 0.78 + 0.6 * night;
+        city.bakeShadows(renderer, lighting.sunDirection, office.quality.shadowMap >= 4096 ? 4096 : 2048);
+        city.uniforms.uCityShadowOn.value = night > 0.6 ? 0 : 1;
+        probes.build({ size: office.quality.probeSize, bounces: 2, outdoor: [city.group, exterior.group], city,
+            cityProbeAt: new THREE.Vector3(650, -170, -900),
+            hide: [...lighting.circuits.values()].flatMap((c) => c.emissives) });
+    }
+    relight(startTime);
     renderer.compile(scene, camera);
+    renderer.compile(scene, cityCamera);
 
     const controls = new FirstPersonController(camera, canvas, arch.colliders);
     controls.sensitivity = 0.0021 * (prefs.sensitivity || 1);
@@ -111,7 +145,8 @@ export async function startOffice(root, { onLeave } = {}) {
     if (stats) ui.stats.hidden = false;
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
-        state, scene, camera, renderer, controls, lighting, displays, arch,
+        state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
+        setTime: (name) => relight(name),
         quality: () => office.qualityName,
         // Used by automated QA to render a specific viewpoint deterministically.
         renderNow: () => { controls.apply(0); office.render(0.016); },
@@ -129,6 +164,7 @@ export async function startOffice(root, { onLeave } = {}) {
         }
         controls.update(dt);
         exterior.update(dt);
+        city.update(dt);
         const t0 = performance.now();
         office.render(dt);
         frames++;
@@ -183,6 +219,8 @@ export async function startOffice(root, { onLeave } = {}) {
         onEnter: () => controls.lock(),
         onQuality: (q) => setQuality(q),
         onSensitivity: (v) => { controls.sensitivity = 0.0021 * v; prefs.sensitivity = v; writePrefs(prefs); },
+        time: startTime,
+        onTime: (t) => { relight(t); prefs.time = t; writePrefs(prefs); },
     });
     let entered = false;
     controls.on('lockchange', (locked) => {
@@ -206,6 +244,7 @@ export async function startOffice(root, { onLeave } = {}) {
         window.removeEventListener('resize', onResize);
         controls.dispose();
         probes.dispose();
+        city.dispose();
         lighting.dispose();
         exterior.dispose();
         displays.dispose();

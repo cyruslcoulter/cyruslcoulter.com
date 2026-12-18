@@ -80,6 +80,17 @@ export function createMaterials(assets) {
     m.glass = phys({ color: 0x0d1211, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.28,
         envMapIntensity: 1.0, specularIntensity: 1, ior: 1.52, depthWrite: false,
         side: THREE.DoubleSide });
+    // The cove emitters sit inside a ceiling slot that hides them from the windows; an
+    // area light has no occlusion, so keep its analytic highlight off the glazing.
+    m.glass.onBeforeCompile = (shader) => {
+        const inline = (src) => {
+            for (let i = 0; i < 4; i++) src = src.replace(/^[ \t]*#include +<([\w./]+)>/gm, (mm, n) => THREE.ShaderChunk[n] ?? mm);
+            return src.replace(/\bNUM_RECT_AREA_LIGHTS\b/g, '0');
+        };
+        shader.vertexShader = inline(shader.vertexShader);
+        shader.fragmentShader = inline(shader.fragmentShader);
+    };
+    m.glass.customProgramCacheKey = () => 'glass-no-area';
     m.screenGlass = phys({ color: 0x000000, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02 });
     return m;
 }
@@ -126,4 +137,43 @@ export function bindModelMaterials(root, m) {
         if (name?.startsWith('leaf_')) o.castShadow = true;
     });
     if (unknown.size) console.warn('office: unmapped materials', [...unknown]);
+}
+
+/**
+ * Parallax-corrected (box-projected) reflections for the interior: reflection rays are
+ * intersected with the room's box before sampling the probe, so reflections of the
+ * cove light, desk and walls sit where those objects are instead of at infinity.
+ */
+export function applyBoxProjection(materials, { min, max, probe }) {
+    const done = new Set();
+    for (const mat of materials) {
+        if (!mat || done.has(mat) || !(mat.isMeshStandardMaterial)) continue;
+        done.add(mat);
+        const prev = mat.onBeforeCompile;
+        const prevKey = mat.customProgramCacheKey?.bind(mat);
+        mat.onBeforeCompile = (shader, renderer) => {
+            prev?.call(mat, shader, renderer);
+            shader.uniforms.uBoxMin = { value: min };
+            shader.uniforms.uBoxMax = { value: max };
+            shader.uniforms.uProbePos = { value: probe };
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', '#include <common>\nvarying vec3 vBoxWorld;')
+                .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBoxWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+            shader.fragmentShader = shader.fragmentShader
+                .replace('#include <common>', `#include <common>
+                    varying vec3 vBoxWorld;
+                    uniform vec3 uBoxMin, uBoxMax, uProbePos;
+                    vec3 boxProject( vec3 dir ) {
+                        vec3 t1 = ( uBoxMax - vBoxWorld ) / dir, t2 = ( uBoxMin - vBoxWorld ) / dir;
+                        vec3 tf = max( t1, t2 );
+                        float t = min( min( tf.x, tf.y ), tf.z );
+                        return normalize( vBoxWorld + dir * max( t, 0.0 ) - uProbePos );
+                    }`)
+                .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment)
+                .replace('reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );',
+                    'reflectVec = boxProject( transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ) );');
+        };
+        mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|boxproj';
+        mat.needsUpdate = true;
+    }
 }

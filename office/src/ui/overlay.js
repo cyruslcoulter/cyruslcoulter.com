@@ -26,6 +26,9 @@ export class OfficeUI {
                     <label>Graphics
                         <select data-quality>${QUALITY_ORDER.map((q) => `<option value="${q}">${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}</select>
                     </label>
+                    <label>Time of day
+                        <select data-time><option value="day">Day</option><option value="evening">Evening</option><option value="night">Night</option></select>
+                    </label>
                     <label>Mouse sensitivity
                         <input type="range" min="0.4" max="2.5" step="0.05" data-sensitivity>
                     </label>
@@ -65,7 +68,10 @@ export class OfficeUI {
         this.dot.hidden = false;
     }
 
-    bind({ onEnter, onQuality, onSensitivity, quality, sensitivity }) {
+    bind({ onEnter, onQuality, onSensitivity, quality, sensitivity, time, onTime }) {
+        const t = this.menu.querySelector('[data-time]');
+        t.value = time;
+        t.addEventListener('change', () => onTime(t.value));
         this.menu.querySelector('[data-enter]').addEventListener('click', onEnter);
         const q = this.menu.querySelector('[data-quality]');
         q.value = quality;

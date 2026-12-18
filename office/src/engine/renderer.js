@@ -31,9 +31,16 @@ export class OfficeRenderer {
         this.info = { frameMs: 0, fps: 0 };
     }
 
-    setupPipeline(scene, camera) {
+    /**
+     * Two depth ranges in one frame: the city (6 m .. 40 km) is drawn first with its
+     * own camera, then the depth buffer is cleared and the office (5 cm .. 160 m) is
+     * drawn over it. Each range keeps full depth precision, so neither distant roads
+     * nor close-up furniture z-fight.
+     */
+    setupPipeline(scene, camera, cityCamera = null) {
         this.scene = scene;
         this.camera = camera;
+        this.cityCamera = cityCamera;
         this.buildComposer();
     }
 
@@ -51,7 +58,13 @@ export class OfficeRenderer {
         const composer = new EffectComposer(r, target);
         composer.setPixelRatio(pr);
         composer.setSize(w, h);
-        composer.addPass(new RenderPass(this.scene, this.camera));
+        if (this.cityCamera) {
+            composer.addPass(new RenderPass(this.scene, this.cityCamera));
+            const interior = new RenderPass(this.scene, this.camera);
+            interior.clear = false;
+            interior.clearDepth = true;
+            composer.addPass(interior);
+        } else composer.addPass(new RenderPass(this.scene, this.camera));
         if (q.ao) {
             const ao = new GTAOPass(this.scene, this.camera, w * pr, h * pr);
             ao.output = GTAOPass.OUTPUT.Default;
@@ -100,14 +113,23 @@ export class OfficeRenderer {
 
     resize() {
         const { w, h } = this.size();
-        this.camera.aspect = w / h;
-        this.camera.updateProjectionMatrix();
+        for (const cam of [this.camera, this.cityCamera]) {
+            if (!cam) continue;
+            cam.aspect = w / h;
+            cam.updateProjectionMatrix();
+        }
         this.renderer.setSize(w, h, false);
         this.composer.setPixelRatio(this.renderer.getPixelRatio());
         this.composer.setSize(w, h);
     }
 
     render(dt) {
+        if (this.cityCamera) {
+            this.cityCamera.position.copy(this.camera.position);
+            this.cityCamera.quaternion.copy(this.camera.quaternion);
+            if (this.cityCamera.fov !== this.camera.fov) { this.cityCamera.fov = this.camera.fov; this.cityCamera.updateProjectionMatrix(); }
+            this.cityCamera.updateMatrixWorld();
+        }
         this.composer.render(dt);
     }
 

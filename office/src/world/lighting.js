@@ -100,6 +100,17 @@ export class LightingRig {
         this.addCircuit('downlights', downs, lenses);
     }
 
+    /** Daylight level 0..1 and sun elevation (sin) for colour/intensity (Phase 3 hook). */
+    setDaylight(day, elevation) {
+        const c = this.circuits.get('sun');
+        const k = day * Math.min(1, elevation / 0.25 + 0.15);
+        c.design[0] = 5.5;
+        this.sun.intensity = 5.5 * k * c.level;
+        this.sun.visible = k > 0.001;
+        const warm = Math.max(0, 1 - elevation / 0.35);
+        this.sun.color.copy(kelvin(5600 - 2400 * warm));
+    }
+
     setSunDirection(dir) {
         this.sunDirection.copy(dir).normalize();
         this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDirection, 20);
