@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const model = import('../office/src/weather/model.js');
 
 test('the whole weather distribution and all deterministic replays are stable', async () => {
@@ -92,7 +92,13 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
     const cfg=JSON.parse(readFileSync('vercel.json'));
     const routes=cfg.routes.slice(0,cfg.routes.findIndex(r=>r.handle==='filesystem'));
     const match=p=>routes.find(r=>new RegExp('^'+r.src+'$').test('/'+p));
-    const files=cfg.functions['api/office.mjs'].includeFiles.slice(1,-1).split(',');
+    const bundled=cfg.functions['api/office.mjs'].includeFiles;
+    assert.ok(bundled.length<=256);
+    const publicFiles=['dashboard','editor','cursors','liquid-glass','tile-contrast','visit','visitor-analytics','visitor-messages'];
+    const games=readdirSync('.').filter(f=>/\.(css|js|webp|bin|svg)$/.test(f) && !publicFiles.includes(f.split('.')[0]));
+    const files=['arcade.html','solstice.html','office.html','office/office.css',...games];
+    const patterns=bundled.slice(1,-1).split(',');
+    for(const file of files) assert.ok(patterns.some(p=>require('node:path').matchesGlob(file,p)),file);
     for (const file of [...files,'arcade','solstice','office/build/office.js','office/assets/textures/city.webp']) {
         assert.ok(match(file)?.dest.startsWith('/api/office?path='),file);
     }
