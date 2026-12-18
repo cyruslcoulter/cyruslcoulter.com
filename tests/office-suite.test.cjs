@@ -39,7 +39,7 @@ for(const [x,sign] of [[-2.711,1],[-4.47,-1]]){
     });
 }
 
-test('Capsule walks across the connected suite and challenges both moving doors and furnishings',async()=>{
+test('Capsule walks across the connected suite and challenges the moving door and furnishings',async()=>{
     const [{Plug,touches},{suiteColliders},{FirstPersonController},{PLAYER}]=await lib;
     const {Group,Vector3}=await three;
     const c={bounds:{minX:-2.681,maxX:2.625,minZ:-2.33,maxZ:2.396},boxes:[],circles:[]};
@@ -66,7 +66,8 @@ test('Capsule walks across the connected suite and challenges both moving doors 
         let a=0;
         for(let i=0;i<30000;i++){
             if(!(i%57))a=rand()*Math.PI*2;
-            if(!(i%233))doors[rand()>.5?1:0].operate();
+            // One door between the offices: the studio doorway stays open.
+            if(!(i%233)){rand();doors[0].operate();}
             move(Math.cos(a)*.03,Math.sin(a)*.03);
         }
     }

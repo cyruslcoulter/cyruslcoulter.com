@@ -112,25 +112,7 @@ def desk():
     rod('rubber',(502,778,-124),(510,778,-124),8,n=24)
     curve('braid',[(506,759,-101),(506,743,219),(710,750,180),(750,747,373)],1.6)
     curve('rubber',[(150,752,-121),(140,749,-38),(25,745,130),(10,744,357)],2)
-    for x in [-1030,1280]:
-        ball('plastic',x,797,101,113,114,116)
-        rod('rubber',(x,793,86),(x,821,57),44,n=48)
-        rod('copper',(x,818,59),(x,824,53),25,19,n=48)
-        rod('metal',(x,823,54),(x,826,51),12,n=32)
-    # Headset, strap, stand and Touch controllers beside the tower.
-    block('powder',930,747,-169,221,12,158)
-    rod('aluDark',(930,750,-169),(930,865,-169),13)
-    ball('rubber',930,875,-168,178,91,110)
-    ball('ceramic',930,875,-194,195,102,94)
-    for x in [879,930,981]:
-        ball('glassDark',x,875,-240+(x!=930)*6,20,61,11)
-        for y in [862,886]:ball('lens',x,y,-245+(x!=930)*6,11,11,6)
-    curve('white',[(850,876,-178),(798,880,-12),(1062,880,-12),(1010,876,-178)],9)
-    for x in [746,811]:
-        rod('white',(x,768,-310),(x,785,-228),19,25,n=32)
-        ball('white',x,785,-224,68,53,68);ball('plastic',x,803,-224,61,23,62)
-        ball('rubber',x-10,817,-225,20,11,20)
-        for a in [-1,1]:ball('metal',x+12,812,-224+8*a,9,6,9)
+    # Desk speakers and the headset were removed: speakers now hang in the room corners.
     save('studio_desk')
 
 def rail():
@@ -309,4 +291,7 @@ def fig():
                 prev=row
     save('studio_fig')
 
-desk();rail();pc();fig()
+if __name__=='__main__':
+    only=[a for a in sys.argv[sys.argv.index('--')+1:]] if '--' in sys.argv else []
+    for name,fn in [('desk',desk),('rail',rail),('pc',pc),('fig',fig)]:
+        if not only or name in only: fn()

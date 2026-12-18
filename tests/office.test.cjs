@@ -202,11 +202,21 @@ test('desktop office loads, keeps the walker inside the room and clear of furnit
         });
         screenMode.exit(false);
         screenMode.update(1);
-        return {switches,active,rendered,exit:!primary.app&&!screenMode.using};
+        const exit=!primary.app&&!screenMode.using;
+        // Office 2's wall display browses the live website like Office 1's.
+        const tvId=aim(-7.3,1.85,s.wall.display.mesh.getWorldPosition(new s.wall.display.mesh.position.constructor()));
+        const tvPrompt=document.querySelector('.o-prompt span').textContent;
+        interactions.activate();
+        screenMode.update(1);
+        const tv=[tvId,tvPrompt,s.wall.mode,!!document.querySelector('.o-web'),screenMode.using];
+        screenMode.exit(false);screenMode.update(1);
+        return {switches,active,rendered,exit,tv};
     });
-    assert.deepEqual(suite.switches,['hall-office','hall-studio','studio-hall'].flatMap(id=>[[id,'open'],[id,'closed']]));
+    // One door between the offices: only the hall station for the office door remains.
+    assert.deepEqual(suite.switches,['hall-office'].flatMap(id=>[[id,'open'],[id,'closed']]));
     assert.deepEqual(suite.active,['computer-2',true,'computer']);
     assert.ok(suite.rendered.every(Boolean)&&suite.exit);
+    assert.deepEqual(suite.tv,['wall-display-2','Browse website','website',true,true]);
     // The metropolis is built, and leaving the office releases its GPU geometry.
     const city = await page.evaluate(() => {
         const o = window.__office;

@@ -50,6 +50,9 @@ export class HiddenRoom {
         shell.add(a);
         const back=new StaticBuilder('Walnut core');
         back.box([-.03,.008,-.55],[.013,2.208,.55],m.walnut,{radius:.001,grainAxis:1});
+        // Matte black backer, larger than the leaf, so the shadow gaps around the
+        // closed door read as dark reveals instead of showing light from beyond.
+        back.box([-.062,-.002,-.588],[-.034,2.236,.588],m.reveal);
         shell.add(back.build());
         arch.concealedDoor=shell;
         arch.group.add(shell);
@@ -78,16 +81,14 @@ export class HiddenRoom {
         this.room=buildStudio(m);
         this.studio.add(this.room);
         this.hall.add(buildHall(hall));
-        const slab=new StaticBuilder('Sliding walnut');
-        slab.box([-.03,.008,-.55],[.03,2.208,.55],m.walnut,{grainAxis:1,radius:.001});
-        this.second.panel.add(slab.build());
+        // One door only: the studio side of the passage is an open cased doorway.
+        this.second.setOpen(true);
+        this.second.panel.visible=false;
         const frame=new StaticBuilder('Casing');
-        for(const z of [.042,1.158]){
+        for(const z of [.042,1.158])
             frame.box([-4.513,0,z-.011],[-4.425,2.224,z+.011],m.steel,{radius:.001});
-            frame.box([-4.51,0,z-.012],[-4.498,2.219,z+.012],m.rubber);
-        }
         frame.box([-4.513,2.214,.03],[-4.425,2.238,1.17],m.steel);
-        for (const [x,d] of [[-4.55,-1],[-2.79,1]]) {
+        for (const [x,d] of [[-2.79,1]]) {
             const a=.05+Math.min(0,d*1.15), b=1.15+Math.max(0,d*1.15);
             frame.box([x-.014,.0002,a],[x+.014,.0015,b],m.brushed);
             frame.box([x-.003,.0015,a],[x+.003,.0018,b],m.reveal);
@@ -103,11 +104,9 @@ export class HiddenRoom {
         frame.box([-2.78,0,-.21],[-2.728,2.22,.03],hall.base);
         this.hall.add(frame.build());
         station(m,this.first,this.hall,-2.785,-.10,-1,'hall-office');
-        station(m,this.second,this.hall,-4.42,1.30,1,'hall-studio');
-        station(m,this.second,this.studio,-4.507,1.30,-1,'studio-hall');
     }
     bind(interactions) {
-        for(const door of [this.first,this.second]) for(const {id,group} of door.buttons)
+        for(const door of [this.first]) for(const {id,group} of door.buttons)
             interactions.add({id,objects:[group],distance:1.4,enabled:()=>this.ready,
                 prompt:()=>door.target?'Close':'Open',action:()=>door.operate()});
     }
@@ -120,8 +119,10 @@ export class HiddenRoom {
         this.first.update(dt,p); this.second.update(dt,p);
         this.returnPad.visible=this.ready&&this.first.p>.2;
         const inHall=p.x<-2.68 && p.x>-4.53, inStudio=p.x<=-4.5;
-        this.group.visible=this.ready && (inHall || inStudio || this.first.p>0 || this.second.p>0);
-        this.studio.visible=this.group.visible && (inStudio || this.first.p>0 || this.second.p>0);
+        // With a single door, the suite (passage and studio) is drawn only once that
+        // door is moving or open, or the visitor is already through it.
+        this.group.visible=this.ready && (inHall || inStudio || this.first.p>0);
+        this.studio.visible=this.group.visible;
     }
     dispose(){ this.releaseScreens?.();this.first.stop();this.second.stop(); }
 }

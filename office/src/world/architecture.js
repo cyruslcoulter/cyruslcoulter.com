@@ -39,9 +39,7 @@ export function buildArchitecture(m, hardware) {
     floor.name = 'Floor';
     floor.receiveShadow = true;
     group.add(floor);
-    // Saw-cut control joints (4 mm) on a ~2.7 m grid, as a contractor would lay them.
-    for (const x of [0.0]) sb.box([x - 0.002, 0.0002, minZ], [x + 0.002, 0.0008, maxZ], m.reveal, { castShadow: false });
-    for (const z of [0.0]) sb.box([minX, 0.0002, z - 0.002], [maxX, 0.0008, z + 0.002], m.reveal, { castShadow: false });
+    // (No saw-cut joints: the line at z = 0 ran into the concealed door's seam.)
 
     // ---------------------------------------------------------- walnut wall (W)
     const wx = minX + WALNUT.thickness;   // finished face of the panels

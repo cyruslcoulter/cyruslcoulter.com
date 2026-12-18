@@ -93,6 +93,7 @@ export async function streamSuite(ctx,disposed){
             const {state:w}=environment;
             breeze.value.set(breeze.value.x+dt,.4+w.wind*.07);
             s.updateScreens(dt);
+            s.decor?.(dt);
             s.spin(dt,camera);
             s.bloom=office.quality.bloom;
             s.lights.update(dt,ctx.displays,w.energy*(1-.55*s.lights.config.tint));

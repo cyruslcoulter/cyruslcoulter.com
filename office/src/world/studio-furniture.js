@@ -19,7 +19,7 @@ export async function loadSuite(assets,next) {
             await next();
             assets.renderer.initTexture(tex);
         }
-        for(const id of ['desk','rail','hangers','fig','pc']){
+        for(const id of ['desk','fig','pc']){
             await next();
             models[id]=await assets.model('studio_'+id);
         }
@@ -76,7 +76,7 @@ export function furnitureMaterials(base,{stipple,coat,tray},breeze) {
 }
 
 export function assemble(s,m,models,furnishings) {
-    const {desk,pc,fig,rail,hangers}=models;
+    const {desk,pc,fig}=models;
     const rotors=[];
     for(const root of Object.values(models)) root.traverse(o=>{
         if(o.name.startsWith('Rotor_'))rotors.push(o);
@@ -89,23 +89,22 @@ export function assemble(s,m,models,furnishings) {
     });
     const chair=furnishings.chair.clone(),tv=furnishings.tv.clone();
     desk.position.set(STUDIO.desk[0],0,STUDIO.desk[1]);
-    pc.position.set(-8.56,.74,4.233);
+    // Glass side panel faces across the desk toward the keyboard and mouse (+x).
+    pc.position.set(-8.56,.74,4.45);
+    pc.rotation.y=-Math.PI/2;
     const window=new THREE.Mesh(new THREE.BoxGeometry(.448,.468,.004),m.panel);
     window.position.set(0,.263,-.113); pc.add(window);
     fig.position.set(STUDIO.plant[0],0,STUDIO.plant[1]);
-    chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);chair.rotation.y=0;
+    // Same Embody as Office 1, turned to face the desk.
+    chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);chair.rotation.y=furnishings.chair.rotation.y+Math.PI;
     tv.position.set(-9.313,1.45,1.85);tv.rotation.y=Math.PI/2;
-    rail.position.set(-4.55,2.26,.025);
-    hangers.position.set(-.08,2.26,0);
-    hangers.rotation.y=rail.rotation.y=Math.PI/2;
-    s.second.panel.add(hangers);
-    s.second.hangers=hangers;
-    s.studio.add(rail,desk,pc,fig,chair,tv);
-    s.models={desk,chair,tv,fig,pc,rail,hangers};
+    // Single door: no sliding leaf, so no track or hangers in the studio doorway.
+    s.studio.add(desk,pc,fig,chair,tv);
+    s.models={desk,chair,tv,fig,pc};
     s.fans=rotors;
     s.fansOn=true;
     const frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
-    const bounds=new THREE.Sphere(new THREE.Vector3(-8.56,1,4.233),.36);
+    const bounds=new THREE.Sphere(new THREE.Vector3(-8.56,1,4.45),.36);
     s.spin=(dt,camera)=>{
         if(!s.fansOn||!s.group.visible||!s.studio.visible)return;
         frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));

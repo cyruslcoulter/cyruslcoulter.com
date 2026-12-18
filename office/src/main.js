@@ -237,11 +237,13 @@ export async function startOffice(root, { onLeave } = {}) {
         },
         alt: () => wall?.toggle(),
     });
-    function browseWall() {
-        wallHost.run('website');
+    // Both offices' wall displays browse the same way: the host shows the site's
+    // loading tiles, then the live page lays over the panel once the camera arrives.
+    function browseWall(display = wall, host = wallHost) {
+        host.run('website');
         ui.setFocusMode(true);
         // Square-on to the panel, at a distance where it fills most of the view.
-        screenMode.enter(wall.mesh, null, { distance: 1.75, fov: 44, overlay: web });
+        screenMode.enter(display.mesh, null, { distance: 1.75, fov: 44, overlay: web });
     }
     const monitorObjects = ['MonitorLeft', 'MonitorRight'].map((n) => furnishings.desk.getObjectByName(n)).filter(Boolean);
     interactions.add({
@@ -568,7 +570,7 @@ export async function startOffice(root, { onLeave } = {}) {
     frame();
     assets.manager.onProgress=undefined;
     streamSuite({assets,renderer,scene,camera,hiddenRoom,interactions,m,office,environment,
-        controls,lighting,furnishings,os,displays,ui,screenMode,sfx,restoreSuite(){
+        controls,lighting,furnishings,os,displays,ui,screenMode,sfx,browse:browseWall,restoreSuite(){
             if(!restored)return;
             for(const d of [...hiddenRoom.panels,hiddenRoom.wall.display]){
                 const saved=restored.displays?.[d.id];
