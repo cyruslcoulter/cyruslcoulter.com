@@ -845,7 +845,7 @@ export class BuildingGenerator {
             const cut = (y0, y1) => [Math.max(y0, ya), Math.min(y1, yb)];
             for (const [y0, y1] of [cut(G, -0.75), cut(3.9, 95)]) if (y1 > y0) { north(w, -43, 2.85, y0, y1); east(w, -2.55, 43.3, y0, y1); }
             const [m0, m1] = cut(-0.75, 3.9);
-            if (m1 > m0) { north(w, -43, -2.85, m0, m1); east(w, 2.55, 43.3, m0, m1); }
+            if (m1 > m0) { north(w, -43, -9.30, m0, m1); north(w, -4.50, -2.85, m0, m1); east(w, 2.55, 43.3, m0, m1); }
         };
         pieces(nearW, -48, 60);
         pieces(farW, G, -46);

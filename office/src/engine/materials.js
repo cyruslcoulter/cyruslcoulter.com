@@ -82,7 +82,7 @@ export function createMaterials(assets) {
         side: THREE.DoubleSide });
     // The cove emitters sit inside a ceiling slot that hides them from the windows; an
     // area light has no occlusion, so keep its analytic highlight off the glazing.
-    m.glass.onBeforeCompile = (shader) => {
+    m.glass.onBeforeCompile = m.glassPatch = (shader) => {
         const inline = (src) => {
             for (let i = 0; i < 4; i++) src = src.replace(/^[ \t]*#include +<([\w./]+)>/gm, (mm, n) => THREE.ShaderChunk[n] ?? mm);
             return src.replace(/\bNUM_RECT_AREA_LIGHTS\b/g, '0');

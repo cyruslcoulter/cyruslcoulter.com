@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import { STUDIO, HALL, SLAT, GLAZING } from '../config.js';
+import { StaticBuilder } from './builder.js';
+import { boxUV } from '../engine/assets.js';
+
+// The shell uses the same metre UVs and slat stock in both new spaces.
+// The south and east walls finish on the inside face of the 16 mm board.
+export function suiteMaterials(base, normal, orm) {
+    const m = {};
+    for (const key of ['floor','rug','felt','walnut','walnutDesk','steel','steelMullion','brushed','reveal','plastic','rubber','ceramic','aluDark','keycap','mulch','pebble','stem','chairMesh','chairFabric','screenGlass']) {
+        m[key] = base[key].clone();
+    }
+    m.walnut.roughness = 1;
+    m.brushed.anisotropy = .42;
+    m.glass = base.glass.clone();
+    m.glass.onBeforeCompile = base.glassPatch;
+    m.glass.customProgramCacheKey = ()=>'studio-glass';
+    m.board = new THREE.MeshStandardMaterial({color:0x1f2b45,roughness:.625,normalMap:normal,
+        normalScale:new THREE.Vector2(.38,.38),metalness:0});
+    m.board.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float tape = abs(fract((vBoxWorld.x+vBoxWorld.z)/1.22+.5)-.5)*1.22;
+          roughnessFactor -= .025*(1.-smoothstep(.0,.075,tape));`);
+    };
+    m.base = new THREE.MeshStandardMaterial({color:0x192238,roughness:.54});
+    m.socket = new THREE.MeshStandardMaterial({color:0x303743,roughness:.47});
+    m.powder = new THREE.MeshStandardMaterial({color:0x232529,roughness:1,roughnessMap:orm,aoMap:orm,metalnessMap:orm});
+    return m;
+}
+
+export function ceiling(b,m,r,margin=.055) {
+    const {minX:x,maxX:X,minZ:z,maxZ:Z,height:h}=r;
+    const {width:w,depth:d,pitch}=SLAT;
+    b.box([x,h-.018,z],[X,h,Z],m.felt);
+    const n=Math.floor((Z-z-2*margin)/pitch);
+    for(let i=0;i<n;i++){
+        const at=(Z+z+(2*i+1-n)*pitch)*.5;
+        b.box([x+margin,h-.021-d,at-w/2],[X-margin,h-.021,at+w/2],m.walnut,
+            {radius:.0008,grainAxis:0,uvOffset:[i*.419,i*.731]});
+    }
+    for (const u of [x+margin,X-margin])
+        b.box([u-.01,h-.065,z],[u+.01,h-.022,Z],m.walnut,{grainAxis:2});
+}
+export function floor(b,m,r) {
+    const g = new THREE.PlaneGeometry(r.maxX-r.minX,r.maxZ-r.minZ);
+    g.rotateX(-Math.PI/2);
+    g.translate((r.maxX+r.minX)/2,0,(r.maxZ+r.minZ)/2);
+    boxUV(g,{offset:[.37,.81]});
+    b.add(g,m.floor);
+}
+function outlet(b,m,x,z,side){
+    const piece=(a,h,w,d,t,mat)=>{
+        const start=side===0?[x+a-w/2,h,z-d]:[x+d-t,h,z+a-w/2];
+        const end=side===0?[x+a+w/2,h+.0001,z-d+t]:[x+d,h+.0001,z+a+w/2];
+        end[1]=.6-h;
+        b.box(start,end,mat,{radius:.0006});
+    };
+    piece(0,.242,.075,.004,.004,m.socket);
+    piece(0,.266,.037,.006,.002,m.base);
+    for(const h of [.28,.32]) for(const a of [-.007,.007]){
+        const start=side===0?[x+a-.0015,h-.005,z-.007]:[x+.006,h-.005,z+a-.0015];
+        b.box(start,[start[0]+(side?.001:.003),h+.005,start[2]+(side?.003:.001)],m.reveal);
+    }
+}
+
+export function buildStudio(m) {
+    const r = STUDIO, {minX:x,maxX:X,minZ:z,maxZ:Z,height:h} = r;
+    const room=new THREE.Group(), b=new StaticBuilder('Studio shell');
+    room.name='Office 2';
+    floor(b,m,r);
+    ceiling(b,m,r);
+    const board=(a,c)=>b.box(a,c,m.board);
+    const trim=(a,c)=>b.box(a,c,m.base,{radius:.0008});
+    board([x-.016,0,Z],[X+.016,h,Z+.016]);
+    trim([x,.005,Z-.011],[X,.105,Z]);
+    for (const [a,c] of [[z,.042],[1.158,Z]]) {
+        board([X,0,a],[X+.016,h,c]);
+        trim([X-.011,.005,a],[X,.105,c]);
+    }
+    board([X,2.216,.042],[X+.016,h,1.158]);
+    // Recessed OLED, 20 mm shadow reveal and bead on the plaster returns.
+    const a=1.85-1.123, c=1.85+1.123, lo=1.45-.65, hi=1.45+.65;
+    board([x-.016,0,z],[x,h,a]); board([x-.016,0,c],[x,h,Z]);
+    board([x-.016,0,a],[x,lo,c]); board([x-.016,hi,a],[x,h,c]);
+    b.box([x-.094,lo-.01,a-.01],[x-.091,hi+.01,c+.01],m.reveal);
+    for(const p of [a,c]) {
+        trim([x-.09,lo,p-.002],[x+.001,hi,p+.002]);
+        b.box([x-.004,lo,p-.001],[x+.001,hi,p+.001],m.socket);
+    }
+    for(const y of [lo,hi]) trim([x-.09,y-.002,a],[x+.001,y+.002,c]);
+    trim([x,.005,z],[x+.011,.105,Z]);
+    for (const k of [-8.1,-5.4]) b.box([k,0,z],[k+.003,.0006,Z],m.reveal,{castShadow:false});
+    b.box([x,0,2.4],[X,.0006,2.403],m.reveal,{castShadow:false});
+    const [rx,rz,rw,rd]=r.rug;
+    b.box([rx-rw/2,.0008,rz-rd/2],[rx+rw/2,.012,rz+rd/2],m.rug,{radius:.004});
+    outlet(b,m,-6.8,Z,0); outlet(b,m,x,1.71,1); outlet(b,m,x,-.36,1);
+    // The north bay is set back 1.25 m from the tower skin. Line the
+    // reveal up to the opening in the existing near-tower mesh.
+    for (const p of [x,X]) board([p-.012,-.75,-2.57],[p+.012,3.91,z]);
+    b.box([x,-.75,-2.58],[X,.014,z],m.aluDark);
+    b.box([x,h,-2.58],[X,3.92,z],m.aluDark);
+    const {mullionDepth:depth,mullionFace:face,headHeight:head,sillHeight:sill}=GLAZING;
+    for(let i=0;i<=4;i++){
+        const u=x+1.2*i;
+        b.box([u-face/2,0,z-depth/2],[u+face/2,h,z+depth/2],m.steelMullion,{radius:.002});
+        if (i===4) continue;
+        const pane=new THREE.Mesh(new THREE.PlaneGeometry(1.2-face,h-head-sill),m.glass);
+        pane.position.set(u+.6,(h-head+sill)/2,z);
+        pane.name='Studio glazing'; pane.renderOrder=10; room.add(pane);
+    }
+    for(const [y,Y] of [[0,sill],[h-head,h]]) b.box([x,y,z-.08],[X,Y,z+.07],m.steelMullion);
+    room.add(b.build());
+    return room;
+}
+
+export function buildHall(m) {
+    const b = new StaticBuilder('Passage');
+    floor(b,m,HALL); ceiling(b,m,HALL,.035);
+    // Recess each end for the latch-side buttons and the first leaf's pocket.
+    for(const z of [0,1.2]){
+        const side=z===0?-1:1;
+        const start=side===1?-4.29:-4.5, end=side===1?-2.85:-2.9;
+        b.box([start,0,z-.008],[end,3,z+.008],m.board);
+        b.box([start,.005,z-.013],[end,.105,z+.013],m.base);
+        const x=side===1?start:end;
+        b.box([x-.01,0,z+Math.min(0,.22*side)],[x+.01,3,z+Math.max(0,.22*side)],m.board);
+        const A=side===1?-4.5:x,B=side===1?x:-2.7;
+        b.box([A,0,z+.22*side-.008],[B,3,z+.22*side+.008],m.board);
+    }
+    for (const x of [-4.48,-2.73]) {
+        b.box([x-.019,2.218,0],[x+.019,3,1.2],m.board);
+        for (const z of [.037,1.163]) b.box([x-.018,0,z-.01],[x+.018,2.22,z+.01],m.aluDark);
+    }
+    b.box([-2.85,0,1.19],[-2.84,3,2.4],m.reveal);
+    return b.build();
+}

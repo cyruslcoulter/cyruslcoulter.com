@@ -1,3 +1,4 @@
+import { SLAT } from "../config.js";
 import * as THREE from 'three';
 import { ROOM, GLAZING, WALNUT, CONCEALED_DOOR, ENTRANCE, DISPLAY, RUG } from '../config.js';
 import { StaticBuilder, planeWithHoles, rect } from './builder.js';
@@ -300,7 +301,7 @@ export function buildArchitecture(m, hardware) {
     const slatZone = { x0: minX + COVE + 0.08, x1: -0.55, z0: minZ + 0.18, z1: -0.30 };
     anchors.slatZone = slatZone;
     {
-        const slatW = 0.042, slatD = 0.068, pitch = 0.085;
+        const {width:slatW,depth:slatD,pitch} = SLAT;
         const bottom = H - 0.18;
         const count = Math.floor((slatZone.z1 - slatZone.z0) / pitch);
         const z0 = slatZone.z0 + ((slatZone.z1 - slatZone.z0) - count * pitch) / 2;
