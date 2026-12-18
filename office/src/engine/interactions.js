@@ -20,7 +20,7 @@ export class InteractionSystem {
         this.byObject = new Map();
         this.raycaster = new THREE.Raycaster();
         this.raycaster.firstHitOnly = true;
-        this.raycaster.far = 3;
+        this.raycaster.far = 3.4;
         this.centre = new THREE.Vector2(0, 0);
         this.current = null;
         this.hit = null;
@@ -89,7 +89,7 @@ export class InteractionSystem {
         if (!this.current) {
             // Targets with no prompt (a concealed touch latch) still respond to a press.
             const t = this.silentProbe();
-            if (t?.silent && this.hitDistance <= t.distance) { t.action(this.hit); return true; }
+            if (t?.silent && (t.enabled?.() ?? true) && this.hitDistance <= t.distance) { t.action(this.hit); return true; }
             return false;
         }
         this.current.action(this.hit);

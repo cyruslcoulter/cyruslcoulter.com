@@ -200,14 +200,13 @@ export async function startOffice(root, { onLeave } = {}) {
     const door = interactions.add({
         id: 'concealed-door', objects: [arch.concealedDoor], distance: 1.7, silent: true,
         prompt: () => {
-            const moving = hiddenRoom.phase !== 'open' && hiddenRoom.phase !== 'closed';
             const inside = controls.position.x < VESTIBULE.wallInner;
-            if (moving || (!hiddenRoom.discovered && !inside)) return null;
+            if ((!hiddenRoom.discovered && !inside)) return null;
             return hiddenRoom.isOpen ? 'Close door' : 'Open door';
         },
         action: () => hiddenRoom.operate(),
     });
-    door.enabled = () => true;
+    door.enabled = () => hiddenRoom.ready;
     // Wall display: E browses the live website on it (turning it on if needed), Q is power.
     const web = new WebOverlay(root, { onEscape: () => screenMode.exit(false) });
     interactions.add({
@@ -263,7 +262,7 @@ export async function startOffice(root, { onLeave } = {}) {
         action: () => {
             hiddenRoom.display?.setPower(true);
             ui.setFocusMode(true);
-            screenMode.enter(hiddenRoom.screenMesh, games.screen, { distance: 1.2, fov: 44 });
+            screenMode.enter(hiddenRoom.screenMesh, games.screen, { distance: .83, fov: 44 });
         },
     });
 
@@ -308,7 +307,7 @@ export async function startOffice(root, { onLeave } = {}) {
             player: { x: controls.position.x, z: controls.position.z, yaw: controls.yaw, pitch: controls.pitch, y: p.y },
             weather: { seed: w.seed, type: w.type, hours: environment.targetHours(), manual: w.manual },
             lights: Object.fromEntries(LightingRig.ZONES.map((z) => [z, lighting.level(z)])),
-            tint: tintState.target, door: hiddenRoom.phase === 'open',
+            tint: tintState.target, door: hiddenRoom.phase === 'open', studioDoor:hiddenRoom.second.isOpen,
             displays: Object.fromEntries([...displays.displays.values()].map((d) => [d.id, { power: d.power, brightness: d.brightness }])),
             wall: wallHost.mode,
         };
@@ -320,6 +319,7 @@ export async function startOffice(root, { onLeave } = {}) {
             controls.pitch = s.player.pitch;
         }
         if (s.door) hiddenRoom.setOpen(true);
+        if (s.studioDoor) hiddenRoom.second.setOpen(true);
         controls.resolve();
         controls.apply(0);
         if (s.weather) {
@@ -368,7 +368,7 @@ export async function startOffice(root, { onLeave } = {}) {
         // Used by automated QA to render a specific viewpoint deterministically.
         renderNow: (dt = 0) => {
             if (screenMode.using) screenMode.update(dt); else controls.apply(0);
-            lighting.update(dt || 10); displays.update(dt || 10); focusDisplays(); hiddenRoom.update(dt || 10, controls.position.x);
+            lighting.update(dt || 10); displays.update(dt || 10); focusDisplays(); hiddenRoom.update(dt || 10, controls.position);
             environment.tint = tintState.target;
             computer.update(0, true); games.update(); wallHost.update(0);
             environment.update(dt); office.render(0.016);
@@ -392,7 +392,7 @@ export async function startOffice(root, { onLeave } = {}) {
         lighting.update(dt);
         environment.tint = THREE.MathUtils.damp(environment.tint, tintState.target, 1.6, dt);
         environment.update(dt);
-        hiddenRoom.update(dt, controls.position.x);
+        hiddenRoom.update(dt, controls.position);
         displays.update(dt);
         focusDisplays();
         if (spill && wall) {

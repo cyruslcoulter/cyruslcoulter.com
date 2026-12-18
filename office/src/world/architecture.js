@@ -58,8 +58,8 @@ export function buildArchitecture(m, hardware) {
     const panelTop = H + COVE_DEPTH - 0.01;
     let doorPanels = [];
     for (let i = 0; i < panels; i++) {
-        const z0 = minZ + i * WALNUT.module + WALNUT.reveal / 2;
-        const z1 = minZ + (i + 1) * WALNUT.module - WALNUT.reveal / 2;
+        const z0 = i===4 ? .05 : i===6 ? 1.158 : minZ + i * WALNUT.module + WALNUT.reveal / 2;
+        const z1 = i===3 ? .042 : i===5 ? 1.15 : minZ + (i + 1) * WALNUT.module - WALNUT.reveal / 2;
         // Each panel takes a different flitch of veneer (random UV offset), but the
         // upper and lower panels of a column share one so grain runs through the transom.
         const off = [rand() * 0.6, rand() * 2.4];
@@ -68,7 +68,7 @@ export function buildArchitecture(m, hardware) {
         const inDoor = z0 >= CONCEALED_DOOR.hingeZ - 1e-6 && z1 <= CONCEALED_DOOR.hingeZ + CONCEALED_DOOR.width + 1e-6;
         const lowerArgs = [[minX + 0.002, lower[0], z0], [wx, lower[1], z1], m.walnut,
             { radius: 0.0015, grainAxis: 1, uvOffset: off }];
-        if (inDoor) doorPanels.push(lowerArgs);
+        if (inDoor) { lowerArgs[0][1]=.008; lowerArgs[1][1]=2.208; doorPanels.push(lowerArgs); }
         else sb.box(...lowerArgs);
         sb.box([minX + 0.002, upper[0], z0], [wx, upper[1], z1], m.walnut, { radius: 0.0015, grainAxis: 1, uvOffset: off });
     }
@@ -102,7 +102,7 @@ export function buildArchitecture(m, hardware) {
         });
         concealedDoor.add(leaf);
         concealedDoor.userData = {
-            interactive: 'concealed-door', open: 0, hinge: 'z-min', reservedSpace: CONCEALED_DOOR.reservedSpace,
+            interactive: 'concealed-door', open: 0, motion: 'plug', reservedSpace: CONCEALED_DOOR.reservedSpace,
         };
     }
     group.add(concealedDoor);

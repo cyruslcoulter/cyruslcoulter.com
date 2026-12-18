@@ -4,6 +4,48 @@
  * the room, and allocate nodes only for the duration of each sound.
  */
 export class Sfx {
+    space(p,first,second) {
+        this.hall=p.x< -2.7 && p.x> -4.5;
+        this.listenerX=p.x;
+        this.doors=[first,second];
+    }
+
+    carriage(pos) {
+        const c=this.ctx;
+        if(!c)return;
+        const roll=this.noise(2.91), hum=c.createOscillator(), filter=c.createBiquadFilter();
+        const motor=c.createGain(),wheel=c.createGain(),pan=c.createPanner(),occlusion=c.createBiquadFilter();
+        pan.refDistance=1; pan.rolloffFactor=.85;
+        hum.type='triangle'; filter.type='bandpass';filter.frequency.value=1320;
+        wheel.gain.value=motor.gain.value=0;
+        roll.loop=true;roll.connect(filter).connect(wheel).connect(pan);
+        hum.connect(motor).connect(pan);
+        pan.connect(occlusion).connect(this.amb.master);
+        const echo=c.createDelay(),wet=c.createGain();
+        echo.delayTime.value=.037;wet.gain.value=0;
+        occlusion.connect(echo).connect(wet).connect(this.amb.master);
+        roll.start();hum.start();
+        return {
+            move:(v,speed,rate,p)=>{
+                const t=c.currentTime;
+                const damp=(param,value)=>param.setTargetAtTime(value,t,.032);
+                const between=x=>(v.x-x)*(this.listenerX-x)<0;
+                const shut=between(-2.7)?1-this.doors[0]:between(-4.5)?1-this.doors[1]:0;
+                damp(occlusion.frequency,6800-6100*shut);
+                damp(wet.gain,this.hall?.23:0);
+                damp(hum.frequency,86+speed*76);
+                damp(motor.gain,.039*speed*(1-.56*shut));
+                const sliding=rate*(p>.2?Math.sin((p-.2)*Math.PI/.8):0);
+                damp(wheel.gain,.057*sliding*(1-.56*shut));
+                damp(roll.playbackRate,.55+sliding);
+                pan.setPosition(v.x,1.85,v.z);
+            },
+            stop:()=>{
+                for (const g of [motor,wheel]) g.gain.setTargetAtTime(0,c.currentTime,.02);
+                hum.stop(c.currentTime+.12);roll.stop(c.currentTime+.12);
+            },
+        };
+    }
     constructor(ambience) { this.amb = ambience; }
 
     get ctx() { return this.amb.ctx && this.amb.active ? this.amb.ctx : null; }

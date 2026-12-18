@@ -33,13 +33,13 @@ export const WALNUT = Object.freeze({
     module: 0.6,                 // panel width; reveals land on the module grid
     reveal: 0.006,
     thickness: 0.019,
-    transom: 2.4,                // horizontal reveal line shared by every panel
+    transom: 2.216,                // horizontal reveal line shared by every panel
     shadowGap: 0.018,            // recessed base reveal at the floor
 });
 
 // Concealed door: two lower panels on the walnut wall form the leaf.
 export const CONCEALED_DOOR = Object.freeze({
-    hingeZ: 0.0, width: 1.2, height: 2.4,
+    hingeZ: .042, width: 1.116, height: 2.216,
     // Volume reserved behind the walnut wall for the future gaming room.
     reservedSpace: { minX: -8.7, maxX: -2.75, minZ: -2.4, maxZ: 4.2, height: 3.0 },
 });
