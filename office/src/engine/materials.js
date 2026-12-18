@@ -88,7 +88,11 @@ export function createMaterials(assets) {
             return src.replace(/\bNUM_RECT_AREA_LIGHTS\b/g, '0');
         };
         shader.vertexShader = inline(shader.vertexShader);
-        shader.fragmentShader = inline(shader.fragmentShader);
+        shader.fragmentShader = inline(shader.fragmentShader
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+                roughnessFactor += .008*(1.+sin(dot(vBoxWorld,vec3(5.1,1.3,4.2))));
+                float grazing = 1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+                diffuseColor.a += (1.-diffuseColor.a)*pow(clamp(grazing,0.,1.),5.);`));
     };
     m.glass.customProgramCacheKey = () => 'glass-no-area';
     m.glass.userData.patchLast = true; // inline includes only after other patches

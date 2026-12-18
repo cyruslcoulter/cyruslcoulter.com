@@ -67,3 +67,10 @@ Poly Haven and ambientCG (both CC0) were the first choice for scanned materials 
 skies, but the build environment's network blocks those hosts. Replacing the procedural
 sets with CC0 scans is a drop-in change (same file names and `textures.json` sizes).
 Record each scan's asset page URL here if that happens.
+
+## Phase 3 environment
+
+- The atmospheric scattering and gradient noise functions use the existing [Three.js Sky](https://threejs.org/docs/pages/Sky.html) in three 0.187.0, MIT. The project supplies the layered cloud projection, shadow field, precipitation, water and city shader changes. Retain the Three.js license with the bundle.
+- Considered [Takram's volumetric clouds](https://github.com/takram-design-engineering/three-geospatial/tree/main/packages/clouds). The office uses local coordinates and two depth ranges. The layered approach shares the existing renderer and avoids a geospatial pipeline and a full-screen march.
+- Reviewed [Codrops RainEffect](https://github.com/codrops/RainEffect). These drops are original instanced geometry on the two office walls. No Codrops code, textures or audio are distributed.
+- All environmental audio is synthesized at runtime with [Web Audio](https://developer.mozilla.org/en-US/docs/Web/API/PannerNode). No recordings, third-party audio libraries, music or external asset requests were added.

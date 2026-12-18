@@ -1718,8 +1718,8 @@ ownerForm.addEventListener('submit', async event => {
     showMessage(ownerError);
     try {
         const layout = await layoutRequest('POST', password);
-        // Issue the owner-only office session (HttpOnly cookie) in the background.
-        fetch('/api/office', { method: 'POST', headers: { Authorization: `Bearer ${password}` } }).catch(() => {});
+        // Wait for the private launch cookie before revealing the editor links.
+        await fetch('/api/office', { method: 'POST', headers: { Authorization: `Bearer ${password}` } }).catch(() => {});
         await prepareEditor();
         if (!editor) throw new Error('Editor could not load. Refresh and try again.');
         ownerPassword = password;

@@ -1,3 +1,4 @@
+import { CityCopy } from '../weather/glass.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -24,6 +25,7 @@ export class OfficeRenderer {
         r.shadowMap.enabled = true;
         r.shadowMap.type = THREE.PCFShadowMap;
         r.shadowMap.autoUpdate = true;
+        r.info.autoReset = false;
         this.renderer = r;
         this.qualityName = qualityName;
         this.quality = QUALITY[qualityName];
@@ -61,6 +63,8 @@ export class OfficeRenderer {
         composer.setSize(w, h);
         if (this.cityCamera) {
             composer.addPass(new RenderPass(this.scene, this.cityCamera));
+            this.cityCopy = new CityCopy();
+            composer.addPass(this.cityCopy);
             const interior = new RenderPass(this.scene, this.camera);
             interior.clear = false;
             interior.clearDepth = true;
@@ -131,6 +135,8 @@ export class OfficeRenderer {
             if (this.cityCamera.fov !== this.camera.fov) { this.cityCamera.fov = this.camera.fov; this.cityCamera.updateProjectionMatrix(); }
             this.cityCamera.updateMatrixWorld();
         }
+        // Count both depth ranges and all post passes in the performance HUD.
+        this.renderer.info.reset();
         this.composer.render(dt);
     }
 

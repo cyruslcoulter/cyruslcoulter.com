@@ -4,7 +4,7 @@
             "includeFiles": "index.html"
         },
         "api/office.mjs": {
-            "includeFiles": "{office.html,office/office.css,office/build/**,office/assets/**}"
+            "includeFiles": "{office.html,office/office.css,office/build/**,office/assets/**,arcade-art.js,arcade.css,arcade.js,armory-audio.js,armory-effects.js,armory-render.js,armory-settings.js,armory.bin,armory.js,armory.webp,arms-basecolor.webp,arms-normal.webp,bazaar.webp,bot-combat.js,bot-goals.js,bot-navigation.js,bot-senses.js,bots.js,couriers.webp,deathmatch.css,deathmatch.js,districts.js,facades.webp,fresco.js,ground-gear.js,impact-surfaces.js,limestone-normal.webp,limestone.webp,market-art.js,market-light.js,market-physics.js,market-props.bin,market-props.js,market-renderer.js,match-ui.js,metal-color.webp,metal-normalgl.webp,metal-roughness.webp,models.js,panorama.webp,patina-normal.webp,patina.webp,paving.webp,powder.webp,relics.webp,rig-bloom.bin,rig-cicada.bin,rig-eclipse.bin,rig-engine.js,rig-finch.bin,rig-firefly.bin,rig-gale.bin,rig-kestrel.bin,rig-loader.bin,rig-needle.bin,rig-ox.bin,rig-sights.bin,rig-sundial.bin,rig-vesper.bin,sett-normal.webp,sett.webp,solstice-controls.js,solstice.css,solstice.js,solstice.svg,sound-cues.js,spawn-points.js,squads.js,sunmarket.js,sunset.webp,timber-normal.webp,timber.webp,tinyqueue.js,weapon-audio.bin,weapon-rigs.js,weapons.js,world-weapons.js,arcade.html,solstice.html}"
         }
     },
     "routes": [
@@ -30,6 +30,14 @@
         {
             "src": "/office/(.*)",
             "dest": "/api/office?path=office/$1"
+        },
+        {
+            "src": "/(arcade|solstice)/?",
+            "dest": "/api/office?path=$1.html"
+        },
+        {
+            "src": "/(arcade-art\\.js|arcade\\.css|arcade\\.js|armory-audio\\.js|armory-effects\\.js|armory-render\\.js|armory-settings\\.js|armory\\.bin|armory\\.js|armory\\.webp|arms-basecolor\\.webp|arms-normal\\.webp|bazaar\\.webp|bot-combat\\.js|bot-goals\\.js|bot-navigation\\.js|bot-senses\\.js|bots\\.js|couriers\\.webp|deathmatch\\.css|deathmatch\\.js|districts\\.js|facades\\.webp|fresco\\.js|ground-gear\\.js|impact-surfaces\\.js|limestone-normal\\.webp|limestone\\.webp|market-art\\.js|market-light\\.js|market-physics\\.js|market-props\\.bin|market-props\\.js|market-renderer\\.js|match-ui\\.js|metal-color\\.webp|metal-normalgl\\.webp|metal-roughness\\.webp|models\\.js|panorama\\.webp|patina-normal\\.webp|patina\\.webp|paving\\.webp|powder\\.webp|relics\\.webp|rig-bloom\\.bin|rig-cicada\\.bin|rig-eclipse\\.bin|rig-engine\\.js|rig-finch\\.bin|rig-firefly\\.bin|rig-gale\\.bin|rig-kestrel\\.bin|rig-loader\\.bin|rig-needle\\.bin|rig-ox\\.bin|rig-sights\\.bin|rig-sundial\\.bin|rig-vesper\\.bin|sett-normal\\.webp|sett\\.webp|solstice-controls\\.js|solstice\\.css|solstice\\.js|solstice\\.svg|sound-cues\\.js|spawn-points\\.js|squads\\.js|sunmarket\\.js|sunset\\.webp|timber-normal\\.webp|timber\\.webp|tinyqueue\\.js|weapon-audio\\.bin|weapon-rigs\\.js|weapons\\.js|world-weapons\\.js|arcade\\.html|solstice\\.html)",
+            "dest": "/api/office?path=$1"
         },
         {
             "handle": "filesystem"

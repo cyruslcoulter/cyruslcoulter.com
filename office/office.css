@@ -43,3 +43,17 @@ body { font: 400 15px/1.5 Inter, "Helvetica Neue", system-ui, sans-serif; -webki
     border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .35); pointer-events: none;
 }
 .o-stats { position: absolute; left: 12px; top: 10px; font: 500 11px/1.4 ui-monospace, monospace; color: #ddd; text-shadow: 0 1px 2px #000; }
+
+.o-menu { max-height: calc(100dvh - 2rem); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #706e68 transparent; }
+.o-weather summary span { float:right; font-size:.66rem; text-transform:uppercase; letter-spacing:.14em; color:#bbb8ad; }
+.o-weather .o-range { display:grid; grid-template-columns: 1fr 7.8rem 4.2rem; gap:.45rem; margin-top:.7rem; }
+.o-weather .o-range input { width:100%; }
+.o-weather output { text-align:right; color:#edece8; font-variant-numeric:tabular-nums; }
+.o-weather form { display:flex; gap:.6rem; align-items:center; margin-top:1rem; }
+.o-weather form label { flex:1; margin:0; }
+.o-weather [data-seed] { width:8rem; font-variant-numeric:tabular-nums; }
+.o-weather button { color:#ecebe8; background:transparent; border:1px solid #ffffff47; padding:.35rem .65rem; cursor:pointer; font:inherit; }
+.o-weather button:hover { background:#ffffff17; }
+.o-weather .o-perf { color:#c6c3bc; margin-bottom:.8rem; }
+.o-settings [type=checkbox] { accent-color:#ecebe8; }
+.o-menu:has(.o-weather[open]) { left:1rem; transform:translateY(-50%); }

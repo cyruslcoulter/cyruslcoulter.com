@@ -22,7 +22,8 @@ export class EnvironmentProbes {
     }
 
     build({ size = 256, bounces = 2, position = new THREE.Vector3(0, 1.45, -0.2), outdoor = [], city = null, cityProbeAt = null, hide = [] } = {}) {
-        this.dispose(false);
+        const previous = this.targets;
+        this.targets = [];
         this.expose(outdoor, true);
         // Luminaire lenses/strips are tiny bright sources that would smear into
         // streaks in the parallax-free probe; they still light the room directly.
@@ -47,6 +48,7 @@ export class EnvironmentProbes {
         // Keep the city probe and the last interior bounce.
         while (this.targets.length > 2) this.targets.splice(this.targets.length - 2, 1)[0].dispose();
         this.roomEnv = this.scene.environment;
+        for (const target of previous) target.dispose();
         return this.roomEnv;
     }
 

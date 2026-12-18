@@ -1,4 +1,4 @@
-# Interactive Office — Phases 1–2
+# Interactive Office — Phases 1–3
 
 A first-person, physically based executive corner office about 70 storeys (300 m) above
 Calder, a fictional 2046 American metropolis. Desktop only. Development entry:
@@ -7,7 +7,9 @@ Calder, a fictional 2046 American metropolis. Desktop only. Development entry:
 Access: every office URL is routed to `api/office.mjs`, which serves the page, bundle,
 models and textures only with the HttpOnly session cookie issued when the layout
 editor is unlocked with the publishing password. Without it, `/office.html` returns
-a 403 notice and assets return 403.
+a 403 notice and assets return 403. Arcade and Solstice use the same gate. When
+adding game files, update the allowlist in the handler and the private file routes
+and function bundle in `vercel.json`.
 
 ## Layout
 
@@ -17,6 +19,7 @@ a 403 notice and assets return 403.
 | `src/config.js` | Room dimensions, furniture positions, player metrics, quality tiers |
 | `src/engine/` | Renderer + post chain, asset registry, materials, first-person controller |
 | `src/world/` | Architecture, lighting circuits, reflection probes, displays, exterior, furnishings |
+| `src/weather/` | Seeded forecast, cloud field, precipitation, glass, lighting coordination and spatial audio |
 | `src/ui/` | Loading line, entry/Escape menu, single-dot crosshair |
 | `src/city/` | Calder: plan (streets, river, districts), building generator and landmarks, ground and infrastructure, traffic, shaders, environment control |
 | `assets/textures/` | Procedural PBR maps (WebP) + `textures.json` (physical size of each set) |
@@ -37,14 +40,35 @@ pip install bpy && npm run models   # Blender 5.x via bpy, then gltfpack (meshop
 
 Bump the `?v=` on the import in `/office.html` when the bundle changes.
 
+## Weather, lighting and sound
+
+Open **Environment** at entry or press **Esc** during a visit. Use the seed to
+replay the starting forecast. Weather and time overrides apply to this visit.
+The master volume and reduced-flash preference persist under **Settings**.
+Reduced flashes start enabled. Sound starts with the Enter office gesture.
+
+Use `?seed=620&weather=rain&time=11&quality=high&stats` for repeatable visual QA.
+Time accepts decimal solar hours or day, evening and night. Weather accepts
+clear, partly, overcast, rain, storm, fog and snow. Seed 721 with fog places
+a low deck beneath the office. Use a clock speed of zero to freeze solar time.
+No query parameter bypasses the server gate.
+
+`WEIGHTS` in `src/weather/model.js` holds the initial percentages. The forecast
+interpolates correlated values within a weather family. Wetness and snowfall
+have independent accumulation and decay. The city plan has its own fixed seed.
+`Environment.change(key,value)` is the entry point for future in-room controls.
+Use `environment.state` for live readings. `LightingRig.setLevel` controls the
+sun, skylight, cove, downlights and display circuits separately.
+
+The sky and building shaders sample a common wind-advected density field.
+Local solar transmission uses matching bilinear samples on the CPU. Droplets
+use one instanced draw and refract the resolved city buffer. The copy pass
+runs only while water is present. Room probes refresh after owner input settles
+or a substantial lighting change. Between captures the probe gain follows daylight.
+Audio uses filtered noise, positional sources and distance-based scheduling.
+
 ## Extension points for later phases
 
-- **Weather / time of day (Phase 3):** drive everything through `CityEnvironment`
-  (`src/city/index.js`): `setTime(hours)` moves the sun (≈42°N), sets night level,
-  office/residential occupancy and traffic; `setConditions({ visibilityKm, wet, snow,
-  cloud, season, traffic })`. City shaders read only the shared uniforms in
-  `createCityUniforms()`. After a large change call the `relight()` path in `main.js`
-  (re-bakes city shadows and reflection probes). Interior circuits: `LightingRig.setLevel()`.
 - **City lighting:** every window has a fixed random threshold, so raising or lowering
   `uOccOffice` / `uOccRes` turns windows on and off gradually and never in sync.
   Offices switch floor by floor, homes window by window. `uLightLevel` dims all city
@@ -76,6 +100,6 @@ or `?time=day|evening|night`.
 - Facades are one shader: window grid per building, interior-mapped rooms behind the
   glass, blinds, mechanical floors, reflective coated glass from a city reflection
   probe, and distance-aware filtering so far facades do not shimmer.
-- Sun shadows over the city are baked once into a 4096² depth map per lighting change.
+- City shadow depth maps refresh after solar movement of about 1.15° at 2048² or 4096².
 - Traffic, trains and boats follow lane/track/channel paths stored in a float texture;
   positions are computed in the vertex shader (≈22k movers, no per-frame CPU cost).
