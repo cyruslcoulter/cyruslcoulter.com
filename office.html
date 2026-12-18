@@ -21,7 +21,7 @@ const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobi
 if (mobile) {
     message('The office is designed for desktop computers.');
 } else {
-    import('/office/build/office.js?v=9')
+    import('/office/build/office.js?v=10')
         .then(({ startOffice }) => startOffice(root))
         .catch((error) => {
             console.error(error);

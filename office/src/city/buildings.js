@@ -16,6 +16,33 @@ const PANEL = [[0.62, 0.61, 0.58], [0.48, 0.48, 0.47], [0.70, 0.67, 0.60], [0.30
     [0.60, 0.50, 0.40], [0.42, 0.30, 0.24], [0.74, 0.72, 0.68], [0.36, 0.34, 0.30]];
 const METAL = [[0.55, 0.56, 0.58], [0.12, 0.12, 0.13], [0.70, 0.70, 0.70], [0.32, 0.30, 0.27]];
 
+/** Local roof frame along a polygon's first edge: at(u, v) -> world, extent(poly). */
+function axisFrame(poly, cx, cz) {
+    const [a, b] = poly;
+    let ex = [b[0] - a[0], b[1] - a[1]];
+    const L = Math.hypot(ex[0], ex[1]) || 1;
+    ex = [ex[0] / L, ex[1] / L];
+    const ez = [-ex[1], ex[0]];
+    return {
+        yaw: Math.atan2(ex[1], ex[0]),
+        at: (u, v) => [cx + ex[0] * u + ez[0] * v, cz + ex[1] * u + ez[1] * v],
+        extent(p) {
+            let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+            for (const q of p) {
+                const u = (q[0] - cx) * ex[0] + (q[1] - cz) * ex[1], v = (q[0] - cx) * ez[0] + (q[1] - cz) * ez[1];
+                u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+            }
+            return [u0, u1, v0, v1];
+        },
+    };
+}
+
+function signedArea(p) {
+    let a = 0;
+    for (let i = 0; i < p.length; i++) { const [x1, z1] = p[i], [x2, z2] = p[(i + 1) % p.length]; a += x1 * z2 - x2 * z1; }
+    return a / 2;
+}
+
 // Louvred plant screens: the shader multiplies this by its louvre pattern, so vertex
 // darkening (contact AO) reads through.
 const MECH_COLOR = [0.42, 0.43, 0.44];
@@ -56,20 +83,31 @@ export class BuildingGenerator {
         return w.prism(poly, y0, y1, { wallStyle: style, roofStyle: o.roofStyle ?? STYLE.ROOF, topPoly: o.topPoly });
     }
 
-    /** Near-tier vertical fins on every edge of a polygon (curtain-wall mullion caps). */
-    fins(poly, y0, y1, every, depth, color, tier, x, z) {
+    /**
+     * Near-tier vertical fins on every edge of a polygon (curtain-wall mullion caps).
+     * With topPoly (a tapering shaft) each fin leans with the facade instead of
+     * standing vertical and drifting off it.
+     */
+    fins(poly, y0, y1, every, depth, color, tier, x, z, topPoly = null) {
         const w = this.w;
+        const tp = topPoly || poly;
         w.begin(tier, x, z, 'detail').set({ color, refl: 0.6 });
+        const finAt = (pl, i, t) => {
+            const [ax, az] = pl[i], [bx, bz] = pl[(i + 1) % pl.length];
+            const L = Math.hypot(bx - ax, bz - az);
+            const dx = (bx - ax) / L, dz = (bz - az) / L;
+            const nx = -dz, nz = dx; // outward for rectPoly winding
+            const px = ax + dx * t * L + nx * depth * 0.5, pz = az + dz * t * L + nz * depth * 0.5;
+            return rectPoly(px, pz, 0.07, depth * 0.5, Math.atan2(dz, dx));
+        };
         for (let i = 0; i < poly.length; i++) {
             const [ax, az] = poly[i], [bx, bz] = poly[(i + 1) % poly.length];
             const L = Math.hypot(bx - ax, bz - az);
             if (L < 6) continue;
-            const dx = (bx - ax) / L, dz = (bz - az) / L;
-            const nx = -dz, nz = dx; // outward for rectPoly winding
             const n = Math.floor(L / every);
             for (let k = 1; k < n; k++) {
-                const px = ax + dx * k * every + nx * depth * 0.5, pz = az + dz * k * every + nz * depth * 0.5;
-                w.box(px, pz, 0.07, depth * 0.5, y0, y1, Math.atan2(dz, dx));
+                const t = (k * every) / L;
+                w.prism(finAt(poly, i, t), y0, y1, { topPoly: finAt(tp, i, t) });
             }
         }
         w.begin(tier, x, z, 'facade');
@@ -92,10 +130,12 @@ export class BuildingGenerator {
         w.begin(tier, x, z, 'facade');
     }
 
-    /** Rooftop plant: penthouse, cooling units, BMU, masts, aviation lights. */
     /**
-     * Roof: parapet with coping, then the roof plant (see docs/city-realism.md).
-     * Near tier gets the full kit; mid tier a parapet and one or two big volumes.
+     * Roof (see docs/city-realism.md): parapet with coping, then the plant.
+     *  - Towers, near/mid tier: an open-topped louvred screen enclosure around cooling
+     *    tower cells and air handlers, a solid elevator overrun rising above it, the
+     *    window-cleaning machine parked on the deck, masts on the overrun.
+     *  - Everything else: a stair/elevator bulkhead and equipment laid out in rows.
      */
     roof(poly, top, o) {
         const { tier, x, z, r, tall, style } = o;
@@ -110,36 +150,101 @@ export class BuildingGenerator {
         const k = tall ? 0.55 + r() * 0.2 : 0.3 + r() * 0.2;
         const pent = scalePoly(poly, k, cx, cz);
         const bodyColor = w.attr.color;
-        w.set({ style: STYLE.MECH, base: top - G, aoBase: 0.5, color: MECH_COLOR });
-        w.prism(pent, top, top + ph, { wallStyle: STYLE.MECH });
+        const frame = axisFrame(pent, cx, cz);
+        let mastAt = [cx, cz], mastBase = top + ph;
+        if (tall && tier <= 1) {
+            const ov = this.plantEnclosure(pent, top, ph, o, own, frame);
+            mastAt = ov.at;
+            mastBase = ov.top;
+        } else {
+            w.set({ style: STYLE.MECH, base: top - G, aoBase: 0.5, color: MECH_COLOR });
+            w.prism(pent, top, top + ph, { wallStyle: STYLE.MECH });
+        }
         w.set({ aoBase: 1, color: bodyColor });
         if (tier === 0 && tall && r() < 0.6) {
             // (Former cooling-unit placement: draws kept so the stream is unchanged.)
             const n = 2 + Math.floor(r() * 4);
             for (let i = 0; i < n; i++) { r(); r(); r(); r(); r(); r(); }
             if (r() < 0.4) {
-                // Building maintenance unit parked on the penthouse roof, on its rail.
-                w.begin(tier, x, z, 'detail').set({ color: [0.62, 0.6, 0.55], refl: 0.3 });
-                const yaw = r() * 3;
-                w.box(cx, cz, 1.6, 1.6, top + ph, top + ph + 2.5, yaw);
-                w.box(cx + Math.cos(yaw) * 5, cz + Math.sin(yaw) * 5, 5, 0.35, top + ph + 2.5, top + ph + 3.1, yaw);
-                w.set({ color: [0.35, 0.35, 0.36] });
-                w.box(cx, cz, 0.25, 6, top + ph, top + ph + 0.35, yaw + Math.PI / 2);
+                r();
+                // Building maintenance unit parked on the deck by the parapet, on its track.
+                const e0 = poly[0], e1 = poly[1];
+                const ex = e1[0] - e0[0], ez = e1[1] - e0[1], L = Math.hypot(ex, ez) || 1;
+                const yaw = Math.atan2(ez, ex);
+                const nx = -ez / L, nz = ex / L;   // outward
+                const bx = (e0[0] + e1[0]) / 2 - nx * 3.2, bz = (e0[1] + e1[1]) / 2 - nz * 3.2;
+                w.begin(tier, x, z, 'detail').set({ color: [0.35, 0.35, 0.36], refl: 0.4, aoBase: 1 });
+                w.box(bx, bz, Math.min(L * 0.4, 20), 0.25, top, top + 0.3, yaw);                  // track
+                w.set({ color: [0.82, 0.8, 0.74], refl: 0.3 });
+                w.box(bx, bz, 1.8, 1.4, top + 0.3, top + 2.8, yaw);                              // carriage
+                w.box(bx + nx * 3, bz + nz * 3, 0.35, 3.6, top + 2.8, top + 3.4, yaw);           // jib over the edge
                 w.begin(tier, x, z, 'facade');
             }
         }
-        if (tier <= 1) this.roofPlant(poly, pent, top, { ...o, r: own });
-        let peak = top + ph;
+        if (tier <= 1) this.roofPlant(poly, pent, top, { ...o, r: own }, frame);
+        let peak = Math.max(top + ph, mastBase);
         if (tall && r() < 0.45) {
-            // Communications mast or spire.
+            // Communications mast or spire, standing on the overrun.
             const mh = 12 + r() * (style === 'spire' ? 70 : 35);
             w.begin(tier, x, z, 'detail').set({ color: [0.6, 0.6, 0.62], refl: 0.5 });
-            w.box(cx, cz, 0.6, 0.6, peak, peak + mh);
+            w.box(mastAt[0], mastAt[1], 0.6, 0.6, mastBase, mastBase + mh);
             w.begin(tier, x, z, 'facade');
-            peak += mh;
+            peak = mastBase + mh;
         }
-        if (peak - G > 150) this.out.aviation.push([cx, peak + 0.6, cz, r() < 0.5 ? 1 : 0]);
+        if (peak - G > 150) this.out.aviation.push([mastAt[0], peak + 0.6, mastAt[1], r() < 0.5 ? 1 : 0]);
         return peak;
+    }
+
+    /**
+     * Tower plant: louvred screen wall (open top) with cooling-tower cells and air
+     * handlers inside and a solid elevator overrun at one end. Returns the overrun
+     * roof so masts can stand on it.
+     */
+    plantEnclosure(pent, top, ph, o, r, F) {
+        const { tier, x, z } = o;
+        const w = this.w;
+        const screenH = Math.max(5.5, ph * 0.72);
+        w.begin(tier, x, z, 'facade').set({ style: STYLE.MECH, base: top - G, color: MECH_COLOR, aoBase: 0.5 });
+        w.parapet(pent, top, screenH, 0.25, () => w.begin(tier, x, z, 'detail').set({ color: [0.32, 0.33, 0.33], refl: 0.4 }));
+        const [u0, u1, v0, v1] = F.extent(offsetPoly(pent, 1.4) || pent);
+        const U = u1 - u0, V = v1 - v0;
+        // Elevator overrun: solid concrete at the +u end, above the screen.
+        const ovU = Math.min(U * 0.3, 12), ovTop = top + screenH + 3 + r() * 3;
+        const [ox, oz] = F.at(u1 - ovU / 2, (v0 + v1) / 2);
+        w.begin(tier, x, z, 'facade').set({ style: STYLE.SOLID, color: [0.5, 0.5, 0.49], aoBase: 0.55 });
+        w.box(ox, oz, ovU / 2, Math.min(V * 0.35, 7), top, ovTop, F.yaw);
+        // Cooling tower cells in a grid over the rest, fans on top.
+        const cell = 5.6;
+        const cols = Math.max(1, Math.min(4, Math.floor((U - ovU - 1) / cell)));
+        const rows = Math.max(1, Math.min(3, Math.floor(V / cell)));
+        const cellH = Math.min(screenH - 0.8, 4.2 + r() * 1.2);
+        for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+            if (r() < 0.12) continue;
+            const [px, pz] = F.at(u0 + cell * (i + 0.5), v0 + (V / rows) * (j + 0.5));
+            this.coolingCell(px, pz, top, cellH, F.yaw, o);
+        }
+        // Air handler along one side if there is room.
+        if (V > cell * rows + 2.5) {
+            const [ax, az] = F.at(u0 + (cols * cell) / 2, v1 - 1.2);
+            w.begin(tier, x, z, 'detail').set({ color: [0.62, 0.63, 0.62], refl: 0.35, aoBase: 0.5 });
+            w.box(ax, az, (cols * cell) / 2 - 0.5, 1.0, top, top + 2.6, F.yaw);
+        }
+        w.set({ aoBase: 1 });
+        w.begin(tier, x, z, 'facade');
+        return { at: [ox, oz], top: ovTop };
+    }
+
+    /** One cooling-tower cell: louvred casing, fan deck, fan stack with a dark well. */
+    coolingCell(px, pz, top, h, yaw, o) {
+        const { tier, x, z } = o;
+        const w = this.w;
+        w.begin(tier, x, z, 'facade').set({ style: STYLE.MECH, base: top - G, color: MECH_COLOR, aoBase: 0.5 });
+        w.box(px, pz, 2.5, 2.5, top, top + h, yaw, { roofStyle: STYLE.MECH });
+        w.begin(tier, x, z, 'detail').set({ color: [0.55, 0.56, 0.55], refl: 0.3, aoBase: 0.7 });
+        const ring = shapePoly('round', px, pz, 1.9, 1.9).filter((_, k) => k % 2 === 0);
+        w.prism(ring, top + h, top + h + 1.1, { top: false });
+        w.set({ color: [0.025, 0.025, 0.03], aoBase: 1 }).cap(scalePoly(ring, 0.93, px, pz), top + h + 0.7);
+        w.set({ color: [0.2, 0.2, 0.2] }).box(px, pz, 0.15, 1.7, top + h + 0.75, top + h + 0.85, yaw + 0.4);   // fan blades
     }
 
     /** 1.1 m upstand, 0.3 m thick, light metal coping. Leaves the facade bucket selected. */
@@ -154,115 +259,112 @@ export class BuildingGenerator {
     }
 
     /**
-     * Rooftop plant laid out on a loose grid inside the parapet, clear of the penthouse:
-     * packaged HVAC units with fans, cooling towers, a stair bulkhead, skylights, solar
-     * rows, dishes, ducts between neighbours. Everything sits on the deck at `top`.
+     * Deck plant in rows, the way real roofs are laid out: rooftop units lined up on
+     * the building axis with their supply duct running behind them into the
+     * penthouse, rows of skylights or solar, exhaust fans, a roof hatch and light
+     * walkway pads joining it all. Mid tier keeps one or two big volumes.
      */
-    roofPlant(poly, pent, top, o) {
+    roofPlant(poly, pent, top, o, F) {
         const { tier, x, z, r, tall } = o;
         const w = this.w;
-        const inner = offsetPoly(poly, 2.2);
+        const inner = offsetPoly(poly, 2.0);
         if (!inner) return;
-        const a = poly[0], b = poly[1];
-        let ex = [b[0] - a[0], b[1] - a[1]];
-        const L = Math.hypot(ex[0], ex[1]) || 1;
-        ex = [ex[0] / L, ex[1] / L];
-        const ez = [-ex[1], ex[0]];
-        const yaw = Math.atan2(ex[1], ex[0]);
-        let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-        const cx = x, cz = z;
-        for (const p of inner) {
-            const u = (p[0] - cx) * ex[0] + (p[1] - cz) * ex[1], v = (p[0] - cx) * ez[0] + (p[1] - cz) * ez[1];
-            u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
-        }
-        w.set({ aoBase: 0.45 });
-        const used = [];
-        const free = (px, pz, rad) => {
-            if (!insideConvex(inner, px, pz)) return false;
-            for (const [dx, dz] of [[rad, 0], [-rad, 0], [0, rad], [0, -rad]]) if (!insideConvex(inner, px + dx, pz + dz)) return false;
-            for (const [dx, dz] of [[0, 0], [rad + 1, 0], [-rad - 1, 0], [0, rad + 1], [0, -rad - 1]]) if (insideConvex(pent, px + dx, pz + dz)) return false;
-            for (const q of used) if (Math.hypot(q[0] - px, q[1] - pz) < q[2] + rad + 0.8) return false;
+        const [u0, u1, v0, v1] = F.extent(inner);
+        const [pu0, pu1, pv0, pv1] = F.extent(pent);
+        const near = tier === 0;
+        const inPent = (u, v, m) => u > pu0 - m && u < pu1 + m && v > pv0 - m && v < pv1 + m;
+        const inside = (u, v, hu, hv) => {
+            for (const [du, dv] of [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]]) {
+                const [px, pz] = F.at(u + du, v + dv);
+                if (!insideConvex(inner, px, pz)) return false;
+            }
             return true;
         };
-        const at = (u, v) => [cx + ex[0] * u + ez[0] * v, cz + ex[1] * u + ez[1] * v];
-        const near = tier === 0;
-        const area = (u1 - u0) * (v1 - v0);
-        const want = near ? Math.min(22, Math.max(3, Math.floor(area / 55))) : Math.min(2, Math.max(1, Math.floor(area / 400)));
-        const placed = [];
-        const metal = [0.6 + r() * 0.1, 0.61 + r() * 0.1, 0.6 + r() * 0.08];
-        const solarRoof = !tall && near && r() < 0.35;
-        for (let tries = 0; placed.length < want && tries < want * 8; tries++) {
-            const u = u0 + r() * (u1 - u0), v = v0 + r() * (v1 - v0);
-            const [px, pz] = at(u, v);
-            const roll = r();
-            const kind = solarRoof ? 'solar' : !near ? (roll < 0.6 ? 'tower' : 'hvac')
-                : roll < 0.42 ? 'hvac' : roll < 0.58 ? 'tower' : roll < 0.68 ? 'bulkhead' : roll < 0.8 ? 'skylight' : roll < 0.9 ? 'dish' : 'hvacRow';
-            const rad = { hvac: 1.6, hvacRow: 4.2, tower: 2.6, bulkhead: 2.0, skylight: 1.6, dish: 1.0, solar: 3.2 }[kind];
-            if (!free(px, pz, rad)) continue;
-            used.push([px, pz, rad]);
-            placed.push([px, pz, kind]);
-            w.begin(tier, x, z, 'detail');
-            if (kind === 'hvac' || kind === 'hvacRow') {
-                const n = kind === 'hvacRow' ? 3 : 1;
-                for (let i = 0; i < n; i++) {
-                    const off = (i - (n - 1) / 2) * 2.7;
-                    const hx = px + ex[0] * off, hz = pz + ex[1] * off;
-                    this.hvac(hx, hz, top, yaw, metal, r);
-                }
-            } else if (kind === 'tower') {
-                // Cooling tower: louvred casing (facade MECH style) and big fan shrouds.
-                const s = 1.6 + r() * 0.8, h = 2.6 + r() * 1.2;
-                w.begin(tier, x, z, 'facade').set({ style: STYLE.MECH, base: top - G, color: MECH_COLOR });
-                w.box(px, pz, s, s, top, top + h, yaw, { roofStyle: STYLE.MECH });
-                w.begin(tier, x, z, 'detail').set({ color: [0.5, 0.51, 0.5], refl: 0.3 });
-                const fans = s > 2 ? 4 : 1;
-                for (let i = 0; i < fans; i++) {
-                    const fu = fans === 1 ? 0 : (i % 2 - 0.5) * s, fv = fans === 1 ? 0 : (Math.floor(i / 2) - 0.5) * s;
-                    const fx = px + ex[0] * fu + ez[0] * fv, fz = pz + ex[1] * fu + ez[1] * fv;
-                    const fr = fans === 1 ? s * 0.8 : s * 0.42;
-                    const ring = shapePoly('round', fx, fz, fr, fr).filter((_, k) => k % 2 === 0);
-                    w.set({ color: [0.5, 0.51, 0.5] }).prism(ring, top + h, top + h + 0.7, { top: false });
-                    w.set({ color: [0.03, 0.03, 0.035] }).cap(scalePoly(ring, 0.94, fx, fz), top + h + 0.45);
-                }
-            } else if (kind === 'bulkhead') {
-                w.begin(tier, x, z, 'facade').set({ style: STYLE.SOLID, base: top - G });
-                w.box(px, pz, 1.5, 2.0, top, top + 3.0, yaw);
-                w.begin(tier, x, z, 'detail').set({ color: [0.2, 0.2, 0.21], refl: 0.2 });
-                const [dx, dz] = [px + ez[0] * 2.02, pz + ez[1] * 2.02];
-                w.box(dx, dz, 0.5, 0.03, top, top + 2.1, yaw);
-            } else if (kind === 'skylight') {
-                w.set({ color: [0.3, 0.3, 0.3], refl: 0.3 });
-                w.box(px, pz, 1.4, 1.0, top, top + 0.45, yaw);
-                w.set({ color: [0.05, 0.07, 0.09], refl: 0.9 });
-                w.box(px, pz, 1.25, 0.85, top + 0.45, top + 0.75, yaw);
-            } else if (kind === 'dish') {
-                w.set({ color: [0.35, 0.35, 0.35], refl: 0.3 });
-                w.box(px, pz, 0.08, 0.08, top, top + 1.3);
-                w.set({ color: [0.78, 0.78, 0.76], refl: 0.2 });
-                w.plate(px, pz, top + 1.1, 0.5, 0.45, yaw + r() * 6, 1.1, 0.02);
-            } else if (kind === 'solar') {
-                w.set({ color: [0.035, 0.05, 0.1], refl: 0.85 });
-                for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-                    const sx = px + ex[0] * i * 2.1 + ez[0] * j * 2.1, sz = pz + ex[1] * i * 2.1 + ez[1] * j * 2.1;
-                    if (insideConvex(inner, sx, sz)) w.plate(sx, sz, top + 0.2, 1.0, 0.5, yaw, 0.26);
+        w.set({ aoBase: 0.45 });
+        const metal = [0.66 + r() * 0.08, 0.67 + r() * 0.08, 0.66 + r() * 0.06];
+        if (!near) {
+            // Mid tier: one or two big volumes beside the penthouse.
+            for (const side of [1, -1]) {
+                if (r() < 0.4) continue;
+                const u = side > 0 ? (pu1 + u1) / 2 : (pu0 + u0) / 2, v = (v0 + v1) / 2;
+                if (!inside(u, v, 2.6, 2.6) || inPent(u, v, 2.6)) continue;
+                const [px, pz] = F.at(u, v);
+                this.coolingCell(px, pz, top, 3.4, F.yaw, o);
+            }
+            w.set({ aoBase: 1 });
+            w.begin(tier, x, z, 'facade');
+            return;
+        }
+        // Rows across the roof (constant v), alternating content.
+        const solarRoof = !tall && r() < 0.3;
+        const rowGap = 4.6;
+        const rows = [];
+        for (let v = v0 + 2.2; v < v1 - 1.5; v += rowGap) rows.push(v);
+        const kinds = rows.map(() => (solarRoof ? 'solar' : r() < 0.62 ? 'rtu' : r() < 0.5 ? 'skylight' : 'fans'));
+        let hatch = null;
+        rows.forEach((v, ri) => {
+            const kind = kinds[ri];
+            const step = kind === 'rtu' ? 3.4 : kind === 'skylight' ? 2.6 : kind === 'solar' ? 2.2 : 5.5;
+            const hu = kind === 'rtu' ? 1.25 : kind === 'skylight' ? 0.9 : kind === 'solar' ? 1.0 : 0.6;
+            const hv = kind === 'rtu' ? 0.8 : kind === 'skylight' ? 0.7 : 0.8;
+            let first = null, last = null;
+            for (let u = u0 + 1.6; u < u1 - 1.4; u += step) {
+                if (inPent(u, v, 1.6) || !inside(u, v, hu, hv) || r() < 0.08) continue;
+                const [px, pz] = F.at(u, v);
+                w.begin(tier, x, z, 'detail');
+                if (kind === 'rtu') this.hvac(px, pz, top, F.yaw, metal, r);
+                else if (kind === 'skylight') {
+                    w.set({ color: [0.32, 0.32, 0.32], refl: 0.3 }).box(px, pz, 0.9, 0.7, top, top + 0.4, F.yaw);
+                    w.set({ color: [0.06, 0.08, 0.1], refl: 0.9 }).box(px, pz, 0.8, 0.6, top + 0.4, top + 0.7, F.yaw);
+                } else if (kind === 'solar') {
+                    w.set({ color: [0.035, 0.05, 0.1], refl: 0.85 }).plate(px, pz, top + 0.25, 1.0, 0.55, F.yaw, 0.3);
+                } else this.exhaustFan(px, pz, top, F.yaw);
+                first ??= [u, v];
+                last = [u, v];
+            }
+            // Supply duct along the back of a row of rooftop units, into the penthouse.
+            if (kind === 'rtu' && first && last && last[0] - first[0] > 2) {
+                const du = (first[0] + last[0]) / 2, dv = v + 1.35;
+                const [dx, dz] = F.at(du, dv);
+                w.begin(tier, x, z, 'detail').set({ color: [0.7, 0.7, 0.69], refl: 0.5, aoBase: 0.6 });
+                w.box(dx, dz, (last[0] - first[0]) / 2 + 0.4, 0.3, top + 0.35, top + 0.95, F.yaw);
+                for (let u = first[0]; u <= last[0] + 0.01; u += 3.4) {            // duct stands
+                    const [sx, sz] = F.at(u, dv);
+                    w.set({ color: [0.3, 0.3, 0.3] }).box(sx, sz, 0.05, 0.25, top, top + 0.35, F.yaw);
                 }
             }
+            if (first && !hatch) hatch = [first[0] - 1.2, v - 1.6];
+        });
+        // Roof hatch and walkway pads (light pavers) from the hatch along the rows.
+        if (hatch && inside(hatch[0], hatch[1], 0.5, 0.5) && !inPent(hatch[0], hatch[1], 0.6)) {
+            const [hx, hz] = F.at(hatch[0], hatch[1]);
+            w.begin(tier, x, z, 'detail').set({ color: [0.36, 0.37, 0.37], refl: 0.3, aoBase: 0.6 });
+            w.box(hx, hz, 0.5, 0.5, top, top + 0.6, F.yaw);
+            const [mx, mz] = F.at((hatch[0] + u1 - 1.6) / 2, hatch[1]);
+            w.set({ color: [0.72, 0.71, 0.68], refl: 0.1, aoBase: 1 });
+            w.box(mx, mz, (u1 - 1.6 - hatch[0]) / 2, 0.4, top, top + 0.04, F.yaw);
         }
-        // Duct runs: a few neighbouring units tied back toward the penthouse.
-        if (near) {
-            w.begin(tier, x, z, 'detail').set({ color: [0.66, 0.66, 0.65], refl: 0.5 });
-            let ducts = 0;
-            for (const [px, pz, kind] of placed) {
-                if (ducts > 3 || (kind !== 'hvac' && kind !== 'hvacRow') || r() < 0.4) continue;
-                const len = Math.hypot(px - cx, pz - cz);
-                if (len < 4) continue;
-                const mx = (px + cx) / 2, mz = (pz + cz) / 2;
-                w.box(mx, mz, len / 2 - 1.5, 0.35, top + 0.5, top + 1.2, Math.atan2(pz - cz, px - cx));
-                ducts++;
+        // A dish or two on a ballast frame, and an antenna.
+        if (r() < 0.5) {
+            const u = u0 + 1.5 + r() * (u1 - u0 - 3), v = v1 - 1.2;
+            if (inside(u, v, 1, 1) && !inPent(u, v, 1)) {
+                const [px, pz] = F.at(u, v);
+                w.begin(tier, x, z, 'detail').set({ color: [0.35, 0.35, 0.35], refl: 0.3 });
+                w.box(px, pz, 0.9, 0.9, top, top + 0.15, F.yaw);
+                w.box(px, pz, 0.06, 0.06, top + 0.15, top + 1.4);
+                w.set({ color: [0.8, 0.8, 0.78], refl: 0.2 }).plate(px, pz, top + 1.1, 0.55, 0.5, F.yaw + r() * 6, 1.05, 0.02);
             }
         }
         w.set({ aoBase: 1 });
         w.begin(tier, x, z, 'facade');
+    }
+
+    /** Mushroom exhaust fan: curb, short stack and spun-aluminium hood. */
+    exhaustFan(px, pz, top, yaw) {
+        const w = this.w;
+        w.set({ color: [0.4, 0.4, 0.4], refl: 0.3 }).box(px, pz, 0.55, 0.55, top, top + 0.35, yaw);
+        const ring = shapePoly('round', px, pz, 0.45, 0.45).filter((_, k) => k % 3 === 0);
+        w.set({ color: [0.7, 0.71, 0.7], refl: 0.6 }).prism(ring, top + 0.35, top + 0.75, { topPoly: scalePoly(ring, 0.25, px, pz) });
     }
 
     /** Packaged rooftop unit: casing, condenser grille side and two dark fan wells. */
@@ -282,14 +384,30 @@ export class BuildingGenerator {
         void r;
     }
 
+    /**
+     * New York-style timber water tank: cedar staves with steel hoops, conical roof
+     * with a finial, on a steel platform and legs with cross bracing.
+     */
     waterTank(x, z, y, tier, r) {
         const w = this.w;
-        w.begin(tier, x, z, 'detail').set({ color: [0.30, 0.22, 0.15], refl: 0.1 });
-        const p = shapePoly('round', x, z, 2.6, 2.6).filter((_, i) => i % 2 === 0);
-        w.prism(p, y + 3, y + 8);
-        w.prism(p, y + 8, y + 10, { topPoly: scalePoly(p, 0.05, x, z) });
-        w.set({ color: [0.12, 0.12, 0.12] });
-        for (const [dx, dz] of [[-1.8, -1.8], [1.8, -1.8], [1.8, 1.8], [-1.8, 1.8]]) w.box(x + dx, z + dz, 0.15, 0.15, y, y + 3);
+        const R = 2.6, legH = 3.2, tankH = 5.2;
+        w.begin(tier, x, z, 'detail').set({ color: [0.14, 0.13, 0.12], refl: 0.2, aoBase: 0.6 });
+        for (const [dx, dz] of [[-1.9, -1.9], [1.9, -1.9], [1.9, 1.9], [-1.9, 1.9], [0, 0]]) w.box(x + dx, z + dz, 0.14, 0.14, y, y + legH);
+        w.set({ aoBase: 1 });
+        w.box(x, z, 2.2, 0.1, y + 1.3, y + 1.45, 0);                    // bracing
+        w.box(x, z, 0.1, 2.2, y + 1.3, y + 1.45, 0);
+        w.box(x, z, 2.4, 2.4, y + legH - 0.25, y + legH, 0);              // platform
+        const p = shapePoly('round', x, z, R, R).filter((_, i) => i % 2 === 0);
+        w.set({ color: [0.33, 0.24, 0.16], refl: 0.08 });
+        w.prism(p, y + legH, y + legH + tankH, { top: false });
+        w.set({ color: [0.1, 0.1, 0.1], refl: 0.3 });
+        for (let k = 1; k <= 4; k++) {
+            const hy = y + legH + (tankH * k) / 5;
+            w.prism(scalePoly(p, 1.015, x, z), hy, hy + 0.08, { top: false });
+        }
+        w.set({ color: [0.2, 0.17, 0.14], refl: 0.1 });
+        w.prism(scalePoly(p, 1.04, x, z), y + legH + tankH, y + legH + tankH + 1.6, { topPoly: scalePoly(p, 0.06, x, z) });
+        w.set({ color: [0.25, 0.25, 0.25] }).box(x, z, 0.05, 0.05, y + legH + tankH + 1.6, y + legH + tankH + 2.1);
         w.begin(tier, x, z, 'facade');
         void r;
     }
@@ -315,7 +433,7 @@ export class BuildingGenerator {
             const segTop = s === steps ? G + h : y + (G + h - y) * (0.45 + r() * 0.2);
             const top = taper ? scalePoly(p, 1 - taper * (segTop - y) / h, cx, cz) : null;
             this.tower(p, y, segTop, { ...base, style: curtain, topPoly: top });
-            if (tier === 0 && curtain === STYLE.CURTAIN) this.fins(p, y, segTop, bayW * (r() < 0.5 ? 1 : 2), 0.35, pick(METAL, r()), tier, x, z);
+            if (tier === 0 && curtain === STYLE.CURTAIN) this.fins(p, y, segTop, bayW * (r() < 0.5 ? 1 : 2), 0.35, pick(METAL, r()), tier, x, z, top);
             p = top || p;
             if (s < steps) {
                 // Mechanical floor band, then the narrower shaft.
@@ -430,6 +548,11 @@ export class BuildingGenerator {
         this.w.begin(tier, b.cx, b.cz, 'facade');
         const mk = (poly, h, typ, extra = {}) => {
             if (!ok(poly)) return;
+            // Walls face outward only for one winding (rectPoly's). Lot quads cut from
+            // parcels can arrive the other way round, which turned those buildings
+            // inside out: walls culled from outside, roof facing down, so you saw the
+            // inner faces of the far walls through an open top. Normalise here.
+            if (signedArea(poly) > 0) poly = poly.slice().reverse();
             const [x, z] = [poly.reduce((a, p) => a + p[0], 0) / poly.length, poly.reduce((a, p) => a + p[1], 0) / poly.length];
             this.w.begin(tier, x, z, 'facade');
             const o = { tier, x, z, r, seed: r(), ...extra };
@@ -594,7 +717,7 @@ export class BuildingGenerator {
         const base = { tier, seed: r(), color: [0.66, 0.63, 0.57], glass: 1, floorH: 4.3, bayW: 3.0, profile: PROFILE.OFFICE, refl: 0.45 };
         this.tower(p0, G, G + 14, { ...base, style: STYLE.LOBBY });
         this.tower(p0, G + 14, G + H, { ...base, style: STYLE.CURTAIN, topPoly: scalePoly(p0, 0.66 + 0.34 * (0), l.x, l.z) });
-        if (tier === 0) this.fins(p0, G + 14, G + H * 0.5, 3.0, 0.6, [0.72, 0.72, 0.72], tier, l.x, l.z);
+        if (tier === 0) this.fins(p0, G + 14, G + H * 0.5, 3.0, 0.6, [0.72, 0.72, 0.72], tier, l.x, l.z, scalePoly(p0, 1 - 0.34 * (H * 0.5 - 14) / (H - 14), l.x, l.z));
         this.tower(p1, G + H, G + H + 46, { ...base, style: STYLE.CROWN, topPoly: scalePoly(p1, 0.12, l.x, l.z) });
         this.w.begin(tier, l.x, l.z, 'detail').set({ color: [0.8, 0.8, 0.8], refl: 0.7 });
         this.w.box(l.x, l.z, 0.9, 0.9, G + H + 40, G + l.h);

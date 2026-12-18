@@ -356,6 +356,15 @@ export async function startOffice(root, { onLeave } = {}) {
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
+        // QA: render the city from any point (stops the live loop so the view holds).
+        renderFrom: (p, t) => {
+            state.qaFrozen = true;
+            camera.position.set(p[0], p[1], p[2]);
+            camera.lookAt(t[0], t[1], t[2]);
+            camera.updateMatrixWorld();
+            environment.update(0);
+            office.render(0.016);
+        },
         // Used by automated QA to render a specific viewpoint deterministically.
         renderNow: (dt = 0) => {
             if (screenMode.using) screenMode.update(dt); else controls.apply(0);
@@ -370,7 +379,7 @@ export async function startOffice(root, { onLeave } = {}) {
         raf = requestAnimationFrame(frame);
         clock.update();
         const delta = clock.getDelta();
-        if (document.hidden) return;
+        if (document.hidden || state.qaFrozen) return;
         idle += delta;
         // The pause screen keeps rendering at full rate: the room stays live behind it.
         const frameTime = idle;

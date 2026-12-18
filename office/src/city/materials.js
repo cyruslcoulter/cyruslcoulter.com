@@ -412,10 +412,10 @@ Facade facadeShade() {
 
     // Glass optical response.
     float panelVar = cityHash(id * 1.31 + bid);
-    vec3 glassAlb = isGlassFacade ? tint : vec3(0.08, 0.09, 0.1);
+    vec3 glassAlb = isGlassFacade ? tint : vec3(0.13, 0.15, 0.17);
     // Pane-to-pane tint drift (coating batches), resolved panes only.
     glassAlb *= mix(0.9 + 0.2 * panelVar, 1.0, blur);
-    float glassMetal = isGlassFacade ? refl : 0.25;
+    float glassMetal = isGlassFacade ? max(refl, 0.45) : 0.42;
     float glassRough = 0.03 + 0.07 * panelVar;
     float cosT = clamp(dot(-V, N), 0.0, 1.0);
     float fres = pow(1.0 - cosT, 5.0);
