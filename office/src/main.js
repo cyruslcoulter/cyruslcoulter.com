@@ -127,7 +127,7 @@ export async function startOffice(root, { onLeave } = {}) {
     const sync = (q, v, prop = 'value') => { const el = root.querySelector(q); if (el) el[prop] = v; };
     const zoneNames = [['cove', 'Perimeter cove'], ['spots', 'Recessed spots'], ['slats', 'Walnut slat ceiling'], ['desk', 'Desk lighting']];
     const os = {
-        environment, wallpaper: displays.wallpaper, wall: wallHost,
+        room:1, suite:hiddenRoom, environment, wallpaper: displays.wallpaper, wall: wallHost,
         wallpaperImage: () => displays.wallpaper.texture?.image,
         lighting: {
             zones: zoneNames,
@@ -143,7 +143,7 @@ export async function startOffice(root, { onLeave } = {}) {
             power: (id, on) => {
                 displays.get(id)?.setPower(on);
                 // Switching off the screen you are using ends the session at the desk.
-                if (!on && id === 'monitor-right' && screenMode.using) setTimeout(() => screenMode.exit(false), 350);
+                if (!on && screenMode.active?.mesh === displays.get(id)?.mesh) setTimeout(() => {if(screenMode.active?.mesh===displays.get(id)?.mesh)screenMode.exit(false);}, 350);
             },
         },
         weather: {

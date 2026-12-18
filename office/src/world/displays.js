@@ -30,7 +30,7 @@ export class Display {
             roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, specularIntensity: 0.6,
         });
         this.material.name = 'display:' + id;
-        const falloff = panel === 'ips' ? 0.32 : 0.04;
+        const falloff = panel === 'ips' ? 0.32 : 0;
         this.material.onBeforeCompile = (shader) => {
             shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 {

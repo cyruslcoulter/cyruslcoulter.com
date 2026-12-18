@@ -68,7 +68,8 @@ function websiteApp(displays) {
         id: 'website',
         name: 'Website',
         get geometry() { return geometry; },
-        create() {
+        create(host) {
+            if(host.id==='wall-2')return publishedSite(displays.wallpaper);
             const screen = new CanvasScreen(2560, 1440, (ui) => drawSkeleton(ui, displays.wallpaper, geometry));
             const remeasure = (layout = displays.wallpaper.layout) => {
                 const sig = layoutSignature(layout);
@@ -116,4 +117,34 @@ function drawSkeleton(ui, wallpaper, geometry) {
         ui.rect(bx, by + 1.1 * rem, bw, bh, '#202020', bh / 2);
         ui.rect(bx, by, bw, bh, '#292929', bh / 2);
     }
+}
+
+// A passive version for in-world reading. Never execute site markup or
+// embed a second copy of the authenticated editor in an office display.
+function publishedSite(wallpaper) {
+    let offset=0;
+    const screen=new CanvasScreen(2048,1152,ui=>{
+        const {appearance={},tiles=[]}=wallpaper.layout||{};
+        ui.cover(wallpaper.texture?.image,0,0,ui.w,ui.h,.48);
+        ui.text(appearance.title||'Cyrus L Coulter',100,133,{size:70,weight:600});
+        ui.text(appearance.subtitle||'',102,205,{size:36});
+        const visible=tiles.filter(t=>!t.hidden);
+        const max=Math.max(0,Math.ceil(visible.length/3)-3);
+        offset=Math.min(offset,max);
+        visible.slice(offset*3,offset*3+9).forEach((t,i)=>{
+            const x=100+(i%3)*625,y=259+Math.floor(i/3)*270;
+            ui.rect(x,y,598,246,'rgba(14,16,21,.86)',22,THEME.line);
+            ui.text(String(t.title||t.label||''),x+34,y+65,{size:34,weight:600,maxWidth:530});
+            ui.font(26,400);
+            wrapLines(ui.ctx,String(t.body||t.text||t.content||''),526).slice(0,4).forEach((line,j)=>
+                ui.text(line,x+34,y+116+j*33,{size:26,color:THEME.dim,maxWidth:526}));
+        });
+        if(max){
+            ui.text('Scroll to read more',104,1115,{size:24});
+            ui.region('page',0,0,ui.w,ui.h,{onWheel:d=>{offset=Math.max(0,Math.min(max,offset+Math.sign(d)));screen.invalidate();}});
+        }
+    });
+    const off=wallpaper.onChange(()=>screen.invalidate());
+    screen.render();
+    return {screen,texture:screen.texture,update:()=>screen.render(),dispose(){off();screen.dispose();}};
 }

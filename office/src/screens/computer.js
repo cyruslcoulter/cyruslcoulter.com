@@ -45,7 +45,7 @@ export class Computer {
         ui.ctx.drawImage(this.bg, 0, 0);
         // Top bar.
         ui.rect(0, 0, w, 64, 'rgba(12,12,13,0.72)');
-        ui.text('Office', 36, 42, { size: 26, weight: 600 });
+        ui.text('Office '+(os.room??1), 36, 42, { size: 26, weight: 600 });
         const s = os.environment.state;
         ui.text(`${LABELS[s.type] ?? ''}  ·  ${Math.round(s.temperature)} °C  ·  ${clock(s.hours)}`, w - 36, 42, { size: 26, color: THEME.dim, align: 'right' });
         if (this.open) {
@@ -94,7 +94,7 @@ export const APPS = [
             ui.button('site-tab', 'Open in a new tab', a.x + bw + 24, by, bw, 72, () => os.site.openTab());
             ui.button('site-exit', 'Return to website', a.x + (bw + 24) * 2, by, bw, 72, () => os.site.exit(), { primary: true });
             ui.text('Your layout and background are read live from the published site and update when you publish.', a.x, by + 150, { size: 26, color: THEME.dim });
-            ui.text('To browse the live site on the wall display, look at it and press E.', a.x, by + 196, { size: 26, color: THEME.dim });
+            ui.text(os.room===2?'Press E at the wall display to read the published layout.':'To browse the live site on the wall display, look at it and press E.', a.x, by + 196, { size: 26, color: THEME.dim });
         },
     },
     {
@@ -115,17 +115,20 @@ export const APPS = [
     {
         id: 'displays', name: 'Displays', glyph: 'screen',
         draw(ui, os, a) {
-            const rows = os.displays.list;
+            const room=os.displayRoom||os.room||1;
+            if(os.walls)ui.choice('suite',room,[[1,'Office 1'],[2,'Office 2']],a.x+440,a.y-110,550,v=>os.displayRoom=v);
+            const host=os.walls?.[room-1]||os.wall;
+            const rows=room===2?os.displays.studio:os.displays.list;
             rows.forEach(([id, label], i) => {
                 const d = os.displays.get(id);
-                const y = a.y + i * 150;
+                const y = a.y + i * 106;
                 ui.toggle('pwr:' + id, label, d.on, a.x, y, 560, (v) => os.displays.power(id, v));
                 ui.slider('bri:' + id, 'Brightness', d.brightness, a.x + 660, y - 6, a.w - 660, (v) => d.setOwnerBrightness(v));
             });
-            const y = a.y + rows.length * 150 + 20;
+            const y = a.y + rows.length * 106 + 20;
             section(ui, 'Wall display', a.x, y);
-            ui.choice('wall-mode', os.wall.mode, [...os.wall.apps.values()].map((p) => [p.id, p.name]), a.x, y + 24, 760, (v) => os.wall.run(v));
-            ui.button('wall-reset', 'Reset to wallpaper', a.x + 800, y + 24, 340, 56, () => os.wall.reset());
+            ui.choice('wall-mode', host.mode, [...host.apps.values()].map((p) => [p.id, p.name]), a.x, y + 24, 760, (v) => host.run(v));
+            ui.button('wall-reset', 'Reset to wallpaper', a.x + 800, y + 24, 340, 56, () => host.reset());
         },
     },
     {
@@ -166,6 +169,7 @@ export const APPS = [
             ui.choice('q', g.quality(), QUALITY_ORDER.map((q) => [q, q[0].toUpperCase() + q.slice(1)]), a.x, a.y + 30, a.w * 0.56, (v) => g.setQuality(v));
             ui.toggle('reduced', 'Reduce lightning flashes', g.reduced(), a.x, a.y + 110, a.w * 0.56, (v) => g.setReduced(v));
             ui.slider('sens', 'Mouse sensitivity', (g.sensitivity() - 0.4) / 2.1, a.x, a.y + 190, a.w * 0.56, (v) => g.setSensitivity(0.4 + v * 2.1), { format: (v) => (0.4 + v * 2.1).toFixed(2) + '×' });
+            if(os.suite?.ready)ui.toggle('fans','Animate PC fans',os.suite.fansOn,a.x,a.y+306,a.w*.56,v=>os.suite.fansOn=v);
             const info = os.system.info();
             const x = a.x + a.w * 0.62;
             section(ui, 'This session', x, a.y + 10);
