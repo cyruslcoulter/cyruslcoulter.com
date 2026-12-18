@@ -1,3 +1,4 @@
+import { studioControls } from './light-controls.js';
 import { CanvasScreen, THEME } from './canvas-ui.js';
 import { LABELS } from '../weather/model.js';
 import { QUALITY_ORDER } from '../config.js';
@@ -100,6 +101,7 @@ export const APPS = [
     {
         id: 'lighting', name: 'Lighting', glyph: 'bulb',
         draw(ui, os, a) {
+            if(studioControls(ui,os,a))return;
             const colW = (a.w - 80) / 2;
             os.lighting.zones.forEach(([id, label], i) => {
                 const x = a.x + (i % 2) * (colW + 80), y = a.y + Math.floor(i / 2) * 150;

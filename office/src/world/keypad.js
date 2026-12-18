@@ -14,13 +14,13 @@ export const KEYS = [
  * one button per zone plus electrochromic glass, and a pin-prick status LED for each.
  * E switches a zone; the scroll wheel dims it while you look at its button.
  */
-export function buildKeypad(m) {
+export function buildKeypad(m,keys=KEYS) {
     const group = new THREE.Group();
     group.name = 'LightingKeypad';
     const x = ENTRANCE.centreX + ENTRANCE.width / 2 + 0.24, y = 1.18, z = ROOM.maxZ;
     group.position.set(x, y, z);
     group.rotation.y = Math.PI;          // face into the room (-z)
-    const W = 0.12, H = 0.205;
+    const W = 0.12, H = .041*keys.length;
     const plate = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.007), m.aluDark);
     plate.position.z = 0.0035;
     plate.castShadow = true;
@@ -28,13 +28,13 @@ export function buildKeypad(m) {
 
     // Engraved labels: one small canvas decal on the plate face.
     const c = document.createElement('canvas');
-    c.width = 256; c.height = 448;
+    c.width = 256; c.height = 90*keys.length;
     const g = c.getContext('2d');
     g.font = '500 22px "Helvetica Neue", Inter, system-ui, sans-serif';
     g.fillStyle = 'rgba(205,203,198,0.85)';
     g.textBaseline = 'middle';
-    const rowY = (i) => (i + 0.5) / KEYS.length;
-    KEYS.forEach((k, i) => g.fillText(k.label, 18, c.height * (0.08 + rowY(i) * 0.84)));
+    const rowY = (i) => (i + 0.5) / keys.length;
+    keys.forEach((k, i) => g.fillText(k.label, 18, c.height * (0.08 + rowY(i) * 0.84)));
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
@@ -46,7 +46,7 @@ export function buildKeypad(m) {
     const buttons = [], leds = [];
     const btnGeo = new THREE.BoxGeometry(0.036, 0.024, 0.006);
     const ledGeo = new THREE.CircleGeometry(0.0016, 12);
-    KEYS.forEach((k, i) => {
+    keys.forEach((k, i) => {
         const by = H / 2 - H * (0.08 + rowY(i) * 0.84);
         const b = new THREE.Mesh(btnGeo, m.brushed);
         b.position.set(W / 2 - 0.028, by, 0.009);
@@ -67,7 +67,7 @@ export function buildKeypad(m) {
 /** Light each LED warm when its zone is on. */
 export function updateKeypadLeds(group, levelOf) {
     group.userData.leds.forEach((led, i) => {
-        const v = levelOf(KEYS[i].id);
+        const v = levelOf(group.userData.buttons[i].userData.key);
         led.material.color.setRGB(2.2, 1.4, 0.6).multiplyScalar(v > 0.01 ? 0.35 + 0.65 * v : 0);
     });
 }

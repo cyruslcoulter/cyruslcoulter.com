@@ -180,6 +180,7 @@ export class LightingRig {
      * so switching never forces shader recompilation.
      */
     setLevel(name, level, immediate = false) {
+        if(this.studio && /^studio[0-8]$/.test(name))return this.studio.level(Number(name.slice(-1)),level);
         const c = this.circuits.get(name);
         if (!c) return;
         c.target = THREE.MathUtils.clamp(level, 0, 1);
