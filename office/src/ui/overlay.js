@@ -20,7 +20,7 @@ export class OfficeUI {
         this.root = root;
         root.insertAdjacentHTML('beforeend', `
             <div class="o-dot" hidden></div>
-            <div class="o-prompt" aria-live="polite"><kbd>E</kbd><span></span></div>
+            <div class="o-prompt" aria-live="polite"><kbd>E</kbd><span></span><kbd class="o-alt" hidden>Q</kbd><span class="o-alt" hidden></span></div>
             <section class="o-panel o-loading" aria-live="polite">
                 <p class="o-eyebrow">Cyrus L Coulter</p>
                 <h1>Office</h1>
@@ -75,15 +75,21 @@ export class OfficeUI {
         this.stats = root.querySelector('.o-stats');
         this.promptEl = root.querySelector('.o-prompt');
         this.promptText = this.promptEl.querySelector('span');
+        this.promptAlt = this.promptEl.querySelectorAll('.o-alt');
         // Diagnostics (seed replay, clock speed, raw weather fields) are development tools.
         if (new URLSearchParams(location.search).has('dev')) root.querySelector('[data-dev]').hidden = false;
     }
 
     /** Contextual "[E] …" prompt under the crosshair; null hides it. */
-    prompt(label) {
-        if (label === this.lastPrompt) return;
-        this.lastPrompt = label;
-        if (label) this.promptText.textContent = label;
+    prompt(label, alt = null) {
+        const key = label + '|' + alt;
+        if (key === this.lastPrompt) return;
+        this.lastPrompt = key;
+        if (label) {
+            this.promptText.textContent = label;
+            this.promptAlt.forEach((el) => { el.hidden = !alt; });
+            if (alt) this.promptAlt[1].textContent = alt;
+        }
         this.promptEl.classList.toggle('o-show', !!label);
     }
 

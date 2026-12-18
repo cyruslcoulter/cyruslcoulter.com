@@ -205,10 +205,21 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         // Entrance door is decorative: no prompt.
         out.entrance = look(-1.9, 1.7, Math.PI, 0);
         // Wall display power.
-        out.wallPrompt = look(0.75, 0.6, Math.PI, 0);
+        out.wallPrompt = [look(0.75, 0.6, Math.PI, 0), document.querySelector('.o-prompt span.o-alt').textContent];
+        o.interactions.alternate(); run(2);
+        out.wallOff = [o.displays.get('wall').power, o.displays.get('wall').material.emissiveIntensity, look(0.75, 0.6, Math.PI, 0)];
         o.interactions.activate(); run(2);
-        out.wallOff = [o.displays.get('wall').power, o.displays.get('wall').material.emissiveIntensity];
-        o.interactions.activate(); run(2);
+        // E on the wall display: the live homepage, placed over the panel.
+        look(0.75, 0.6, Math.PI, 0);
+        o.interactions.activate(); run(4);
+        const box = document.querySelector('.o-web'), frame = box?.querySelector('iframe');
+        for (let i = 0; i < 150 && !box?.classList.contains('o-show'); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+        const panel = o.screenMode.rect();
+        out.web = { mode: o.wallHost.mode, src: frame?.contentWindow.location.pathname, shown: box?.classList.contains('o-show'),
+            fills: panel.w > 0.75 * innerWidth || panel.h > 0.75 * innerHeight, grid: !!frame?.contentDocument.getElementById('grid') };
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+        run(4);
+        out.webGone = [!!document.querySelector('.o-web'), o.screenMode.using];
         // Keypad: toggle and dim a zone.
         out.keypad = look(-1.19, 1.9, Math.PI, -0.72);
         o.interactions.activate(); run(3);
@@ -236,9 +247,12 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
     assert.equal(r.door, 'open');
     assert.equal(r.plugRemoved, true);
     assert.equal(r.entrance, null);
-    assert.equal(r.wallPrompt, 'Turn off display');
+    assert.deepEqual(r.wallPrompt, ['Browse website', 'Turn off']);
     assert.equal(r.wallOff[0], 0);
     assert.ok(r.wallOff[1] < 0.01);
+    assert.equal(r.wallOff[2], 'Turn on display');
+    assert.deepEqual(r.web, { mode: 'website', src: '/', shown: true, fills: true, grid: true });
+    assert.deepEqual(r.webGone, [false, false]);
     assert.match(r.keypad, /^Turn off spotlights/);
     assert.equal(r.spots, 0);
     assert.equal(r.computerPrompt, 'Use computer');

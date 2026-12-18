@@ -20,6 +20,7 @@ import { ScreenMode } from './screens/screen-mode.js';
 import { Computer } from './screens/computer.js';
 import { WallHost } from './screens/wall.js';
 import { GamesScreen } from './screens/games.js';
+import { WebOverlay } from './screens/web-overlay.js';
 import { readPrefs, writePrefs, saveSession, takeSession } from './state.js';
 import { LightingRig } from './world/lighting.js';
 
@@ -208,11 +209,25 @@ export async function startOffice(root, { onLeave } = {}) {
         action: () => hiddenRoom.operate(),
     });
     door.enabled = () => true;
+    // Wall display: E browses the live website on it (turning it on if needed), Q is power.
+    const web = new WebOverlay(root, { onEscape: () => screenMode.exit(false) });
     interactions.add({
         id: 'wall-display', objects: [furnishings.tv], distance: 3.4,
-        prompt: () => (wall?.on ? 'Turn off display' : 'Turn on display'),
-        action: () => wall?.toggle(),
+        prompt: () => (wall?.on ? 'Browse website' : 'Turn on display'),
+        altPrompt: () => (wall?.on ? 'Turn off' : null),
+        action: () => {
+            if (!wall) return;
+            if (!wall.on) { wall.setPower(true); return; }
+            browseWall();
+        },
+        alt: () => wall?.toggle(),
     });
+    function browseWall() {
+        wallHost.run('website');
+        ui.setFocusMode(true);
+        // Square-on to the panel, at a distance where it fills most of the view.
+        screenMode.enter(wall.mesh, null, { distance: 1.75, fov: 44, overlay: web });
+    }
     const monitorObjects = ['MonitorLeft', 'MonitorRight'].map((n) => furnishings.desk.getObjectByName(n)).filter(Boolean);
     interactions.add({
         id: 'computer', objects: monitorObjects, distance: 1.6,
@@ -279,6 +294,8 @@ export async function startOffice(root, { onLeave } = {}) {
     };
     document.addEventListener('keydown', onKey);
     controls.on('interact', () => interactions.activate());
+    const onAlt = (e) => { if (e.code === 'KeyQ' && !e.repeat && controls.enabled && !screenMode.using) interactions.alternate(); };
+    document.addEventListener('keydown', onAlt);
     const onWheel = (e) => { if (controls.enabled && !screenMode.using && interactions.wheel(e.deltaY)) e.preventDefault(); };
     document.addEventListener('wheel', onWheel, { passive: false });
 
@@ -334,7 +351,7 @@ export async function startOffice(root, { onLeave } = {}) {
     window.__office = {
         state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad,
-        useComputer: () => useComputer(), snapshot: () => snapshot(),
+        useComputer: () => useComputer(), snapshot: () => snapshot(), browseWall: () => browseWall(), web,
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
@@ -465,6 +482,8 @@ export async function startOffice(root, { onLeave } = {}) {
         cancelAnimationFrame(raf);
         window.removeEventListener('resize', onResize);
         document.removeEventListener('keydown', onKey);
+        document.removeEventListener('keydown', onAlt);
+        web.dispose();
         document.removeEventListener('wheel', onWheel);
         offWallpaper();
         offComputerWallpaper();

@@ -84,6 +84,7 @@ export const APPS = [
             ui.button('site-tab', 'Open in a new tab', a.x + bw + 24, by, bw, 72, () => os.site.openTab());
             ui.button('site-exit', 'Return to website', a.x + (bw + 24) * 2, by, bw, 72, () => os.site.exit(), { primary: true });
             ui.text('Your layout and background are read live from the published site and update when you publish.', a.x, by + 150, { size: 26, color: THEME.dim });
+            ui.text('To browse the live site on the wall display, look at it and press E.', a.x, by + 196, { size: 26, color: THEME.dim });
         },
     },
     {

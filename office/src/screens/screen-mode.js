@@ -27,15 +27,17 @@ export class ScreenMode {
         this.onMove = (e) => this.pointer(e, 'pointerMove');
         this.onDown = (e) => {
             if (!this.ready) return;
-            const p = this.pick(e);
+            const p = this.active.screen ? this.pick(e) : null;
             if (p) { this.active.screen.pointerDown(p); return; }
             // A click away from the screen steps back (and, being a user gesture,
             // can re-lock the pointer straight away).
             this.exit(true);
         };
         this.onUp = (e) => this.pointer(e, 'pointerUp');
-        this.onWheel = (e) => { if (this.ready) { this.active.screen.wheel(e.deltaY); e.preventDefault(); } };
-        this.onLeave = () => { if (this.active) this.active.screen.pointerMove(null); };
+        this.onWheel = (e) => { if (this.ready && this.active.screen) { this.active.screen.wheel(e.deltaY); e.preventDefault(); } };
+        this.onLeave = () => { this.active?.screen?.pointerMove(null); };
+        this.onResize = () => { if (this.ready && this.active.overlay) this.active.overlay.place(this.rect()); };
+        window.addEventListener('resize', this.onResize);
         canvas.addEventListener('pointermove', this.onMove);
         canvas.addEventListener('pointerdown', this.onDown);
         canvas.addEventListener('pointerup', this.onUp);
@@ -51,9 +53,11 @@ export class ScreenMode {
      * View the screen. `pose` is {position, target}; when omitted it is derived from
      * the screen mesh (a comfortable distance along the screen normal).
      */
-    enter(mesh, screen, { distance = 0.62, fov = 42, lift = 0 } = {}) {
+    enter(mesh, screen, { distance = 0.62, fov = 42, lift = 0, overlay = null } = {}) {
         if (this.active) return;
-        this.active = { mesh, screen };
+        // `overlay` (optional): a DOM surface placed over the panel once the camera
+        // has arrived (see WebOverlay); `screen` may then be null.
+        this.active = { mesh, screen, overlay };
         const c = this.camera;
         this.from.pos.copy(c.position);
         this.from.quat.copy(c.quaternion);
@@ -69,7 +73,7 @@ export class ScreenMode {
         this.to.fov = fov;
         this.t = 0;
         this.dir = 1;
-        this.canvas.style.cursor = 'none';
+        this.canvas.style.cursor = screen ? 'none' : '';
         this.controls.unlock();
     }
 
@@ -91,7 +95,8 @@ export class ScreenMode {
     /** Step back. `relock` re-acquires pointer lock (only valid inside a user gesture). */
     exit(relock = false) {
         if (!this.active || this.dir < 0) return;
-        this.active.screen.pointerMove(null);
+        this.active.screen?.pointerMove(null);
+        this.active.overlay?.hide();
         this.dir = -1;
         this.canvas.style.cursor = '';
         this.relock = relock;
@@ -108,6 +113,10 @@ export class ScreenMode {
         c.quaternion.slerpQuaternions(this.from.quat, this.to.quat, e);
         const fov = THREE.MathUtils.lerp(this.from.fov, this.to.fov, e);
         if (Math.abs(c.fov - fov) > 1e-4) { c.fov = fov; c.updateProjectionMatrix(); }
+        if (this.dir > 0 && this.t >= 1 && this.active.overlay && !this.active.overlay.shown) {
+            c.updateMatrixWorld();
+            this.active.overlay.show(this.rect());
+        }
         if (this.dir < 0 && this.t <= 0) {
             this.active = null;
             this.dir = 0;
@@ -118,6 +127,21 @@ export class ScreenMode {
             for (const fn of this.listeners.exit) fn(this.relock);
         }
         return true;
+    }
+
+    /** The panel's on-screen rectangle in CSS pixels (camera faces it square-on). */
+    rect() {
+        const m = this.active.mesh, g = m.geometry;
+        g.computeBoundingBox();
+        const b = g.boundingBox, r = this.canvas.getBoundingClientRect();
+        const v = new THREE.Vector3();
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let i = 0; i < 8; i++) {
+            v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(m.matrixWorld).project(this.camera);
+            const x = (v.x + 1) / 2 * r.width, y = (1 - v.y) / 2 * r.height;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        return { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
     }
 
     pick(e) {
@@ -135,7 +159,7 @@ export class ScreenMode {
     }
 
     pointer(e, kind) {
-        if (!this.ready) return;
+        if (!this.ready || !this.active.screen) return;
         this.active.screen[kind](this.pick(e));
     }
 
@@ -146,5 +170,7 @@ export class ScreenMode {
         c.removeEventListener('pointerup', this.onUp);
         c.removeEventListener('pointerleave', this.onLeave);
         c.removeEventListener('wheel', this.onWheel);
+        window.removeEventListener('resize', this.onResize);
+        this.active?.overlay?.hide();
     }
 }

@@ -56,7 +56,8 @@ function plain(text = '') {
 }
 
 /**
- * A faithful, read-only rendering of the current landing page: the published
+ * The idle picture of the website on the wall (the live, clickable page takes over
+ * while browsing; see WebOverlay). A faithful rendering of the landing page: the published
  * wallpaper (with its dimming), the page title and subtitle, and the tile grid in
  * its saved order and sizes. It redraws when the owner publishes a new layout.
  */

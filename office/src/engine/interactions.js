@@ -81,7 +81,7 @@ export class InteractionSystem {
         this.hit = hit;
         const label = target ? target.prompt(hit) : null;
         this.current = label ? target : null;
-        this.ui.prompt(label);
+        this.ui.prompt(label, label && target.altPrompt ? target.altPrompt(hit) : null);
     }
 
     /** E pressed. */
@@ -93,8 +93,21 @@ export class InteractionSystem {
             return false;
         }
         this.current.action(this.hit);
-        this.ui.prompt(this.current.prompt(this.hit));
+        this.refresh();
         return true;
+    }
+
+    /** Q: the target's secondary action, if it has one (e.g. display power). */
+    alternate() {
+        if (!this.current?.alt) return false;
+        this.current.alt(this.hit);
+        this.refresh();
+        return true;
+    }
+
+    refresh() {
+        const t = this.current;
+        if (t) this.ui.prompt(t.prompt(this.hit), t.altPrompt ? t.altPrompt(this.hit) : null);
     }
 
     /** A fresh cast for actions on targets that show no prompt. */
@@ -107,7 +120,7 @@ export class InteractionSystem {
     }
 
     wheel(dy) {
-        if (this.current?.wheel) { this.current.wheel(dy); this.ui.prompt(this.current.prompt(this.hit)); return true; }
+        if (this.current?.wheel) { this.current.wheel(dy); this.refresh(); return true; }
         return false;
     }
 

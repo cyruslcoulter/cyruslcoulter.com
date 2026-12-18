@@ -71,3 +71,12 @@ body { font: 400 15px/1.5 Inter, "Helvetica Neue", system-ui, sans-serif; -webki
     font: inherit; font-size: 10.5px; padding: .22rem .42rem; border: 1px solid rgba(236, 235, 232, .45);
     border-radius: 3px; background: rgba(12, 12, 13, .35);
 }
+.o-prompt kbd.o-alt { margin-left: .9rem; }
+
+/* Live website on the wall display: the real page, placed exactly over the panel. */
+.o-web { position: absolute; overflow: hidden; background: #0a0a0a; opacity: 0; transition: opacity .35s ease; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.o-web.o-show { opacity: 1; }
+.o-web iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #0a0a0a; }
+.o-web-hint { position: absolute; transform: translateX(-50%); font: 500 11px/1 Inter, "Helvetica Neue", system-ui, sans-serif;
+    letter-spacing: .03em; color: rgba(236,235,232,.6); pointer-events: none; opacity: 0; transition: opacity .35s ease; }
+.o-web-hint.o-show { opacity: 1; }

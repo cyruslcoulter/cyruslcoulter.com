@@ -83,7 +83,9 @@ Audio uses filtered noise, positional sources and distance-based scheduling.
   `setSource(texture, { fit })`; displays without an `app` show the site wallpaper,
   resolved from `/api/layout` (read only) and shared as one image upload.
 - **Wall display apps:** `WallHost.register({ id, name, create(host) -> { texture,
-  update?, dispose } })` (`src/screens/wall.js`). Built in: Wallpaper, Website.
+  update?, dispose } })` (`src/screens/wall.js`). Built in: Wallpaper, Website. E on the
+  wall opens the live homepage in a same-origin iframe laid exactly over the panel
+  (`src/screens/web-overlay.js`); Q is power.
 - **Computer apps:** add an entry to `APPS` in `src/screens/computer.js`
   (`{ id, name, glyph, draw(ui, os, area) }`). `os` is the services object in
   `main.js`: lighting, displays, weather, audio, graphics, site, system.

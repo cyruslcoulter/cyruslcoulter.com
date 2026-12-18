@@ -1,4 +1,6 @@
 (() => {
+    // Pages shown inside another page (e.g. the office's wall display) are not visits.
+    if (window.self !== window.top) return;
     const grid = document.getElementById('grid');
     const privateMode = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';
     const seen = new Set();
