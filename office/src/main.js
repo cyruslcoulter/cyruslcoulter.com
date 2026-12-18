@@ -18,6 +18,7 @@ import { DISPLAY, ROOM, QUALITY, QUALITY_ORDER } from './config.js';
 import { Sfx } from './engine/sfx.js';
 import { InteractionSystem } from './engine/interactions.js';
 import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
+import { buildDeskButton } from './world/desk-button.js';
 import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
 import { ScreenMode } from './screens/screen-mode.js';
 import { Computer } from './screens/computer.js';
@@ -199,18 +200,30 @@ export async function startOffice(root, { onLeave } = {}) {
     });
     hiddenRoom.display?.setSource(games.texture, { fit: false });
 
-    const interactions = new InteractionSystem(camera, [arch.group, furnishings.group, hiddenRoom.group, keypad], ui);
-    // Concealed door: no prompt from the office until the owner has found the latch.
+    const deskButton = buildDeskButton();
+    scene.add(deskButton.group);
+    const interactions = new InteractionSystem(camera, [arch.group, furnishings.group, hiddenRoom.group, keypad, deskButton.group], ui);
+    // Concealed door: opened from the office only by the black button on the desk.
+    // From the far side the door panel itself still opens and closes it.
     const door = interactions.add({
-        id: 'concealed-door', objects: [arch.concealedDoor,hiddenRoom.returnPad], distance: 1.7, silent: true,
+        id: 'concealed-door', objects: [arch.concealedDoor,hiddenRoom.returnPad], distance: 1.7,
         prompt: () => {
             const inside = controls.position.x < VESTIBULE.wallInner;
-            if ((!hiddenRoom.discovered && !inside)) return null;
+            if (!inside) return null;
             return hiddenRoom.isOpen ? 'Close door' : 'Open door';
         },
         action: () => hiddenRoom.operate(),
     });
     door.enabled = () => hiddenRoom.ready;
+    interactions.add({
+        id: 'desk-button', objects: [deskButton.group], distance: 1.4,
+        prompt: () => 'Press',
+        action: () => {
+            deskButton.press();
+            sfx.tick(deskButton.position, { freq: 2400, peak: 0.25, decay: 0.018 });
+            hiddenRoom.operate();
+        },
+    });
     // Wall display: E browses the live website on it (turning it on if needed), Q is power.
     const web = new WebOverlay(root, { onEscape: () => screenMode.exit(false) });
     interactions.add({
@@ -357,7 +370,7 @@ export async function startOffice(root, { onLeave } = {}) {
     window.__office = {
         metrics,state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad, ui,
-        useComputer: () => useComputer(), snapshot: () => snapshot(), browseWall: () => browseWall(), web,
+        useComputer: () => useComputer(), deskButton, snapshot: () => snapshot(), browseWall: () => browseWall(), web,
         setTime: (name) => environment.setTime(name),
         dispose: () => dispose(),
         quality: () => office.qualityName,
@@ -399,6 +412,7 @@ export async function startOffice(root, { onLeave } = {}) {
         environment.tint = THREE.MathUtils.damp(environment.tint, tintState.target, 1.6, dt);
         environment.update(dt);
         hiddenRoom.update(dt, controls.position);
+        deskButton.update(dt);
         hiddenRoom.step?.(dt,controls.position);
         if(hiddenRoom.first.speed||hiddenRoom.second.speed)lighting.sun.shadow.needsUpdate=true;
         displays.update(dt);
@@ -586,6 +600,7 @@ export async function startOffice(root, { onLeave } = {}) {
         games.dispose();
         wallHost.dispose();
         hiddenRoom.dispose();
+        deskButton.dispose();
         keypad.userData.textures.forEach((t) => t.dispose());
         keypad.userData.materials.forEach((mat) => mat.dispose());
         keypad.userData.geometries.forEach((g) => g.dispose());

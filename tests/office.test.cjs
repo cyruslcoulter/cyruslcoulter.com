@@ -248,6 +248,12 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
         out.doorBefore = look(-2.15, 0.6, Math.PI / 2, -0.05);
         o.interactions.activate();
         run(8);
+        out.panelDoesNothing = o.hiddenRoom.isOpen;
+        // The black button on the desk's front-left corner opens it.
+        out.button = look(-2.45, -0.25, 0.266, -1.0);
+        out.buttonHit = o.interactions.current?.id;
+        o.interactions.activate();
+        run(8);
         out.door = o.hiddenRoom.phase;
         out.plugRemoved = !o.arch.colliders.boxes.includes(o.hiddenRoom.plug);
         // Entrance door is decorative: no prompt.
@@ -326,6 +332,8 @@ test('phase 4: interactions, concealed door, workstation, wallpaper sync and ret
     assert.deepEqual(r.wallpaper, ['/api/layout?background=bg1', '0.66', null]);
     assert.equal(r.views, 1);
     assert.equal(r.doorBefore, null);
+    assert.equal(r.panelDoesNothing, false);
+    assert.deepEqual([r.button, r.buttonHit], ['Press', 'desk-button']);
     assert.equal(r.door, 'open');
     assert.equal(r.plugRemoved, true);
     assert.equal(r.entrance, null);
