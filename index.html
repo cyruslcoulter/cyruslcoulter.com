@@ -373,7 +373,7 @@
             background: #18181b; border: 1px solid #3f3f46; border-radius: 0.75rem;
             padding: 0.5rem 0.75rem;
         }
-        #ownerDialog, #searchAppearanceDialog {
+        #ownerDialog, #searchAppearanceDialog, #officeWarning {
             width: min(24rem, calc(100% - 2rem)); background: #18181b; color: #ededed;
             border: 1px solid #3f3f46; border-radius: 1rem; padding: 1.25rem;
         }
@@ -407,7 +407,7 @@
             #grid[data-mobile-layout] .tile > p { overflow: auto; }
         }
         #searchPreview { overflow-wrap: anywhere; }
-        #ownerDialog::backdrop, #searchAppearanceDialog::backdrop { background: #000a; }
+        #ownerDialog::backdrop, #searchAppearanceDialog::backdrop, #officeWarning::backdrop { background: #000a; }
         #revertBtn[hidden] ~ #visitorLogBtn,
         #editBtn:disabled ~ #visitorLogBtn { display: none; }
         #visitorLogDialog {
@@ -587,6 +587,21 @@
         </form>
     </dialog>
 
+    <dialog id="officeWarning" aria-labelledby="officeWarningTitle">
+        <form method="dialog">
+            <h2 id="officeWarningTitle" class="text-lg font-semibold">Heads up: the office is demanding</h2>
+            <p class="mt-3 text-sm text-zinc-300">The office is a full 3D scene with a whole city outside the windows. It works best on a desktop with a dedicated graphics card. On a laptop or an older computer it can run slowly, make the fans loud and drain the battery.</p>
+            <p class="mt-2 text-sm text-zinc-400">You can lower the quality from the pause menu (Esc) once you're inside.</p>
+            <label class="mt-4 flex items-center gap-2 text-sm text-zinc-300">
+                <input type="checkbox" id="officeWarningSkip" checked class="accent-emerald-500"> Don't show this again
+            </label>
+            <div class="mt-4 flex justify-end gap-3">
+                <button type="submit" value="cancel" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+                <button type="submit" value="open" id="officeWarningOpen" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Open office</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="searchAppearanceDialog" aria-labelledby="searchAppearanceTitle">
         <form class="space-y-4">
             <h2 id="searchAppearanceTitle" class="text-lg font-semibold">Search Appearance</h2>
@@ -703,7 +718,7 @@
     </div>
 
     <script src="/visit.js?v=2" async></script>
-    <script src="/dashboard.js?v=23" defer></script>
+    <script src="/dashboard.js?v=24" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
         import { mountConfettiButton } from '/confetti.js';

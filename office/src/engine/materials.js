@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { antiTile } from './antitile.js';
 
 // Physically based material library. Albedo values follow measured reflectance
 // ranges (e.g. walnut ~0.05-0.12, polished concrete ~0.25-0.35, black powder coat
@@ -44,6 +45,13 @@ export function createMaterials(assets) {
     m.chairMesh = std({ ...mesh, roughness: 1, metalness: 0, side: THREE.DoubleSide });
     m.chairFabric = std({ ...fabric, roughness: 1, metalness: 0 });
     m.felt = std({ ...felt, roughness: 1, metalness: 0 });
+    // Scanned sets on big surfaces: hex-tiled so no repeat grid shows, plus a
+    // metre-scale tone and roughness drift (docs/texture-quality.md).
+    antiTile(m.floor, { cell: 0.7, macro: 0.07, macroScale: 0.45 });
+    antiTile(m.wallConcrete, { cell: 0.7, macro: 0.08, macroScale: 0.5 });
+    antiTile(m.ceilingConcrete, { cell: 0.8, macro: 0.05, macroScale: 0.6 });
+    antiTile(m.walnut, { cell: 0.9, macro: 0.04, macroScale: 0.6 });
+    antiTile(m.rug, { cell: 0.8, macro: 0.05, macroScale: 0.15 });
     m.keycap = std({ color: 0x1b1b1d, roughness: 0.62, metalness: 0 });
     m.ceramic = phys({ color: 0xd9d4ca, roughness: 0.22, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.12 });
     m.paper = std({ color: 0xe0dacb, roughness: 0.92, metalness: 0 });

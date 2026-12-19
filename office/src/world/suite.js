@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STUDIO, HALL, SLAT, GLAZING } from '../config.js';
 import { StaticBuilder } from './builder.js';
 import { boxUV } from '../engine/assets.js';
+import { antiTile } from '../engine/antitile.js';
 
 // The shell uses the same metre UVs and slat stock in both new spaces.
 // The south and east walls finish on the inside face of the 16 mm board.
@@ -11,6 +12,9 @@ export function suiteMaterials(base, normal, orm) {
         m[key] = base[key].clone();
     }
     m.walnut.roughness = 1;
+    antiTile(m.floor, { cell: 0.7, macro: 0.07, macroScale: 0.45 });
+    antiTile(m.walnut, { cell: 0.9, macro: 0.04, macroScale: 0.6 });
+    antiTile(m.rug, { cell: 0.8, macro: 0.05, macroScale: 0.15 });
     m.brushed.anisotropy = .42;
     m.glass = base.glass.clone();
     m.glass.onBeforeCompile = base.glassPatch;
