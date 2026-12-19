@@ -1699,6 +1699,7 @@ function setEditing(editing) {
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     gamesLink.hidden = !editing;
+    document.getElementById('officeLink').hidden = !editing;
     renderTiles();
 }
 
@@ -1744,9 +1745,30 @@ ownerForm.addEventListener('submit', async event => {
     }
 });
 
-// Games is only offered inside the unlocked editor and stays behind the session
-// cookie issued at unlock (see api/office.mjs). Both open in a new tab so an
-// unsaved layout draft is never lost.
+// Games and the office are only offered inside the unlocked editor. They open in a new
+// tab so an unsaved layout draft is never lost. The office itself is served only to
+// the session cookie issued at unlock (see api/office.mjs).
+
+// The first time the office is opened on a browser, warn that it is heavy to run.
+// "Open office" opens it from the dialog click, so the new tab is still user-initiated.
+const officeLink = document.getElementById('officeLink');
+const officeWarning = document.getElementById('officeWarning');
+const officeWarningKey = 'office-performance-warning-seen';
+officeLink.addEventListener('click', event => {
+    let seen = false;
+    try { seen = localStorage.getItem(officeWarningKey) === '1'; } catch { /* storage blocked */ }
+    if (seen || !officeWarning) return;
+    event.preventDefault();
+    officeWarning.returnValue = '';
+    officeWarning.showModal();
+});
+officeWarning?.addEventListener('close', () => {
+    if (officeWarning.returnValue !== 'open') return;
+    if (document.getElementById('officeWarningSkip').checked) {
+        try { localStorage.setItem(officeWarningKey, '1'); } catch { /* storage blocked */ }
+    }
+    window.open(officeLink.href, '_blank');
+});
 
 dialog.addEventListener('cancel', event => {
     if (unlockButton.disabled) event.preventDefault();
