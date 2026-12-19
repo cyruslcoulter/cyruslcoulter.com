@@ -2,10 +2,9 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { authorized, ownerPassword } from '../lib/owner-storage.mjs';
 
-// Owner-only gate for the office and games (in development). Every office URL is
-// routed here (see vercel.json) ahead of the static files, so neither the page nor
-// its engine, models or textures can be fetched without a session cookie. The cookie
-// is issued only to a request carrying the layout publishing password.
+// Access handler for the office (public) and games (owner-only while in development).
+// Every URL is routed here (see vercel.json) ahead of the static files so office
+// sources/tools/docs stay private and game files stay behind the owner session cookie.
 
 const root = new URL('../', import.meta.url);
 const sessionSeconds = 12 * 3600;
@@ -152,9 +151,12 @@ export async function POST(request) {
 export async function GET(request) {
     const url = new URL(request.url);
     const path = (url.searchParams.get('path') || 'office.html').replace(/^\/+/, '');
-    if (!validSession(request, ownerPassword())) return path.endsWith('.html') || path === 'office/' ? gatePage(403, games.has(path))
-        : new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
     if (path.includes('..') || (!servable.test(path) && !games.has(path))) return new Response(null, { status: 404 });
+    const isPublicOffice = servable.test(path);
+    if (!isPublicOffice && !validSession(request, ownerPassword())) {
+        return path.endsWith('.html') || path === 'office/' ? gatePage(403, games.has(path))
+            : new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    }
     let body;
     try {
         body = await readFile(new URL(path, root));
@@ -162,14 +164,16 @@ export async function GET(request) {
         return new Response(null, { status: 404 });
     }
     const ext = path.split('.').pop();
-    return new Response(body, {
-        headers: {
-            'Content-Type': types[ext] || 'application/octet-stream',
-            'Cache-Control': 'private, no-store',
-            'X-Robots-Tag': 'noindex',
-            'X-Content-Type-Options': 'nosniff',
-        },
-    });
+    const cacheControl = !isPublicOffice
+        ? 'private, no-store'
+        : (path === 'office.html' || path === 'office/build/office.js' ? 'public, no-cache' : 'public, max-age=3600');
+    const headers = {
+        'Content-Type': types[ext] || 'application/octet-stream',
+        'Cache-Control': cacheControl,
+        'X-Content-Type-Options': 'nosniff',
+    };
+    if (!isPublicOffice) headers['X-Robots-Tag'] = 'noindex';
+    return new Response(body, { headers });
 }
 
 export async function HEAD(request) {

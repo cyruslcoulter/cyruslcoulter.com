@@ -1699,7 +1699,6 @@ function setEditing(editing) {
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     gamesLink.hidden = !editing;
-    document.getElementById('officeLink').hidden = !editing;
     renderTiles();
 }
 
@@ -1745,9 +1744,9 @@ ownerForm.addEventListener('submit', async event => {
     }
 });
 
-// Games and the office are only offered inside the unlocked editor. They open in a new
-// tab so an unsaved layout draft is never lost. The office itself is served only to
-// the session cookie issued at unlock (see api/office.mjs).
+// Games is only offered inside the unlocked editor and stays behind the session
+// cookie issued at unlock (see api/office.mjs). Both open in a new tab so an
+// unsaved layout draft is never lost.
 
 dialog.addEventListener('cancel', event => {
     if (unlockButton.disabled) event.preventDefault();
