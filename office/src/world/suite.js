@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STUDIO, HALL, SLAT, GLAZING } from '../config.js';
+import { STUDIO, HALL, SLAT, GLAZING, DISPLAY } from '../config.js';
 import { StaticBuilder } from './builder.js';
 import { boxUV } from '../engine/assets.js';
 
@@ -80,7 +80,7 @@ export function buildStudio(m) {
     }
     board([X,2.216,.042],[X+.016,h,1.158]);
     // Recessed OLED, 20 mm shadow reveal and bead on the plaster returns.
-    const a=1.85-1.123, c=1.85+1.123, lo=1.45-.65, hi=1.45+.65;
+    const a=1.85-1.123*DISPLAY.scale, c=1.85+1.123*DISPLAY.scale, lo=1.45-.65*DISPLAY.scale, hi=1.45+.65*DISPLAY.scale;
     board([x-.016,0,z],[x,h,a]); board([x-.016,0,c],[x,h,Z]);
     board([x-.016,0,a],[x,lo,c]); board([x-.016,hi,a],[x,h,c]);
     b.box([x-.094,lo-.01,a-.01],[x-.091,hi+.01,c+.01],m.reveal);

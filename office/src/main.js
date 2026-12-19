@@ -243,7 +243,7 @@ export async function startOffice(root, { onLeave } = {}) {
         host.run('website');
         ui.setFocusMode(true);
         // Square-on to the panel, at a distance where it fills most of the view.
-        screenMode.enter(display.mesh, null, { distance: 1.75, fov: 44, overlay: web });
+        screenMode.enter(display.mesh, null, { distance: 1.75 * DISPLAY.scale, fov: 44, overlay: web });
     }
     const monitorObjects = ['MonitorLeft', 'MonitorRight'].map((n) => furnishings.desk.getObjectByName(n)).filter(Boolean);
     interactions.add({

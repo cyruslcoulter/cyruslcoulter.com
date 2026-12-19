@@ -54,8 +54,8 @@ export const DESK = Object.freeze({
 export const CHAIR = Object.freeze({ position: [-1.75, -0.45], yaw: 0.12 });
 
 export const DISPLAY = Object.freeze({
-    // 98-inch class, centred on the open stretch of concrete wall.
-    centreX: 0.75, centreY: 1.42, activeWidth: 2.1675, activeHeight: 1.2192,
+    // 147-inch class (50% larger than 98-inch), centred on the open stretch of concrete wall.
+    centreX: 0.75, centreY: 1.42, activeWidth: 2.1675 * 1.5, activeHeight: 1.2192 * 1.5, scale: 1.5,
 });
 
 export const PLANT = Object.freeze({ position: [2.12, -1.86] });

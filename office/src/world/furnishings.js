@@ -37,6 +37,7 @@ export async function loadFurnishings(assets, m, scene, displays, colliders, anc
     colliders.circles.push({ x: CHAIR.position[0], z: CHAIR.position[1] + 0.02, r: 0.36 });
 
     // Wall display: flush in the concrete niche, screen toward the room (-z).
+    tv.scale.set(DISPLAY.scale, DISPLAY.scale, 1);
     tv.position.set(DISPLAY.centreX, DISPLAY.centreY, ROOM.maxZ + 0.013);
     tv.rotation.y = Math.PI;
     group.add(tv);

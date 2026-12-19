@@ -109,7 +109,7 @@ export function buildArchitecture(m, hardware) {
     const sz = maxZ;
     const door = { x0: ENTRANCE.centreX - ENTRANCE.width / 2, x1: ENTRANCE.centreX + ENTRANCE.width / 2, h: ENTRANCE.height };
     const gap = 0.012;  // shadow gap around the flush display
-    const tvW = DISPLAY.activeWidth + 0.010, tvH = DISPLAY.activeHeight + 0.010;
+    const tvW = DISPLAY.activeWidth + 0.010 * DISPLAY.scale, tvH = DISPLAY.activeHeight + 0.010 * DISPLAY.scale;
     const niche = {
         x0: DISPLAY.centreX - tvW / 2 - gap, x1: DISPLAY.centreX + tvW / 2 + gap,
         y0: DISPLAY.centreY - tvH / 2 - gap, y1: DISPLAY.centreY + tvH / 2 + gap,
