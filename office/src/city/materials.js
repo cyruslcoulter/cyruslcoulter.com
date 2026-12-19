@@ -2,13 +2,19 @@ import { CLOUDS, cloudUniforms } from '../weather/clouds.js';
 import * as THREE from 'three';
 import { STREET_Y } from './plan.js';
 import { STYLE } from './geometry.js';
+import { DETAIL_GLSL, LAYER, LAYER_SIZE, neutralDetail } from './detail.js';
+
+const L = (k) => LAYER[k].toFixed(1);                 // layer index as a GLSL float
+const S = (k) => LAYER_SIZE[k].toFixed(2);            // physical tile size (m)
 
 /**
  * Shared environment uniforms for every city material. Phase 3's weather/time system
  * drives the city only through these (see CityEnvironment in index.js).
  */
 export function createCityUniforms() {
+    const det = neutralDetail();
     return {
+        uDetCol: { value: det.color }, uDetData: { value: det.data },   // scanned detail (detail.js)
         ...cloudUniforms(),
         uReduced: { value: 1 }, uDeck: { value: 0 },
         uWind: { value: new THREE.Vector2() }, uRain: { value: 0 },
@@ -155,6 +161,7 @@ export function facadeMaterial(uniforms, envMap) {
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
                 varying vec4 vF; varying vec4 vP; varying vec4 vC; flat varying float vSeed;
+                ${DETAIL_GLSL}
                 ${FACADE_GLSL}`)
             .replace('#include <color_fragment>', '#include <color_fragment>\nFacade fo = facadeShade(); diffuseColor.rgb = fo.albedo;')
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = fo.rough;')
@@ -210,15 +217,6 @@ vec3 room(vec2 f, vec2 cellSize, vec3 V, vec3 N, float r, float lit, vec3 lightC
     return c * mix(vec3(1.0), lightCol, lit) * lightAmt;
 }
 
-// Box-filtered step: coverage of x >= edge over a pixel footprint of width w.
-float aaStep(float edge, float x, float w) { return clamp((x - edge) / w + 0.5, 0.0, 1.0); }
-// Thin repeating line (seams, joints, mortar): 1 on the line. Fades to its mean
-// coverage once the period approaches the pixel size, so it never aliases.
-float aaLine(float x, float period, float width, float px) {
-    float d = abs(fract(x / period + 0.5) - 0.5) * period;
-    float line = 1.0 - smoothstep(width * 0.5 - px * 0.5, width * 0.5 + px * 0.5, d);
-    return mix(line, width / period, smoothstep(period * 0.12, period * 0.4, px));
-}
 
 Facade facadeShade() {
     Facade o;
@@ -237,11 +235,35 @@ Facade facadeShade() {
     float u = vF.x;
     o.emissive = vec3(0.0);
     o.metal = 0.0;
+    // Measured albedo: weathered precast and stone sit at 0.3-0.5, even "white"
+    // cladding rarely passes ~0.6. Brighter palette entries are compressed so sunlit
+    // faces keep their texture instead of clipping to flat white.
+    {
+        float lum = dot(tint, vec3(0.2126, 0.7152, 0.0722));
+        bool glassy = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0;
+        if (lum > 0.42 && !glassy) tint *= (0.42 + (lum - 0.42) * 0.45) / lum;
+    }
+
+    // Gradients for every scanned-detail lookup, taken here in uniform control flow:
+    // the style branches below diverge, where implicit derivatives (mips) are undefined.
+    vec2 wallUV = vec2(u, v);
+    vec2 wgx = dFdx(wallUV), wgy = dFdy(wallUV);
+    vec2 rgx = dFdx(vCityPos.xz), rgy = dFdy(vCityPos.xz);
+    vec3 dpx = dFdx(vCityPos), dpy = dFdy(vCityPos);
+    // Wall tangent frame (cotangent method): T along increasing u, B up the face.
+    vec3 wT = cross(dpy, N) * wgx.x + cross(N, dpx) * wgy.x;
+    wT = normalize(wT - N * dot(N, wT) + vec3(1e-6));
+    vec3 wB = normalize(vec3(0.0, 1.0, 0.0) - N * N.y + vec3(1e-6));
+    vec2 fwm = fwidth(wallUV);
+    float pxm = max(max(fwm.x, fwm.y), 1e-3);       // metres per pixel on this face
+    // How hard the weather has worked on this building (some owners clean, most don't).
+    float age = 0.35 + 0.65 * cityHash(vec2(seed * 431.0, 3.3));
 
     // Roofs ------------------------------------------------------------------
     // Seen from the office these fill most of the view: a membrane chosen per building
     // (white TPO with welded seams, gravel ballast, black EPDM, concrete pavers), with
-    // dirt, ponding and drains. Every pattern fades to its mean below pixel size.
+    // scanned grain, dirt, ponding and drains. Every pattern fades to its mean below
+    // pixel size (the scans through their mips, the procedural lines through aaLine).
     if (N.y > 0.6 || style == ${STYLE.ROOF}.0 || style == ${STYLE.GREEN_ROOF}.0) {
         vec2 rp = vCityPos.xz;
         vec2 fwp = fwidth(rp);
@@ -250,43 +272,60 @@ Facade facadeShade() {
         float kind = floor(bh * 4.0);
         float n = cityNoise(rp * 0.35) * 0.6 + cityNoise(rp * 2.1) * 0.4;
         float blot = cityNoise(rp * 0.11 + seed * 31.0) * 0.65 + cityNoise(rp * 0.43 + seed * 7.0) * 0.35;
-        float axis = cityHash(vec2(seed, 9.0)) < 0.5 ? rp.x : rp.y;
-        float other = cityHash(vec2(seed, 9.0)) < 0.5 ? rp.y : rp.x;
-        vec3 c; float rough;
-        if (kind < 0.5) {            // white / light-grey TPO, seams every 3 m
-            c = vec3(0.60, 0.61, 0.60) * (0.95 + 0.1 * bh);
+        bool swapA = cityHash(vec2(seed, 9.0)) < 0.5;
+        float axis = swapA ? rp.x : rp.y;
+        float other = swapA ? rp.y : rp.x;
+        // Scan space: membranes run along the building axis; per-building offset.
+        vec2 ruv = (swapA ? rp.yx : rp) + vec2(cityHash(vec2(seed * 313.0, 1.0)), cityHash(vec2(seed * 313.0, 2.0))) * 40.0;
+        vec2 rgxS = swapA ? rgx.yx : rgx, rgyS = swapA ? rgy.yx : rgy;
+        float mask = smoothstep(0.35, 0.65, cityNoise(rp * 0.045 + seed * 13.0));
+        vec3 c; float rough, metal = 0.0, nAmt;
+        vec2 dnr;
+        if (style == ${STYLE.MECH}.0) {          // galvanised casing tops of plant
+            Det d = cityDetail(ruv / ${S('METAL')}, rgxS / ${S('METAL')}, rgyS / ${S('METAL')}, ${L('METAL')});
+            c = vec3(0.40, 0.41, 0.42) * d.alb * (0.9 + 0.2 * n);
+            rough = 0.42 + 0.6 * d.r; metal = 0.55; dnr = d.n; nAmt = 0.7;
+        } else if (kind < 0.5) {            // aged white / light-grey TPO, seams every 3 m
+            Det d = cityDetail2(ruv / ${S('PAVING')}, rgxS / ${S('PAVING')}, rgyS / ${S('PAVING')}, ${L('PAVING')}, mask);
+            Det m = cityDetail(ruv / ${S('BITUMEN')}, rgxS / ${S('BITUMEN')}, rgyS / ${S('BITUMEN')}, ${L('BITUMEN')});
+            c = vec3(0.48, 0.49, 0.48) * (0.95 + 0.1 * bh) * mix(vec3(1.0), d.alb, 2.2) * mix(vec3(1.0), m.alb, 0.8);
             c *= 1.0 - 0.12 * aaLine(axis, 3.0, 0.09, px);
-            c *= 1.0 - 0.28 * smoothstep(0.45, 0.85, blot);            // dirt and footpaths
-            rough = 0.62;
+            c *= 1.0 - 0.42 * smoothstep(0.4, 0.85, blot);             // dirt and footpaths
+            rough = 0.6 + 0.6 * d.r; dnr = d.n * 0.6 + m.n * 0.4; nAmt = 0.5;
         } else if (kind < 1.5) {     // river-gravel ballast
-            float grit = mix(cityHash(floor(rp * 9.0)), 0.5, smoothstep(0.03, 0.12, px));
-            c = vec3(0.30, 0.29, 0.27) * (0.8 + 0.4 * grit) * (0.85 + 0.3 * n);
+            Det d = cityDetail2(ruv / ${S('GRAVEL')}, rgxS / ${S('GRAVEL')}, rgyS / ${S('GRAVEL')}, ${L('GRAVEL')}, mask);
+            c = vec3(0.27, 0.26, 0.245) * d.alb * (0.85 + 0.3 * n);
             c *= 1.0 - 0.2 * smoothstep(0.55, 0.9, blot);
-            rough = 0.96;
-        } else if (kind < 2.5) {     // black EPDM / bitumen, lap seams and patch repairs
-            c = vec3(0.075, 0.075, 0.08) * (0.9 + 0.2 * n);
-            c += vec3(0.05) * aaLine(axis, 2.4, 0.12, px);
+            rough = 0.95; dnr = d.n; nAmt = 1.0;
+        } else if (kind < 2.5) {     // black EPDM / modified bitumen: scanned lap seams, patch repairs
+            Det d = cityDetail(ruv / ${S('BITUMEN')}, rgxS / ${S('BITUMEN')}, rgyS / ${S('BITUMEN')}, ${L('BITUMEN')});
+            c = vec3(0.07, 0.07, 0.075) * d.alb * (0.9 + 0.2 * n);
             c = mix(c, vec3(0.13, 0.13, 0.13), smoothstep(0.62, 0.7, blot) * 0.6);
-            rough = 0.7;
+            rough = 0.72 + 0.5 * d.r; dnr = d.n; nAmt = 0.8;
         } else {                     // concrete pavers on pedestals, 0.6 m grid
             vec2 cellR = floor(rp / 0.6);
             float pv = mix(cityHash(cellR + seed), 0.5, smoothstep(0.05, 0.2, px));
-            c = vec3(0.44, 0.43, 0.41) * (0.9 + 0.2 * pv) * (0.9 + 0.2 * n);
+            Det d = cityDetail(ruv / ${S('PAVING')}, rgxS / ${S('PAVING')}, rgyS / ${S('PAVING')}, ${L('PAVING')});
+            c = vec3(0.34, 0.335, 0.32) * (0.88 + 0.24 * pv) * (0.9 + 0.2 * n) * mix(vec3(1.0), d.alb, 2.0);
             float joint = max(aaLine(axis, 0.6, 0.012, px), aaLine(other, 0.6, 0.012, px));
             c *= 1.0 - 0.45 * joint;
             c *= 1.0 - 0.18 * smoothstep(0.55, 0.9, blot);
-            rough = 0.88;
+            rough = 0.85 + 0.5 * d.r; dnr = d.n; nAmt = 0.6;
         }
         // Drains: a darker ring of staining every ~12 m.
         float drain = 1.0 - smoothstep(0.4, 2.2, length(fract(rp / 12.0 + seed) - 0.5) * 12.0);
         c *= 1.0 - 0.25 * drain * (1.0 - smoothstep(0.3, 1.0, px));
-        if (style == ${STYLE.GREEN_ROOF}.0) { c = mix(vec3(0.045, 0.075, 0.03), vec3(0.09, 0.12, 0.05), n) * (1.0 - 0.4 * uSeason) + vec3(0.06, 0.03, 0.0) * uSeason; rough = 0.9; }
+        nAmt *= detFade(px, 0.1);
+        if (style == ${STYLE.GREEN_ROOF}.0) { c = mix(vec3(0.045, 0.075, 0.03), vec3(0.09, 0.12, 0.05), n) * (1.0 - 0.4 * uSeason) + vec3(0.06, 0.03, 0.0) * uSeason; rough = 0.9; metal = 0.0; nAmt = 0.0; }
         // Rain ponds in the low spots before the rest of the roof is wet through.
         float pond = uWet * smoothstep(0.58, 0.72, blot + 0.1 * n);
         c = mix(c, vec3(0.82), smoothstep(.0,.82,uSnow*(.65+.85*n)) * smoothstep(0.6, 0.9, N.y));
         o.albedo = c * (1.0 - 0.35 * uWet) * (1.0 - 0.45 * pond);
-        o.rough = mix(mix(rough, .12+.21*n, uWet), 0.04, pond);
-        o.dn = vec3(0.0);
+        o.rough = mix(mix(clamp(rough, 0.05, 1.0), .12+.21*n, uWet), 0.04, pond);
+        o.metal = metal;
+        vec3 rT = swapA ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        vec3 rB = swapA ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+        o.dn = (rT * dnr.x + rB * dnr.y) * 0.6 * nAmt * (1.0 - pond) * (1.0 - uSnow);
         return o;
     }
 
@@ -304,6 +343,7 @@ Facade facadeShade() {
     float blur = smoothstep(0.12, 0.4, max(fw.x, fw.y));
     // Floors themselves become sub-pixel far away: average whole floors too.
     float floorBlur = smoothstep(0.3, 0.9, fw.y);
+    float detail = 1.0 - blur;
 
     float glassFrac = 0.0;     // window coverage of this pixel
     float avgFrac = 0.0;       // average coverage for distant blending
@@ -311,6 +351,8 @@ Facade facadeShade() {
     float wallRough = 0.75;
     float wallMetal = 0.0;
     float mech = 0.0;
+    float spandGlass = 0.0;    // opaque wall that is really glass (curtain-wall spandrels)
+    float winW = 0.5, winY0 = 0.0, winY1 = 1.0;   // vision opening in cell units (half width)
     bool isGlassFacade = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0;
 
     // Mechanical floor every ~20-30 floors on towers.
@@ -322,12 +364,20 @@ Facade facadeShade() {
         float spand = 0.30;
         glassFrac = aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(spand, f.y, fw.y) * aaStep(f.y, 0.97, fw.y);
         avgFrac = (1.0 - 2.0 * mul) * (0.97 - spand);
-        wallCol = tint * 0.35 + 0.03;
-        wallRough = 0.25; wallMetal = 0.6;
+        winY0 = spand; winY1 = 0.97;
+        // Spandrel: opaque shadow-box glass over the slab edge, darker and more mirror-like
+        // than the vision glass and with no room behind it. Mullions: anodised aluminium.
+        float mm = 1.0 - aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(f.y, 0.97, fw.y);
+        mm = mix(mm, 2.0 * mul + 0.03, blur);
+        vec3 spandrelC = tint * (0.24 + 0.08 * mix(floorRnd, 0.5, floorBlur)) + 0.02;
+        wallCol = mix(spandrelC, vec3(0.30, 0.31, 0.32), mm);
+        wallRough = mix(0.08, 0.35, mm); wallMetal = mix(0.72, 0.85, mm);
+        spandGlass = 1.0 - mm;
     } else if (style == ${STYLE.GLASS}.0 || style == ${STYLE.CROWN}.0) {
         float mul = 0.035 / bayW;
         glassFrac = aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(0.035, f.y, fw.y);
         avgFrac = (1.0 - 2.0 * mul) * 0.965;
+        winY0 = 0.035;
         wallCol = vec3(0.12); wallRough = 0.35; wallMetal = 0.7;
     } else if (style == ${STYLE.LOBBY}.0) {
         vec2 lc = vec2(u / (bayW * 2.0), v / (floorH * 2.0));
@@ -339,15 +389,16 @@ Facade facadeShade() {
         float ww = 0.22 + 0.08 * cityHash(vec2(bid, 7.0));
         glassFrac = aaStep(abs(f.x - 0.5), ww, fw.x) * aaStep(0.28, f.y, fw.y) * aaStep(f.y, 0.86, fw.y);
         avgFrac = 2.0 * ww * 0.58;
-        // Stone coursing and slight per-block colour variation.
-        float course = smoothstep(0.02, 0.0, abs(fract(v / 0.6) - 0.5) - 0.48);
-        wallCol = tint * (0.88 + 0.24 * cityNoise(vec2(u, v) * 0.15)) * (1.0 - 0.15 * course);
+        winW = ww; winY0 = 0.28; winY1 = 0.86;
+        // Slight per-block colour variation (the scan below supplies the coursing).
+        wallCol = tint * (0.88 + 0.24 * cityNoise(vec2(u, v) * 0.15));
         // Recess shadow above each window head.
         wallCol *= 1.0 - 0.45 * step(abs(f.x - 0.5), ww) * smoothstep(0.92, 0.86, f.y) * step(0.84, f.y);
         wallRough = 0.85;
     } else if (style == ${STYLE.RESIDENTIAL}.0) {
         glassFrac = aaStep(abs(f.x - 0.5), 0.36, fw.x) * aaStep(0.16, f.y, fw.y) * aaStep(f.y, 0.92, fw.y);
         avgFrac = 0.72 * 0.76;
+        winW = 0.36; winY0 = 0.16; winY1 = 0.92;
         float slab = step(f.y, 0.08);
         wallCol = mix(tint, tint * 1.15 + 0.03, slab);
         wallRough = 0.8;
@@ -355,6 +406,7 @@ Facade facadeShade() {
         float mul = step(0.025, fract(u / 1.5)) ;
         glassFrac = aaStep(0.34, f.y, fw.y) * aaStep(f.y, 0.92, fw.y) * mul;
         avgFrac = 0.56;
+        winY0 = 0.34; winY1 = 0.92;
         wallCol = tint; wallRough = 0.7;
     } else if (style == ${STYLE.MECH}.0) {
         mech = 1.0;
@@ -372,9 +424,52 @@ Facade facadeShade() {
         wallRough = 0.8;
     }
     if (mech > 0.5) {
-        float louver = 0.5 + 0.5 * sin(v * 18.0);
-        wallCol = tint * vec3(0.38, 0.384, 0.386) * (0.8 + 0.3 * louver);
-        glassFrac = 0.0; avgFrac = 0.0; wallRough = 0.6; wallMetal = 0.4;
+        // Louvred plant screen: the louvre blades come from the ribbed-metal scan, laid
+        // horizontally (below), so they filter through its mips instead of aliasing.
+        wallCol = tint * vec3(0.40, 0.404, 0.406);
+        glassFrac = 0.0; avgFrac = 0.0; wallRough = 0.6; wallMetal = 0.4; spandGlass = 0.0;
+    }
+
+    // ---- Scanned wall material (docs/texture-quality.md, "City texture changes") -----
+    // Tile sizes snap to whole repeats per floor and per bay, so the scan's joints and
+    // coursing register with the window grid the way real cladding does.
+    vec3 wallDn = vec3(0.0);
+    {
+        float mh = cityHash(vec2(seed * 613.0, 2.7));
+        bool brick = style == ${STYLE.MASONRY}.0 && cityHash(vec2(bid, 11.0)) < 0.7;
+        float layer = -1.0, base = 2.71, contrast = 1.0, nStr = 0.7, feat = 0.1;
+        if (mech > 0.5) { layer = ${L('METAL')}; base = 5.4; nStr = 1.0; feat = 0.12; }
+        else if (brick || (style == ${STYLE.RESIDENTIAL}.0 && mh > 0.82)) { layer = ${L('BRICK')}; base = ${S('BRICK')}; nStr = 1.0; feat = 0.07; }
+        else if (style == ${STYLE.MASONRY}.0 || (style == ${STYLE.RESIDENTIAL}.0 && mh > 0.55)) { layer = ${L('STONE')}; base = ${S('STONE')}; nStr = 0.8; }
+        else if (!isGlassFacade) { layer = ${L('CONCRETE')}; base = ${S('CONCRETE')}; contrast = 1.5; nStr = 0.6; }
+        if (layer >= 0.0) {
+            float ty = floorH / max(1.0, floor(floorH / base + 0.5));
+            float tx = bayW * max(1.0, floor(base / bayW + 0.5));
+            if (layer == ${L('BRICK')}) tx = ty;          // whole courses per floor, brick proportions kept
+            float mir = cityHash(vec2(seed * 71.0, 4.0)) < 0.5 ? -1.0 : 1.0;
+            vec2 sc = vec2(mir / tx, 1.0 / ty);
+            vec2 suv = wallUV * sc + vec2(floor(cityHash(vec2(seed * 71.0, 5.0)) * 4.0) * bayW / tx, 0.0);
+            vec2 sgx = wgx * sc, sgy = wgy * sc;
+            vec3 sT = wT * mir, sB = wB;
+            // Concrete and stone come as panels: each one is its own piece of the scan
+            // (random offset, so neighbours never match), with its own tone and a sealed
+            // joint around it. The jump in uv sits exactly on the joint, and textureGrad
+            // keeps the mips continuous across it. Brick and metal run continuously.
+            vec2 pid = floor(suv);
+            float panelTone = 0.0, joint = 0.0;
+            if (layer == ${L('CONCRETE')} || layer == ${L('STONE')}) {
+                suv += vec2(cityHash(pid + seed * 37.0), cityHash(pid.yx + seed * 53.0));
+                panelTone = mix(cityHash(pid + seed * 91.0) - 0.5, 0.0, smoothstep(0.5, 2.0, max(length(sgx), length(sgy)) * 8.0));
+                joint = max(aaLine(wallUV.x, tx, 0.02, pxm), aaLine(wallUV.y, ty, 0.02, pxm));
+            }
+            if (mech > 0.5) {                              // ribs horizontal: louvre blades
+                suv = suv.yx; sgx = sgx.yx; sgy = sgy.yx; sT = wB; sB = wT * mir;
+            }
+            Det d = cityDetail(suv, sgx, sgy, layer);
+            wallCol *= mix(vec3(1.0), d.alb, contrast) * (1.0 + 0.2 * panelTone) * (1.0 - 0.45 * joint);
+            wallRough = clamp(wallRough + 0.8 * d.r, 0.05, 1.0);
+            wallDn = (sT * d.n.x + sB * d.n.y) * nStr * 0.6 * detFade(pxm, feat);
+        }
     }
 
     // Lighting state of this window (fixed thresholds -> occupancy changes are gradual).
@@ -394,9 +489,25 @@ Facade facadeShade() {
     // Interior seen through the glass.
     float ds;
     vec3 roomC = room(f, vec2(bayW, floorH), V, N, rnd, lit, lightCol, ds);
-    // Blinds: lowered partly in some windows.
+    // Window dressing, per window: roller blinds and venetians in offices, curtains
+    // drawn from the jambs in homes. Lit rooms glow through them at night.
+    float paneY = clamp((f.y - winY0) / max(winY1 - winY0, 1e-3), 0.0, 1.0);
     float blind = cityHash(id + bid + 9.7);
-    if (blind > 0.62 && f.y > 1.0 - (blind - 0.62) * 2.0) roomC = vec3(0.55, 0.53, 0.5) * mix(vec3(1.0), lightCol, lit);
+    float dress = cityHash(id + bid + 2.3);
+    vec3 fabric = dress < 0.5 ? vec3(0.60, 0.59, 0.56) : dress < 0.8 ? vec3(0.40, 0.39, 0.37) : vec3(0.55, 0.49, 0.40);
+    vec3 glow = mix(vec3(1.0), lightCol * 1.25, lit);
+    if (profile == 1.0) {
+        float open = cityHash(id + bid + 6.1);
+        if (open < 0.65) {
+            float edge = winW * mix(0.15, 1.0, open / 0.65);   // half-width left open
+            float fold = mix(0.82 + 0.18 * sin(u * 38.0 + rnd * 6.0), 0.91, smoothstep(0.015, 0.05, pxm));
+            float cover = aaStep(edge, abs(f.x - 0.5), fw.x);
+            roomC = mix(roomC, fabric * fold * glow, cover);
+        }
+    } else if (blind > 0.62 && paneY > 1.0 - (blind - 0.62) * 2.6) {
+        float slat = dress > 0.6 ? 1.0 - 0.3 * aaLine(v, 0.06, 0.012, pxm) : 1.0;
+        roomC = fabric * slat * glow;
+    }
     float nightGain = mix(uDayInterior, 3.15 * uLightLevel, uNight);
     // Averaged lighting keeps floor-by-floor structure so distant towers show lit and
     // dark floors rather than a uniform glow.
@@ -416,22 +527,18 @@ Facade facadeShade() {
     // Pane-to-pane tint drift (coating batches), resolved panes only.
     glassAlb *= mix(0.9 + 0.2 * panelVar, 1.0, blur);
     float glassMetal = isGlassFacade ? max(refl, 0.45) : 0.42;
-    float glassRough = 0.03 + 0.07 * panelVar;
+    // Rain leaves a hazy film that thickens toward the bottom of each pane.
+    float glassRough = 0.03 + 0.07 * panelVar + 0.06 * age * smoothstep(0.4, 0.0, paneY) * detail;
     float cosT = clamp(dot(-V, N), 0.0, 1.0);
     float fres = pow(1.0 - cosT, 5.0);
     float transmit = (1.0 - glassMetal * 0.85) * (1.0 - fres);
 
     // ---- Depth cues and weathering (docs/city-realism.md) ----------------------------
-    vec2 fwm = fwidth(vec2(u, v));
-    float pxm = max(max(fwm.x, fwm.y), 1e-3);       // metres per pixel on this face
     bool punched = style == ${STYLE.MASONRY}.0 || style == ${STYLE.RESIDENTIAL}.0;
-    float detail = 1.0 - blur;
     // Recessed windows: the reveal shades the head and jambs; less sky reaches the glass.
     if (punched) {
-        float ww = style == ${STYLE.MASONRY}.0 ? 0.22 + 0.08 * cityHash(vec2(bid, 7.0)) : 0.36;
-        float y0 = style == ${STYLE.MASONRY}.0 ? 0.28 : 0.16, y1 = style == ${STYLE.MASONRY}.0 ? 0.86 : 0.92;
-        float head = smoothstep(0.0, 0.22, (y1 - f.y) / (y1 - y0));
-        float jamb = smoothstep(0.0, 0.18, (ww - abs(f.x - 0.5)) / ww);
+        float head = smoothstep(0.0, 0.22, (winY1 - f.y) / (winY1 - winY0));
+        float jamb = smoothstep(0.0, 0.18, (winW - abs(f.x - 0.5)) / winW);
         float reveal = mix(1.0, 0.3 + 0.7 * head * jamb, detail);
         glassAlb *= reveal;
         glassMetal *= mix(1.0, 0.55 + 0.45 * head, detail);
@@ -442,20 +549,31 @@ Facade facadeShade() {
         glassAlb *= 1.0 - 0.6 * slab;
         glassMetal *= 1.0 - 0.5 * slab;
     }
-    // Brick coursing on masonry when resolvable (0.075 m courses, 0.225 m bricks).
-    if (style == ${STYLE.MASONRY}.0 && cityHash(vec2(bid, 11.0)) < 0.7) {
-        float course = floor(v / 0.075);
-        float bu = u / 0.225 + 0.5 * mod(course, 2.0);
-        float brick = mix(cityHash(vec2(floor(bu), course) + bid), 0.5, smoothstep(0.02, 0.06, pxm));
-        float mortar = max(aaLine(v, 0.075, 0.01, pxm), aaLine(bu * 0.225, 0.225, 0.01, pxm));
-        wallCol *= (0.88 + 0.24 * brick);
-        wallCol = mix(wallCol, vec3(0.55, 0.53, 0.5), mortar * 0.55);
-    }
-    // Grime: rain streaks run down from sills and parapets on opaque walls.
     if (!isGlassFacade) {
+        // Grime: rain streaks run down from sills and parapets on opaque walls.
         float streak = cityNoise(vec2(u * 1.7 + bid, v * 0.045)) * cityNoise(vec2(u * 0.37 - bid, v * 0.11));
-        wallCol *= 1.0 - 0.3 * smoothstep(0.2, 0.6, streak);
+        wallCol *= 1.0 - 0.3 * (0.5 + 0.5 * age) * smoothstep(0.2, 0.6, streak);
         wallCol *= mix(0.94 + 0.12 * floorRnd, 1.0, floorBlur);      // per-floor panel drift
+        // Every sill sheds dirty water: a dark tongue under each window, strongest just
+        // below the sill and at its ends, fraying downward. Averaged when windows blur.
+        // Distance below the sill in metres, continuing past the head of the window below.
+        float above = f.y > winY1 ? 1.0 : 0.0;
+        float dyM = (f.y < winY0 ? winY0 - f.y : above > 0.5 ? winY0 + 1.0 - f.y : -1.0) * floorH;
+        float tongue = dyM >= 0.0 ? exp(-dyM / 1.4) : 0.0;
+        tongue *= punched ? smoothstep(winW + 0.06, winW - 0.1, abs(f.x - 0.5)) : 0.6;
+        if (mech > 0.5 || winY0 <= 0.0) tongue = 0.0;
+        float fray = mix(smoothstep(0.25, 0.75, cityNoise(vec2(u * 7.0, v * 0.3))), 0.5, smoothstep(0.02, 0.08, pxm));
+        float wr = 0.4 + 0.6 * cityHash(vec2(id.x, id.y + above) + bid + 5.5);
+        wallCol *= 1.0 - mix(0.75 * age * wr * tongue * (0.15 + 0.85 * fray), 0.1 * age, blur);
+        // Splash zone: traffic soot and rain splash darken the first few metres.
+        float splash = smoothstep(0.0, 4.5, v + 1.5 * cityNoise(vec2(u * 0.4, seed * 50.0)));
+        wallCol *= mix(vec3(0.74, 0.72, 0.69), vec3(1.0), splash);
+        // Broad tonal drift across the face (repairs, sun-fade, material batches).
+        wallCol *= 0.9 + 0.2 * cityNoise(wallUV * 0.035 + seed * 17.0);
+        // Long soot curtains (metres wide, tens of metres long) washed down from the
+        // parapet and every ledge: the weathering that still reads from a kilometre.
+        float curtain = cityNoise(vec2(u * 0.22 + seed * 7.0, v * 0.012)) * cityNoise(vec2(u * 0.09 - seed * 3.0, v * 0.03));
+        wallCol *= 1.0 - 0.32 * age * smoothstep(0.18, 0.55, curtain);
     }
     // Street canyons: less sky reaches the lower floors.
     float canyon = mix(0.6, 1.0, smoothstep(0.0, 28.0, v - baseH * 0.0));
@@ -465,10 +583,21 @@ Facade facadeShade() {
     o.rough = mix(wallRough, glassRough, g);
     o.metal = mix(wallMetal, glassMetal, g);
     // Glass panes are never perfectly coplanar: tilt each one by up to ~1.5 degrees so
-    // the sky's reflection breaks up pane by pane. Only where panes are resolved.
+    // the sky's reflection breaks up pane by pane. Insulated units also bow (pillow
+    // effect, sign set by the building's pressure/temperature) and heat-strengthened
+    // glass carries roller waves (~0.3 m pitch), so reflections bend within a pane.
     vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-5));
     vec2 tilt = (vec2(cityHash(id + bid + 11.3), cityHash(id + bid + 17.9)) - 0.5) * 0.05;
-    o.dn = (T * tilt.x + vec3(0.0, 1.0, 0.0) * tilt.y) * g * detail * (isGlassFacade ? 1.0 : 0.4);
+    float pillow = (cityHash(vec2(bid, 23.0)) - 0.35) * 0.03 * (0.6 + 0.8 * panelVar);
+    vec3 glassDn = T * tilt.x + vec3(0.0, 1.0, 0.0) * tilt.y;
+    // Whole floors and bays drift too (installation tolerances): this is the part of
+    // the patchwork that survives once single panes are below a pixel.
+    vec2 ftilt = (vec2(cityHash(vec2(id.y, bid + 2.0)), cityHash(vec2(id.x * 0.37, bid + 5.0))) - 0.5) * vec2(0.012, 0.016);
+    vec3 macroDn = (T * ftilt.y + vec3(0.0, 1.0, 0.0) * ftilt.x) * (1.0 - floorBlur) * blur;
+    glassDn += (wT * (f.x - 0.5) + wB * (paneY - 0.5)) * 2.0 * pillow;
+    glassDn += wB * 0.004 * sin(6.2832 * v / 0.31 + panelVar * 6.28) * detFade(pxm, 0.31);
+    float pane = isGlassFacade ? 1.0 : 0.4;
+    o.dn = (glassDn * detail + macroDn) * (g + spandGlass * (1.0 - g)) * pane + wallDn * (1.0 - g) * (1.0 - spandGlass);
     vec3 inside = mix(interior * glassFrac, interiorAvg * avgFrac, blur);
     o.emissive = inside * transmit;
 
@@ -482,6 +611,28 @@ Facade facadeShade() {
 }
 `;
 
+// Plant, fins, copings and cranes: worn-concrete scan as grime and roughness drift,
+// projected on the face's dominant plane (flat-shaded, so one plane per triangle).
+// Gradients come from the world-position derivatives so the mips stay continuous.
+const DETAIL_PART_GLSL = `
+Det partDetail() {
+    vec3 an = abs(gCityN);
+    vec3 dpx = dFdx(vCityPos), dpy = dFdy(vCityPos);
+    vec2 uv, gx, gy;
+    if (an.y > max(an.x, an.z)) { uv = vCityPos.xz; gx = dpx.xz; gy = dpy.xz; }
+    else if (an.x > an.z) { uv = vCityPos.zy; gx = dpx.zy; gy = dpy.zy; }
+    else { uv = vCityPos.xy; gx = dpx.xy; gy = dpy.xy; }
+    const float s = ${S('PAVING')};
+    return cityDetail(uv / s, gx / s, gy / s, ${L('PAVING')});
+}
+// Painted and galvanised plant weathers to ~0.5 albedo; brighter vertex colours are
+// compressed (as on facades) so sunlit casings keep their grime instead of clipping.
+vec3 partAlbedo(vec3 c) {
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return lum > 0.45 ? c * (0.45 + (lum - 0.45) * 0.45) / lum : c;
+}
+`;
+
 /** Flat-coloured structural detail (fins, plant, cranes, decks). */
 export function detailMaterial(uniforms, envMap) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.2, envMap, flatShading: true });
@@ -491,9 +642,9 @@ export function detailMaterial(uniforms, envMap) {
             .replace('#include <common>', '#include <common>\nattribute vec4 aC; varying vec4 vC;')
             .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvC = aC;');
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec4 vC;')
-            .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vC.rgb * (1.0 - 0.3 * uWet);')
-            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.75, 0.3, vC.a);')
+            .replace('#include <common>', '#include <common>\nvarying vec4 vC;\n' + DETAIL_GLSL + DETAIL_PART_GLSL)
+            .replace('#include <color_fragment>', '#include <color_fragment>\nDet dd = partDetail(); diffuseColor.rgb = partAlbedo(vC.rgb) * mix(vec3(1.0), dd.alb, 1.2) * (1.0 - 0.3 * uWet);')
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(0.75, 0.3, vC.a) + 0.5 * dd.r, 0.05, 1.0);')
             .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vC.a * 0.8;');
         patchCommon(shader, uniforms);
     };
@@ -514,10 +665,12 @@ export function groundMaterial(uniforms) {
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
                 varying vec4 vG;
+                ${DETAIL_GLSL}
                 ${GROUND_GLSL}`)
             .replace('#include <color_fragment>', '#include <color_fragment>\nGround go = groundShade(); diffuseColor.rgb = go.albedo;')
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = go.rough;')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = go.emissive;');
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = go.emissive;')
+            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( normal + ( viewMatrix * vec4( go.dn, 0.0 ) ).xyz );');
         patchCommon(shader, uniforms);
     };
     m.customProgramCacheKey = () => 'city-ground';
@@ -525,7 +678,7 @@ export function groundMaterial(uniforms) {
 }
 
 const GROUND_GLSL = `
-struct Ground { vec3 albedo; float rough; vec3 emissive; };
+struct Ground { vec3 albedo; float rough; vec3 emissive; vec3 dn; };
 Ground groundShade() {
     Ground o;
     float kind = floor(vG.x + 0.5);
@@ -534,10 +687,31 @@ Ground groundShade() {
     float n = cityNoise(wp * 0.05) * 0.6 + cityNoise(wp * 0.7) * 0.4;
     vec2 fw = vec2(fwidth(u), fwidth(v));
     float blur = smoothstep(0.25, 1.2, max(fw.x, fw.y));
+    // Scanned detail: gradients in uniform control flow (see facadeShade).
+    vec2 gx = dFdx(wp), gy = dFdy(wp);
+    vec2 uvx = dFdx(vec2(u, v)), uvy = dFdy(vec2(u, v));
+    vec2 fwp = fwidth(wp);
+    float px = max(max(fwp.x, fwp.y), 1e-3);
+    float mask = smoothstep(0.3, 0.7, cityNoise(wp * 0.021 + 3.7));
     o.emissive = vec3(0.0);
+    o.dn = vec3(0.0);
     o.rough = 0.92;
-    vec3 asphalt = mix(vec3(0.055, 0.056, 0.06), vec3(0.085, 0.085, 0.088), n);
+    // Asphalt: an aerial scan (30 m: sealed cracks, tyre marks, patch seams) at two
+    // scales plus a close scan (3 m: aggregate, fine cracks) that takes over up close.
+    // Only paved kinds pay for these lookups (explicit gradients make the branch safe).
+    vec3 asphalt = mix(vec3(0.062, 0.063, 0.066), vec3(0.088, 0.087, 0.087), n);
+    float asphaltR = 0.88;
+    vec2 asphaltN = vec2(0.0);
+    Det a; a.alb = vec3(1.0); a.n = vec2(0.0); a.r = 0.0;
+    if (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0 || kind == ${GROUND.CROSSING}.0 || kind == ${GROUND.LOT}.0) {
+        Det A = cityDetail2(wp / ${S('ASPHALT_AERIAL')}, gx / ${S('ASPHALT_AERIAL')}, gy / ${S('ASPHALT_AERIAL')}, ${L('ASPHALT_AERIAL')}, mask);
+        a = cityDetail(wp / ${S('ASPHALT')}, gx / ${S('ASPHALT')}, gy / ${S('ASPHALT')}, ${L('ASPHALT')});
+        asphalt *= mix(vec3(1.0), A.alb, 1.3) * mix(vec3(1.0), a.alb, 0.8);
+        asphaltR += 0.5 * a.r + 0.3 * A.r;
+        asphaltN = a.n * detFade(px, 0.06) + A.n * 0.6 * detFade(px, 0.4);
+    }
     float lightPool = 0.0;
+    vec2 dn2 = vec2(0.0);
     if (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0) {
         float half_ = w * 0.5;
         float lanes = kind == ${GROUND.HIGHWAY}.0 ? 3.0 : (w > 25.0 ? 2.0 : 1.0);
@@ -555,21 +729,44 @@ Ground groundShade() {
         // Edge line and crosswalks near intersections (segment ends).
         paint += step(abs(au - (half_ - 2.2)), 0.08);
         vec3 c = asphalt;
+        // Utility-cut patches: darker, newer asphalt in rectangles with sealed edges.
+        {
+            float cellV = floor(v / 19.0);
+            float ph = cityHash(vec2(cellV, floor(w) + 7.0) + floor(wp / 400.0));
+            float pu0 = (cityHash(vec2(cellV, 3.1) + ph) - 0.5) * w * 0.8, pw = 1.2 + 3.5 * cityHash(vec2(cellV, 5.3) + ph);
+            float pv0 = cellV * 19.0 + 2.0 + 9.0 * cityHash(vec2(cellV, 8.9) + ph), pl = 1.5 + 6.0 * cityHash(vec2(cellV, 1.7) + ph);
+            float inU = aaStep(pu0, u, fw.x) * aaStep(u, pu0 + pw, fw.x), inV = aaStep(pv0, v, fw.y) * aaStep(v, pv0 + pl, fw.y);
+            float patchK = step(ph, 0.32) * inU * inV;
+            float seam = step(ph, 0.32) * max(aaLine(u - pu0, 1e4, 0.07, fw.x) * inV, aaLine(v - pv0, 1e4, 0.07, fw.y) * inU);
+            float seamE = step(ph, 0.32) * (max(aaLine(u - pu0 - pw, 1e4, 0.07, fw.x) * inV, aaLine(v - pv0 - pl, 1e4, 0.07, fw.y) * inU));
+            c *= 1.0 - (0.28 * patchK + 0.35 * max(seam, seamE)) * (1.0 - blur);
+        }
         if (median > 0.0 && au < median && kind != ${GROUND.HIGHWAY}.0) c = mix(vec3(0.05, 0.08, 0.03), vec3(0.08, 0.1, 0.05), n);
         if (median > 0.0 && au < 0.4 && kind == ${GROUND.HIGHWAY}.0) c = vec3(0.4);
-        paint *= 1.0 - blur * 0.8;
-        yellow *= 1.0 - blur * 0.7;
-        c = mix(c, vec3(0.55, 0.42, 0.12), clamp(yellow, 0.0, 1.0));
-        c = mix(c, vec3(0.6), clamp(paint, 0.0, 1.0));
-        // Tyre polish in the lanes.
-        c *= 1.0 - 0.12 * smoothstep(0.6, 0.0, abs(fract((au - median) / lw) - 0.5) - 0.2);
+        // Paint wears where tyres run and where the aggregate pokes through.
+        float lanePos = abs(fract((au - median) / lw) - 0.5);       // 0.5 at lane lines, 0 mid-lane
+        float wheel = smoothstep(0.08, 0.0, abs(lanePos - 0.22));     // the two wheel paths
+        float wear = clamp(0.25 + 0.5 * cityNoise(vec2(u * 2.3, v * 0.35)) + 0.5 * (a.alb.g - 1.0) + 0.35 * wheel, 0.0, 1.0);
+        float keep = mix(1.0 - 0.75 * smoothstep(0.45, 0.85, wear), 0.8, blur);
+        paint *= (1.0 - blur * 0.8) * keep;
+        yellow *= (1.0 - blur * 0.7) * keep;
+        c = mix(c, vec3(0.50, 0.38, 0.11), clamp(yellow, 0.0, 1.0));
+        c = mix(c, vec3(0.56, 0.56, 0.54), clamp(paint, 0.0, 1.0));
+        // Tyre polish in the lanes, and the oil drip line down each lane centre.
+        c *= 1.0 - 0.12 * smoothstep(0.6, 0.0, lanePos - 0.2);
+        c *= 1.0 - 0.18 * smoothstep(0.12, 0.0, lanePos) * (0.6 + 0.4 * cityNoise(vec2(u * 3.0, v * 0.8))) * step(median + 0.5, au);
         o.albedo = c;
-        o.rough = mix(0.88, 0.25, uWet);
-        lightPool = smoothstep(0.55, 0.0, abs(fract(v / 32.0) - 0.5)) * smoothstep(half_ * 0.2, half_, au);
+        o.rough = mix(asphaltR * (1.0 - 0.15 * clamp(paint + yellow, 0.0, 1.0)), 0.25, uWet);
+        dn2 = asphaltN * (1.0 - clamp(paint + yellow, 0.0, 1.0) * 0.6);
+        lightPool = smoothstep(0.55, 0.0, abs(fract(v / 32.0) - 0.5)) * smoothstep(half_ * 0.2, half_, abs(u));
     } else if (kind == ${GROUND.CROSSING}.0) {
-        o.albedo = asphalt;
         float zebra = step(0.5, fract((u + v) / 1.2)) * step(abs(u), w * 0.5) * (1.0 - blur);
+        // Bars wear through in the wheel paths and at the aggregate.
+        float wear = clamp(0.3 + 0.6 * cityNoise(wp * 1.7) + 0.6 * (a.alb.g - 1.0), 0.0, 1.0);
+        zebra *= mix(1.0 - 0.8 * smoothstep(0.5, 0.85, wear), 0.8, blur);
         o.albedo = mix(asphalt, vec3(0.55), zebra * step(w * 0.5 - 3.5, max(abs(u), abs(v))));
+        o.rough = mix(asphaltR, 0.25, uWet);
+        dn2 = asphaltN * (1.0 - 0.6 * zebra);
         lightPool = 0.6;
     } else if (kind == ${GROUND.GRASS}.0) {
         vec3 g1 = vec3(0.045, 0.075, 0.025), g2 = vec3(0.08, 0.10, 0.04);
@@ -582,29 +779,47 @@ Ground groundShade() {
         o.rough = 0.95;
     } else if (kind == ${GROUND.LOT}.0) {
         float stall = step(fract(u / 2.7), 0.06) * step(fract(v / 18.0), 0.3) * (1.0 - blur);
-        o.albedo = mix(asphalt * 1.2, vec3(0.5), stall);
+        o.albedo = mix(asphalt * 1.15, vec3(0.5), stall * (0.55 + 0.45 * smoothstep(1.2, 0.9, a.alb.g)));
+        o.rough = mix(asphaltR, 0.25, uWet);
+        dn2 = asphaltN;
         lightPool = 0.4;
     } else if (kind == ${GROUND.PROMENADE}.0) {
-        o.albedo = mix(vec3(0.34, 0.31, 0.27), vec3(0.42, 0.39, 0.34), n) * (0.95 + 0.1 * step(0.5, fract(v / 1.2)) * (1.0 - blur));
+        // Riverside walk: sandstone flags (scan) along the water.
+        Det d = cityDetail(vec2(u, v) / ${S('STONE')}, uvx / ${S('STONE')}, uvy / ${S('STONE')}, ${L('STONE')});
+        o.albedo = mix(vec3(0.34, 0.31, 0.27), vec3(0.42, 0.39, 0.34), n) * d.alb;
+        o.rough = 0.8 + 0.5 * d.r;
+        dn2 = d.n * 0.7 * detFade(px, 0.1);
         lightPool = smoothstep(0.5, 0.0, abs(fract(v / 25.0) - 0.5)) * 0.8;
     } else if (kind == ${GROUND.BALLAST}.0) {
-        vec3 c = mix(vec3(0.20, 0.19, 0.17), vec3(0.28, 0.26, 0.23), n);
+        Det d = cityDetail2(wp / ${S('GRAVEL')}, gx / ${S('GRAVEL')}, gy / ${S('GRAVEL')}, ${L('GRAVEL')}, mask);
+        vec3 c = mix(vec3(0.20, 0.19, 0.17), vec3(0.28, 0.26, 0.23), n) * mix(vec3(1.0), d.alb, 0.8);
         float rails = step(abs(abs(u) - 2.2), 0.08) + step(abs(abs(u) - 0.75), 0.06);
         rails *= step(abs(u), 3.0) ;
         o.albedo = mix(c, vec3(0.35, 0.33, 0.3), rails * (1.0 - blur));
+        dn2 = d.n * detFade(px, 0.06);
     } else if (kind == ${GROUND.BANK}.0) {
-        o.albedo = mix(vec3(0.24, 0.23, 0.21), vec3(0.32, 0.30, 0.27), n);
+        Det d = cityDetail(wp / ${S('CONCRETE')}, gx / ${S('CONCRETE')}, gy / ${S('CONCRETE')}, ${L('CONCRETE')});
+        o.albedo = mix(vec3(0.24, 0.23, 0.21), vec3(0.32, 0.30, 0.27), n) * d.alb;
+        dn2 = d.n * 0.6 * detFade(px, 0.1);
     } else if (kind == ${GROUND.LAND}.0) {
         o.albedo = mix(vec3(0.07, 0.075, 0.06), vec3(0.12, 0.115, 0.1), n);
     } else {
-        // Sidewalk / plaza paving.
-        vec3 c = mix(vec3(0.30, 0.29, 0.28), vec3(0.40, 0.39, 0.37), n);
-        float joint = (step(fract(wp.x / 1.5), 0.04) + step(fract(wp.y / 1.5), 0.04)) * (1.0 - blur);
-        o.albedo = c * (1.0 - 0.15 * clamp(joint, 0.0, 1.0));
+        // Sidewalk / plaza paving: worn concrete slabs (scan), 1.5 m joints, slab-to-slab
+        // tone from separate pours, darker gum-and-grime toward the kerb.
+        Det d = cityDetail2(wp / ${S('PAVING')}, gx / ${S('PAVING')}, gy / ${S('PAVING')}, ${L('PAVING')}, mask);
+        vec3 c = mix(vec3(0.30, 0.29, 0.28), vec3(0.38, 0.37, 0.355), n) * mix(vec3(1.0), d.alb, 1.6);
+        vec2 slab = floor(wp / 1.5);
+        c *= 1.0 + mix(0.12 * (cityHash(slab + 0.37) - 0.5), 0.0, smoothstep(0.08, 0.3, px));
+        float joint = max(aaLine(wp.x, 1.5, 0.012, px), aaLine(wp.y, 1.5, 0.012, px));
+        o.albedo = c * (1.0 - 0.35 * joint);
+        o.rough = 0.86 + 0.6 * d.r;
+        dn2 = d.n * 0.6 * detFade(px, 0.08);
         lightPool = 0.25;
     }
     o.albedo = mix(o.albedo, vec3(0.8), smoothstep(0.,.8,uSnow*(.66+n)) * (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0 ? 0.3 : 0.9));
     o.albedo *= 1.0 - 0.3 * uWet;
+    o.rough = clamp(o.rough, 0.05, 1.0);
+    o.dn = vec3(dn2.x, 0.0, dn2.y) * 0.6 * (1.0 - uSnow) * (1.0 - 0.7 * uWet);
     // Street lighting at night (warm LED pools).
     o.emissive = vec3(1.0, 0.78, 0.52) * lightPool * 0.06 * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
     return o;
