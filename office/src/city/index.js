@@ -8,6 +8,7 @@ import { buildMovers, Aircraft } from './traffic.js';
 import {
     createCityUniforms, facadeMaterial, detailMaterial, groundMaterial, waterMaterial, treeMaterial, pointLightsMaterial,
 } from './materials.js';
+import { loadDetail } from './detail.js';
 
 export const CITY_LAYER = 1;
 const G = STREET_Y;
@@ -36,6 +37,8 @@ export class City {
     async build(onProgress = () => {}) {
         const t0 = performance.now();
         const u = this.uniforms;
+        // Scanned surface detail downloads while the city is generated (never throws).
+        const detailReady = loadDetail(u);
         const plan = buildPlan();
         this.plan = plan;
         onProgress(0.1, 'Planning streets');
@@ -212,6 +215,7 @@ export class City {
         this.stats.triangles = Math.round(tris);
         this.stats.geometryMB = +(bytes / 1e6).toFixed(1);
         this.stats.meshes = this.group.children.length;
+        this.stats.detailTextures = await detailReady;
         this.stats.buildMs = Math.round(performance.now() - t0);
         onProgress(1, 'City ready');
         return this;
@@ -293,6 +297,8 @@ export class City {
         this.movers?.userData.texture.dispose();
         this.aircraft?.dispose();
         this.uniforms.uField.value.dispose();
+        this.uniforms.uDetCol.value?.dispose();
+        this.uniforms.uDetData.value?.dispose();
         this.shadowTarget?.depthTexture?.dispose();
         this.shadowTarget?.dispose();
         this.group.removeFromParent();

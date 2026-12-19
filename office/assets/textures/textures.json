@@ -1,16 +1,18 @@
 {
  "brushed_metal": 0.4,
- "ceiling_concrete": 2.0,
- "chair_fabric": 0.15,
+ "ceiling_concrete": 1.0,
+ "ceramic": 0.25,
+ "chair_fabric": 0.27,
  "chair_mesh": 0.12,
- "felt": 0.2,
- "floor_concrete": 2.0,
+ "cover": 0.25,
+ "felt": 0.27,
+ "floor_concrete": 1.2,
  "mulch": 0.3,
+ "paper": 0.21,
  "powder_coat": 0.25,
- "rug_wool": 0.4,
- "wall_concrete": 2.0,
- "walnut": [
-  0.6,
-  2.4
- ]
+ "rug_wool": 0.8,
+ "studio_paint": 2.0,
+ "wall_concrete": 2.71,
+ "walnut": 1.0,
+ "wear": 0.5
 }

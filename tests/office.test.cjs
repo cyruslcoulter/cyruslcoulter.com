@@ -41,18 +41,27 @@ test('phones get a notice and never load the engine or assets', async (t) => {
     assert.equal(mobile.requests.some((p) => p.startsWith('/office/build') || p.startsWith('/office/assets')), false);
 });
 
-test('the server gate refuses every office file without the owner session', async () => {
+test('the office is public, the games stay behind the owner session', async () => {
     process.env.LAYOUT_ADMIN_PASSWORD = 'p'.repeat(40);
     const gate = await import('../api/office.mjs');
     const get = (path, cookie) => gate.GET(new Request('https://x/api/office?path=' + path, { headers: cookie ? { cookie } : {} }));
     const wing=['office/build/basis_transcoder.js','office/build/basis_transcoder.wasm',
-        ...['desk','pc','fig','rail','hangers'].map(k=>'office/assets/models/studio_'+k+'.glb'),
+        ...['desk','pc','fig'].map(k=>'office/assets/models/studio_'+k+'.glb'),
         ...['coat','stipple','tray'].map(k=>'office/assets/textures/studio_'+k+'.ktx2')];
-    for (const path of [...wing,'arcade.html','solstice.html','solstice.js','market-renderer.js','weapon-audio.bin','office.html', 'office/build/office.js', 'office/assets/models/desk_set.glb', 'office/assets/textures/textures.json']) {
+    const office=[...wing,'office.html','office/build/office.js','office/assets/models/desk_set.glb','office/assets/textures/textures.json'];
+    const games=['arcade.html','solstice.html','solstice.js','market-renderer.js','weapon-audio.bin'];
+    // The office (page, engine, models, textures) is open to everyone.
+    for (const path of office) {
+        const r = await get(path);
+        assert.equal(r.status, 200, path);
+        assert.doesNotMatch(r.headers.get('cache-control'), /private/, path);
+    }
+    // Games are refused without a valid session, forged or expired.
+    for (const path of games) {
         assert.equal((await get(path)).status, 403, path);
         assert.equal((await get(path, 'office_session=9999999999.forged')).status, 403, path);
     }
-    assert.match(await (await get('office.html')).text(), /private while it is in development/);
+    assert.match(await (await get('arcade.html')).text(), /private while it is in development/);
     const wrong = await gate.POST(new Request('https://x/api/office', { method: 'POST', headers: { Authorization: 'Bearer ' + 'q'.repeat(40) } }));
     assert.equal(wrong.status, 401);
     const ok = await gate.POST(new Request('https://x/api/office', { method: 'POST', headers: { Authorization: 'Bearer ' + 'p'.repeat(40) } }));
@@ -61,18 +70,19 @@ test('the server gate refuses every office file without the owner session', asyn
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
     const session = cookie.split(';')[0];
-    for (const page of [...wing,'office.html','solstice.html','arcade.html','solstice.js','weapon-audio.bin']) {
+    for (const page of games) {
         const r = await get(page,session);
         assert.equal(r.status,200,page);
         assert.match(r.headers.get('cache-control'), /private, no-store/);
     }
-    assert.equal((await get('office/build/office.js', session)).headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.equal((await get('office/build/office.js')).headers.get('content-type'), 'text/javascript; charset=utf-8');
     // Sources, tools and anything outside the shipped files stay private even with a session.
-    for (const path of ['office/src/main.js', 'office/tools/model_props.py', 'office/../lib/owner-storage.mjs', 'api/office.mjs']) {
+    for (const path of ['office/src/main.js', 'office/tools/model_props.py', 'office/../lib/owner-storage.mjs', 'api/office.mjs', 'office/docs/texture-quality.md']) {
+        assert.equal((await get(path)).status, 404, path);
         assert.equal((await get(path, session)).status, 404, path);
     }
     const expired = gate.sign('p'.repeat(40), 1000);
-    assert.equal((await get('office.html', 'office_session=' + expired)).status, 403);
+    assert.equal((await get('arcade.html', 'office_session=' + expired)).status, 403);
 });
 
 test('the homepage never requests office resources', async (t) => {

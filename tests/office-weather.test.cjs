@@ -112,9 +112,11 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
     const { GET,sign }=await import('../api/office.mjs');
     const password=process.env.LAYOUT_ADMIN_PASSWORD='x'.repeat(40);
     const cookie='office_session='+sign(password,Math.ceil(Date.now()/1000)+120);
+    // The office is public; only the games need the owner session.
     for (const file of files.filter(p=>!p.includes('*'))) {
         const path='https://localhost/api/office?path='+file;
-        assert.equal((await GET(new Request(path))).status,403,file);
+        const isOffice=file==='office.html'||file.startsWith('office/');
+        assert.equal((await GET(new Request(path))).status,isOffice?200:403,file);
         const r=await GET(new Request(path,{headers:{cookie}}));
         assert.equal(r.status,200,file);
     }

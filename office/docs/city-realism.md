@@ -78,7 +78,8 @@ geometry that casts its own darkness, and glass that reflects the sky unevenly.*
 
 - The near tier can roughly double its triangles. Mid tier stays under +20%.
 - No new draw calls per building; everything goes into the existing sector buckets.
-- The shader stays a single pass, with no texture fetches beyond those already used.
+- The shader stays a single pass. Texture fetches are limited to the two shared scanned-detail
+  arrays (see "City texture changes" in `texture-quality.md`), sampled with explicit gradients.
 
 ## References
 

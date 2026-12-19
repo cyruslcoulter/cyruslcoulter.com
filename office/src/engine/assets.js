@@ -50,7 +50,10 @@ export class Assets {
     texture(name, kind = 'data') {
         const key = name + ':' + kind;
         if (this.textures.has(key)) return this.textures.get(key);
-        const tex = this.textureLoader.load(ASSET_ROOT + 'textures/' + name + '.webp');
+        let done;
+        const ready = new Promise((resolve) => { done = resolve; });
+        const tex = this.textureLoader.load(ASSET_ROOT + 'textures/' + name + '.webp', done, undefined, done);
+        tex.userData.ready = ready; // resolves when the image has loaded (or failed)
         tex.colorSpace = kind === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = this.anisotropy;

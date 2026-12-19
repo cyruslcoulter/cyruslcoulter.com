@@ -79,7 +79,7 @@ export async function streamSuite(ctx,disposed){
         await next();
         stats.stage='shell';
         const breeze={value:new THREE.Vector2()};
-        const m=furnitureMaterials(base,maps,breeze),hall=suiteMaterials(base,maps.stipple,maps.coat);
+        const m=furnitureMaterials(base,maps,breeze),hall=suiteMaterials(base,maps.stipple,maps.coat,maps.paint);
         patchBounce(m,s.lights);
         const studioBox=projection(m,STUDIO),hallBox=projection(hall,HALL);
         s.build(m,hall);
