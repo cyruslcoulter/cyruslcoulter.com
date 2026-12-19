@@ -44,7 +44,7 @@ TONES = {
 SETS = {
     # Ground and polished "salt and pepper" concrete: paste dominates, aggregate is a
     # fine sparkle, not terrazzo. Contrast and the white chips are held down.
-    'floor_concrete':   dict(asset='concrete_floor_01', px=2048, size=2.0, mode='tone', contrast=0.5, rstd=0.045, knee=1.25),
+    'floor_concrete':   dict(asset='concrete_floor_01', px=2048, size=1.2, mode='tone', contrast=0.32, rstd=0.04, knee=1.1),
     'wall_concrete':    dict(asset='concrete_wall_008', px=2048, size=2.71, mode='tone', contrast=1.0, rstd=0.06),
     'ceiling_concrete': dict(asset='white_plaster_02', px=1024, size=1.0, mode='tone', contrast=0.8, rstd=0.05),
     # Rift-cut black walnut: straight, fine grain with a gentle figure. The scan's grain

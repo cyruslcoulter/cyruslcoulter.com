@@ -145,3 +145,16 @@ layer per material, one download each, ~1.3 MB in total):
 - No new draw calls, attributes or geometry. Fragment cost: walls 2 fetches, roofs
   2-6, paved ground 6-8, other ground 0-4, plant 2. Asphalt is only sampled on
   paved kinds.
+
+## Integration notes (Office 1, Office 2 and city merged)
+
+- GPU texture memory with both offices and the city loaded was ~449 MB. Roughness/AO
+  maps (floor, wall, walnut) and the Office 2 paint set were cut to 1024 px: roughness
+  and fine stipple are low-frequency enough that 2048 px bought nothing visible.
+  Keep albedo and normal at 2048 on the big surfaces. If a tool regenerates these
+  sets at 2048, downsize the ORM again.
+- Floor: concrete_floor_01 at 1.2 m with contrast 0.32 and a 1.1x highlight knee. At
+  2 m and higher contrast the aggregate read as terrazzo chips, not ground concrete.
+- The first high-quality frame takes ~9 minutes in the headless software renderer
+  (shader compilation), so QA renders need a timeout well above 600 s. This is not a
+  crash; a real GPU compiles the same shaders in about a second.
