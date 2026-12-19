@@ -296,13 +296,68 @@
             pointer-events: none;
         }
         body:not(:has(#revertBtn:not([hidden]))) #editBtn,
-        #messageLauncher {
+        #messageLauncher,
+        #confettiBtn {
             box-sizing: border-box;
-            width: 8rem;
             height: 2.75rem;
-            padding: 0;
             border-radius: 999px;
             font: 600 .875rem/1.35 Inter, system-ui, sans-serif;
+        }
+        body:not(:has(#revertBtn:not([hidden]))) #editBtn,
+        #messageLauncher {
+            width: 8rem;
+            padding: 0;
+        }
+        #confettiBtn {
+            position: fixed;
+            right: calc(var(--launcher-side) + 8.65rem);
+            bottom: var(--launcher-bottom);
+            z-index: 51;
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            padding: 0 .95rem;
+            border: 1px solid rgb(255 255 255 / .18);
+            background: rgb(24 24 27 / .72);
+            color: #f4f4f5;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: 0 .5rem 1.5rem #0006;
+            cursor: pointer;
+            transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+        }
+        body:has(#revertBtn:not([hidden])) #confettiBtn { display: none; }
+        #confettiBtn:hover {
+            background: rgb(39 39 42 / .86);
+            border-color: rgb(167 243 208 / .45);
+        }
+        #confettiBtn:active { transform: scale(.96); }
+        #confettiBtn:focus-visible {
+            outline: 2px solid #a5c9ff;
+            outline-offset: 2px;
+        }
+        #confettiBtn.is-popping { animation: confetti-pop .34s cubic-bezier(.22, 1.4, .36, 1); }
+        @keyframes confetti-pop {
+            0% { transform: scale(1); }
+            35% { transform: scale(.92); }
+            70% { transform: scale(1.06); }
+            100% { transform: scale(1); }
+        }
+        #confettiCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 60;
+        }
+        @media (max-width: 480px) {
+            #confettiBtn {
+                width: 2.75rem;
+                padding: 0;
+                justify-content: center;
+            }
+            #confettiBtn > span { display: none; }
         }
         /* The office is a desktop-only 3D scene; keep its entry off touch devices. */
         @media (hover: none), (pointer: coarse), (max-width: 1023px) {
@@ -416,6 +471,20 @@
         </div>
     </div>
 
+    <button id="confettiBtn" type="button" aria-label="Celebrate with confetti" title="Celebrate with confetti">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5.8 11.3 2 22l10.7-3.79"/>
+            <path d="M4 3h.01"/>
+            <path d="M22 8h.01"/>
+            <path d="M15 2h.01"/>
+            <path d="M22 20h.01"/>
+            <path d="m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12v0c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10"/>
+            <path d="m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11v0c-.11.7-.72 1.22-1.43 1.22H17"/>
+            <path d="m11 2 .33.82c.34.86-.2 1.82-1.11 1.98v0C9.52 4.9 9 5.52 9 6.23V7"/>
+            <path d="M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z"/>
+        </svg>
+        <span>Confetti</span>
+    </button>
     <button id="messageLauncher" type="button" aria-haspopup="dialog">Message me</button>
     <dialog id="messageDialog" aria-labelledby="messageTitle">
         <header class="message-heading">
@@ -637,7 +706,9 @@
     <script src="/dashboard.js?v=23" defer></script>
     <script type="module">
         import { mountMessageForm, mountVisitorLog } from '/visitor-messages.js?v=2';
+        import { mountConfettiButton } from '/confetti.js';
 
+        mountConfettiButton(document.getElementById('confettiBtn'));
         mountMessageForm(document.getElementById('messageLauncher'), document.getElementById('messageDialog'));
 
         const logButton = document.getElementById('visitorLogBtn');
