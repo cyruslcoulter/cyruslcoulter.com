@@ -1,0 +1,56 @@
+name: "Gemini CLI Assistant"
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.event.issue.number }}"
+  cancel-in-progress: true
+
+jobs:
+  gemini-interactive:
+    if: >
+      github.event.sender.type == 'User' &&
+      contains(github.event.comment.body, '@gemini-cli') &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Run Gemini CLI
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        with:
+          prompt: |
+            You are working on repository ${{ github.repository }} (issue #${{ github.event.issue.number }}).
+            Follow the user request in the COMMENT_BODY environment variable.
+            Make only the requested changes. Never edit unrelated files.
+            After making edits, briefly summarize what you changed.
+
+      - name: Open PR with changes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            BRANCH="gemini/issue-${ISSUE_NUMBER}-${{ github.run_id }}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$BRANCH"
+            git add -A
+            git commit -m "chore: apply @gemini-cli changes for #${ISSUE_NUMBER}"
+            git push -u origin "$BRANCH"
+            gh pr create --title "Gemini changes for #${ISSUE_NUMBER}" --body "Requested in #${ISSUE_NUMBER}." --base main --head "$BRANCH"
+          fi
