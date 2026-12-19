@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { register } from './patches.js';
 
 /**
  * Repetition-free sampling for large tiled surfaces (walls, floors, ceilings).
@@ -42,13 +43,14 @@ void atGrid( vec2 st, out vec3 w, out vec2 v1, out vec2 v2, out vec2 v3 ) {
     v3 = base + vec2( 1.0 - s, s );
 }
 uniform float uAtCell;
+uniform vec3 uAtAxis; // xy: which axes the offsets move along, z: cell scale along V
 vec4 atSample( sampler2D tex, vec2 uv ) {
     vec2 dx = dFdx( uv ), dy = dFdy( uv );
     vec3 w; vec2 v1, v2, v3;
-    atGrid( uv / uAtCell, w, v1, v2, v3 );
-    vec4 c1 = textureGrad( tex, uv + atHash( v1 ), dx, dy );
-    vec4 c2 = textureGrad( tex, uv + atHash( v2 ), dx, dy );
-    vec4 c3 = textureGrad( tex, uv + atHash( v3 ), dx, dy );
+    atGrid( uv * vec2( 1.0, uAtAxis.z ) / uAtCell, w, v1, v2, v3 );
+    vec4 c1 = textureGrad( tex, uv + atHash( v1 ) * uAtAxis.xy, dx, dy );
+    vec4 c2 = textureGrad( tex, uv + atHash( v2 ) * uAtAxis.xy, dx, dy );
+    vec4 c3 = textureGrad( tex, uv + atHash( v3 ) * uAtAxis.xy, dx, dy );
     // Sharpen the blend and favour the more contrasted sample (Mikkelsen's
     // luminance-weighted variant), which keeps the scan's crisp detail.
     vec3 lum = vec3( dot( c1.rgb, vec3( .299, .587, .114 ) ), dot( c2.rgb, vec3( .299, .587, .114 ) ), dot( c3.rgb, vec3( .299, .587, .114 ) ) );
@@ -68,8 +70,13 @@ float atMacro( vec2 uv ) {
  * @param cell      grid cell size in texture tiles (smaller hides more, blurs more)
  * @param macro     strength of the metre-scale tone/roughness variation (0..~0.2)
  * @param macroScale frequency of that variation in texture tiles
+ * @param grain     for directional textures whose features run along V (wood grain):
+ *                  offsets move only along V and cells are stretched along it, so
+ *                  each grain line keeps its position across cell borders and only
+ *                  the figure along it changes. Plain hex-tiling would cross-fade
+ *                  parallel lines into ghosted doubles.
  */
-export function antiTile(material, { cell = 0.75, macro = 0.08, macroScale = 0.35 } = {}) {
+export function antiTile(material, { cell = 0.75, macro = 0.08, macroScale = 0.35, grain = false } = {}) {
     const prev = material.onBeforeCompile;
     const prevKey = material.customProgramCacheKey?.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
@@ -77,6 +84,7 @@ export function antiTile(material, { cell = 0.75, macro = 0.08, macroScale = 0.3
         shader.uniforms.uAtCell = { value: cell };
         shader.uniforms.uAtMacro = { value: macro };
         shader.uniforms.uAtMacroScale = { value: macroScale };
+        shader.uniforms.uAtAxis = { value: grain ? new THREE.Vector3(0, 1, 0.3) : new THREE.Vector3(1, 1, 1) };
         let f = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL);
         const swap = (chunk, from, to) => {
             f = f.replace(`#include <${chunk}>`, THREE.ShaderChunk[chunk].replace(from, to));
@@ -91,5 +99,6 @@ export function antiTile(material, { cell = 0.75, macro = 0.08, macroScale = 0.3
     };
     material.customProgramCacheKey = () => (prevKey ? prevKey() : '') + `|antitile${cell}-${macro}-${macroScale}`;
     material.needsUpdate = true;
+    register(material, (copy) => antiTile(copy, { cell, macro, macroScale, grain }));
     return material;
 }

@@ -3,6 +3,8 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ASSET_ROOT, STUDIO } from '../config.js';
 import { suiteMaterials } from './suite.js';
+import { clonePatched } from '../engine/patches.js';
+import { wear } from '../engine/wear.js';
 
 export async function loadSuite(assets,next) {
     const ktx=new KTX2Loader().setTranscoderPath('/office/build/').setWorkerLimit(1).detectSupport(assets.renderer);
@@ -19,6 +21,12 @@ export async function loadSuite(assets,next) {
             await next();
             assets.renderer.initTexture(tex);
         }
+        // Painted-wall finish (WebP, metre-scaled like Office 1's sets).
+        maps.paint=assets.pbrSet('studio_paint',{albedo:false});
+        const paintMaps=[...new Set(Object.values(maps.paint))];
+        await Promise.race([Promise.all(paintMaps.map(t=>t.userData.ready)),new Promise(r=>setTimeout(r,20000))]);
+        await next();
+        for(const tex of paintMaps)assets.renderer.initTexture(tex);
         for(const id of ['desk','fig','pc']){
             await next();
             models[id]=await assets.model('studio_'+id);
@@ -29,11 +37,11 @@ export async function loadSuite(assets,next) {
     }
     return {models,maps};
 }
-export function furnitureMaterials(base,{stipple,coat,tray},breeze) {
-    const m=suiteMaterials(base,stipple,coat);
+export function furnitureMaterials(base,{stipple,coat,tray,paint},breeze) {
+    const m=suiteMaterials(base,stipple,coat,paint);
     const mat=(color,roughness=.53,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
     Object.assign(m,{
-        chrome:base.chrome.clone(),glassDark:base.glassDark.clone(),
+        chrome:clonePatched(base.chrome),glassDark:clonePatched(base.glassDark),
         legend:mat(0xf3f0e6),metal:mat(0xbcbabc,.35,.76),copper:mat(0xe6a35a,.38,.71),
         escape:mat(0x902915),white:mat(0xe7e6e2),lens:mat(0x22394b,.08,.65),
         vein:mat(0x86904a),rotor:mat(0x303136),sleeve:mat(0x555659),chip:mat(0x77726e),
@@ -47,14 +55,16 @@ export function furnitureMaterials(base,{stipple,coat,tray},breeze) {
     m.rotor.side=THREE.DoubleSide;
     m.tray=m.powder.clone();
     for (const a of [m.pcb,m.tray]) a.roughnessMap=a.metalnessMap=a.aoMap=tray;
-    for(const key of ['brushed','aluDark']){
-        const a=m[key];
-        m[key]=new THREE.MeshPhysicalMaterial({color:a.color,roughness:a.roughness,metalness:1,
-            roughnessMap:a.roughnessMap,normalMap:a.normalMap,anisotropy:.41});
+    // Brushed steel keeps Office 1's brushed set and wear; the dark aluminium
+    // (case panels, monitor arms) is brushed here too, along its long axis.
+    m.brushed.anisotropy=.41;
+    {
+        const a=m.aluDark, b=base.brushed;
+        m.aluDark=new THREE.MeshPhysicalMaterial({color:a.color,roughness:a.roughness/.33,metalness:1,
+            roughnessMap:b.roughnessMap,normalMap:b.normalMap,normalScale:new THREE.Vector2(.35,.35),anisotropy:.41});
+        if(base.wearTex)wear(m.aluDark,base.wearTex,{size:base.wearSize,offset:[.4,.9],grease:[.5,.25],scratch:[.35,.5]});
     }
-    for(const a of [m.plastic,m.braid,m.ceramic]){
-        a.normalMap=stipple; a.normalScale.setScalar(a===m.braid?.6:.18);
-    }
+    m.braid.normalMap=stipple; m.braid.normalScale.setScalar(.6);
     for(const a of [m.fig0,m.fig1,m.vein,m.stem]){
         a.side=THREE.DoubleSide; a.alphaToCoverage=true;
         a.customProgramCacheKey=()=> 'fig-physical';

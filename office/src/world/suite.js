@@ -2,32 +2,41 @@ import * as THREE from 'three';
 import { STUDIO, HALL, SLAT, GLAZING } from '../config.js';
 import { StaticBuilder } from './builder.js';
 import { boxUV } from '../engine/assets.js';
+import { clonePatched } from '../engine/patches.js';
 import { antiTile } from '../engine/antitile.js';
 
 // The shell uses the same metre UVs and slat stock in both new spaces.
 // The south and east walls finish on the inside face of the 16 mm board.
-export function suiteMaterials(base, normal, orm) {
+// paint: the 'studio_paint' set (tools/paint_maps.py), roller-stippled eggshell over
+// skim plaster, normal + ORM in metres.
+export function suiteMaterials(base, normal, orm, paint) {
     const m = {};
     for (const key of ['floor','rug','felt','walnut','walnutDesk','steel','steelMullion','brushed','reveal','plastic','rubber','ceramic','aluDark','keycap','mulch','pebble','stem','chairMesh','chairFabric','screenGlass']) {
-        m[key] = base[key].clone();
+        // Clones keep the hex-tiling and wear patches (engine/patches.js).
+        m[key] = clonePatched(base[key]);
     }
     m.walnut.roughness = 1;
-    antiTile(m.floor, { cell: 0.7, macro: 0.07, macroScale: 0.45 });
-    antiTile(m.walnut, { cell: 0.9, macro: 0.04, macroScale: 0.6 });
-    antiTile(m.rug, { cell: 0.8, macro: 0.05, macroScale: 0.15 });
     m.brushed.anisotropy = .42;
     m.glass = base.glass.clone();
     m.glass.onBeforeCompile = base.glassPatch;
     m.glass.customProgramCacheKey = ()=>'studio-glass';
-    m.board = new THREE.MeshStandardMaterial({color:0x1f2b45,roughness:.625,normalMap:normal,
-        normalScale:new THREE.Vector2(.38,.38),metalness:0});
+    // Navy eggshell (ORM roughness ~0.5, scaled to the tuned .625 mean sheen), roller
+    // stipple and the plaster's trowel undulation in the normal. Joint tape under the
+    // paint shows as a faint sheen change every 1.22 m board width.
+    m.board = new THREE.MeshStandardMaterial({color:0x1f2b45,roughness:1.25,metalness:0,
+        normalMap:paint.normalMap,roughnessMap:paint.roughnessMap,aoMap:paint.aoMap,aoMapIntensity:.5,
+        normalScale:new THREE.Vector2(1,1)});
     m.board.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           float tape = abs(fract((vBoxWorld.x+vBoxWorld.z)/1.22+.5)-.5)*1.22;
           roughnessFactor -= .025*(1.-smoothstep(.0,.075,tape));`);
     };
-    m.base = new THREE.MeshStandardMaterial({color:0x192238,roughness:.54});
+    antiTile(m.board, { cell: 0.7, macro: 0.05, macroScale: 0.5 });
+    // Skirting: same paint in semi-gloss, as trim is usually painted, flowing out
+    // smoother (weaker stipple) and shinier.
+    m.base = new THREE.MeshStandardMaterial({color:0x192238,roughness:.75,metalness:0,
+        normalMap:paint.normalMap,roughnessMap:paint.roughnessMap,normalScale:new THREE.Vector2(.45,.45)});
     m.socket = new THREE.MeshStandardMaterial({color:0x303743,roughness:.47});
     m.powder = new THREE.MeshStandardMaterial({color:0x232529,roughness:1,roughnessMap:orm,aoMap:orm,metalnessMap:orm});
     return m;
