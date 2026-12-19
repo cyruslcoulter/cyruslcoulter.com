@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
-import express from 'express';
 import * as homeApi from './api/home.mjs';
 import * as instagramApi from './api/instagram.mjs';
 import * as layoutApi from './api/layout.mjs';
@@ -61,19 +62,18 @@ const apiHandlers = {
     '/api/visitors': visitorsApi,
 };
 
-const app = express();
-app.disable('x-powered-by');
-app.set('trust proxy', true);
-
-function buildRequestUrl(req, overridePath) {
-    const protoHeader = req.headers['x-forwarded-proto'];
-    const proto = (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader)?.split(',')[0]?.trim() || req.protocol || 'http';
-    const hostHeader = req.headers['x-forwarded-host'];
-    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader)?.split(',')[0]?.trim() || req.headers.host || `localhost:${PORT}`;
-    return new URL(overridePath ?? req.originalUrl, `${proto}://${host}`);
+function firstHeader(value) {
+    const raw = Array.isArray(value) ? value[0] : value;
+    return raw ? raw.split(',')[0].trim() : '';
 }
 
-async function readRawBody(req, maxBytes = 4 * 1024 * 1024) {
+function buildRequestUrl(req, overridePath) {
+    const proto = firstHeader(req.headers['x-forwarded-proto']) || 'http';
+    const host = firstHeader(req.headers['x-forwarded-host']) || firstHeader(req.headers.host) || `localhost:${PORT}`;
+    return new URL(overridePath ?? req.url ?? '/', `${proto}://${host}`);
+}
+
+function readRawBody(req, maxBytes = 4 * 1024 * 1024) {
     return new Promise((resolveBody, rejectBody) => {
         const chunks = [];
         let total = 0;
@@ -103,7 +103,7 @@ async function toWebRequest(req, overridePath) {
         }
     }
 
-    const method = req.method.toUpperCase();
+    const method = (req.method || 'GET').toUpperCase();
     const init = { method, headers };
     if (method !== 'GET' && method !== 'HEAD') {
         const body = await readRawBody(req);
@@ -113,19 +113,19 @@ async function toWebRequest(req, overridePath) {
 }
 
 async function sendWebResponse(res, webResponse, method) {
-    res.status(webResponse.status);
     const setCookies = typeof webResponse.headers.getSetCookie === 'function'
         ? webResponse.headers.getSetCookie()
         : [];
-
+    const headerEntries = {};
     for (const [name, value] of webResponse.headers.entries()) {
         if (name.toLowerCase() === 'set-cookie') continue;
-        res.setHeader(name, value);
+        headerEntries[name] = value;
     }
     if (setCookies.length > 0) {
-        res.setHeader('Set-Cookie', setCookies);
+        headerEntries['set-cookie'] = setCookies;
     }
 
+    res.writeHead(webResponse.status, headerEntries);
     if (method === 'HEAD' || webResponse.status === 204 || webResponse.status === 304) {
         res.end();
         return;
@@ -134,11 +134,22 @@ async function sendWebResponse(res, webResponse, method) {
     res.end(buffer);
 }
 
+function sendJson(res, status, data) {
+    const body = JSON.stringify(data);
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(body);
+}
+
+function sendText(res, status, text) {
+    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(text);
+}
+
 async function invokeHandler(req, res, module, overridePath) {
-    const method = req.method.toUpperCase();
+    const method = (req.method || 'GET').toUpperCase();
     const handler = module[method];
     if (typeof handler !== 'function') {
-        res.status(405).json({ error: 'Method not allowed.' });
+        sendJson(res, 405, { error: 'Method not allowed.' });
         return;
     }
     try {
@@ -147,77 +158,88 @@ async function invokeHandler(req, res, module, overridePath) {
         await sendWebResponse(res, response, method);
     } catch (error) {
         if (error?.status === 413) {
-            res.status(413).json({ error: 'Request body is too large.' });
+            sendJson(res, 413, { error: 'Request body is too large.' });
             return;
         }
-        console.error('[server]', method, req.originalUrl, error);
+        console.error('[server]', method, req.url, error);
         if (!res.headersSent) {
-            res.status(500).json({ error: 'Internal server error.' });
+            sendJson(res, 500, { error: 'Internal server error.' });
         }
     }
 }
 
-app.all(/^\/(api\/(?:home|instagram|layout|messages|office|visitors))$/, (req, res) => {
-    const mod = apiHandlers[req.path];
-    return invokeHandler(req, res, mod);
-});
+const server = createServer(async (req, res) => {
+    const method = (req.method || 'GET').toUpperCase();
+    const parsedUrl = buildRequestUrl(req);
+    const pathname = parsedUrl.pathname;
 
-app.get(['/', '/index.html'], (req, res) => {
-    if (req.path === '/index.html') {
-        res.redirect(308, '/');
+    // API endpoints
+    if (Object.hasOwn(apiHandlers, pathname)) {
+        await invokeHandler(req, res, apiHandlers[pathname]);
         return;
     }
-    return invokeHandler(req, res, homeApi);
-});
 
-app.head(['/', '/index.html'], (req, res) => {
-    if (req.path === '/index.html') {
-        res.redirect(308, '/');
+    // Homepage & /index.html redirect
+    if ((method === 'GET' || method === 'HEAD') && pathname === '/index.html') {
+        res.writeHead(308, { location: '/' });
+        res.end();
         return;
     }
-    return invokeHandler(req, res, homeApi);
-});
-
-app.use((req, res) => {
-    const pathname = req.path;
+    if ((method === 'GET' || method === 'HEAD') && pathname === '/') {
+        await invokeHandler(req, res, homeApi);
+        return;
+    }
 
     // Office entry & assets (owner-gated by api/office.mjs)
     if (pathname === '/office.html' || pathname === '/office' || pathname === '/office/') {
-        return invokeHandler(req, res, officeApi, '/api/office?path=office.html');
+        await invokeHandler(req, res, officeApi, '/api/office?path=office.html');
+        return;
     }
     const officeMatch = /^\/office\/(.*)$/.exec(pathname);
     if (officeMatch) {
         const target = `office/${officeMatch[1]}`;
-        return invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(target)}`);
+        await invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(target)}`);
+        return;
     }
 
     // Arcade & Solstice entry routes
     const appMatch = /^\/(arcade|solstice)\/?$/.exec(pathname);
     if (appMatch) {
-        return invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(appMatch[1] + '.html')}`);
+        await invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(appMatch[1] + '.html')}`);
+        return;
     }
 
     // Game & Solstice runtime assets (owner-gated by api/office.mjs)
     for (const pattern of officeGameRoutes) {
         const match = pattern.exec(pathname);
         if (match) {
-            return invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(match[1])}`);
+            await invokeHandler(req, res, officeApi, `/api/office?path=${encodeURIComponent(match[1])}`);
+            return;
         }
     }
 
     // Public root static files explicitly used by the dashboard & privacy page
     const bareName = pathname.startsWith('/') ? pathname.slice(1) : pathname;
-    if ((req.method === 'GET' || req.method === 'HEAD') && publicFiles.has(bareName)) {
-        const filePath = join(rootDir, bareName);
-        const type = mimeTypes[extname(bareName)];
-        if (type) res.setHeader('Content-Type', type);
-        res.sendFile(filePath);
+    if ((method === 'GET' || method === 'HEAD') && publicFiles.has(bareName)) {
+        try {
+            const filePath = join(rootDir, bareName);
+            const data = await readFile(filePath);
+            const type = mimeTypes[extname(bareName)] || 'application/octet-stream';
+            res.writeHead(200, {
+                'content-type': type,
+                'content-length': data.byteLength,
+                'cache-control': 'public, max-age=0',
+            });
+            res.end(method === 'HEAD' ? undefined : data);
+        } catch {
+            sendText(res, 404, 'Not found');
+        }
         return;
     }
 
-    res.status(404).type('text/plain').send('Not found');
+    sendText(res, 404, 'Not found');
 });
 
-app.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, () => {
     console.log(`Server listening on http://${HOST}:${PORT}`);
 });
