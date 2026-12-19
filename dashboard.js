@@ -1391,11 +1391,16 @@ function startTileGesture(event, tile, card, resizing = false) {
     }, options);
 }
 
+let gridResizeFrame = 0;
 new ResizeObserver(() => {
-    if (grid.getBoundingClientRect().width !== tileGridWidth) {
-        cancelTileGesture?.();
-        placeTileCards();
-    }
+    if (gridResizeFrame) return;
+    gridResizeFrame = requestAnimationFrame(() => {
+        gridResizeFrame = 0;
+        if (grid.getBoundingClientRect().width !== tileGridWidth) {
+            cancelTileGesture?.();
+            placeTileCards();
+        }
+    });
 }).observe(grid);
 
 const instagramProfile = 'https://www.instagram.com/cyrus_coulter/';
