@@ -1,6 +1,7 @@
 {
     "framework": null,
     "buildCommand": "",
+    "outputDirectory": ".",
     "functions": {
         "api/home.mjs": {
             "includeFiles": "index.html"
@@ -11,7 +12,7 @@
     },
     "routes": [
         {
-            "src": "/(?:server\\.js|package(?:-lock)?\\.json|\\.env.*|lib/.*|tests/.*)",
+            "src": "/(?:server\\.js|package(?:-lock)?\\.json|\\.env.*|lib/.*|tests/.*|public/.*)",
             "status": 404
         },
         {
