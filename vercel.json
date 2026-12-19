@@ -12,7 +12,8 @@
     },
     "routes": [
         {
-            "src": "/(?:server\\.js|package(?:-lock)?\\.json|\\.env.*|lib/.*|tests/.*|public/.*)",
+            "src": "/(?:server\\.js|package(?:-lock)?\\.json|bun\\.lock|vercel\\.json|\\.env.*|lib/.*|tests/.*|public/.*)",
+            "dest": "/__not_found",
             "status": 404
         },
         {

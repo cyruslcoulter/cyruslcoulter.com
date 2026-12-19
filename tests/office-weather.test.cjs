@@ -94,16 +94,20 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
     const match=p=>routes.find(r=>new RegExp('^'+r.src+'$').test('/'+p));
     const bundled=cfg.functions['api/office.mjs'].includeFiles;
     assert.ok(bundled.length<=256);
-    const publicFiles=['dashboard','editor','cursors','liquid-glass','tile-contrast','visit','visitor-analytics','visitor-messages'];
-    const games=readdirSync('.').filter(f=>/\.(css|js|webp|bin|svg)$/.test(f) && !publicFiles.includes(f.split('.')[0]));
+    const publicFiles=['confetti','dashboard','editor','cursors','liquid-glass','tile-contrast','visit','visitor-analytics','visitor-messages'];
+    const games=readdirSync('.').filter(f=>/\.(css|js|webp|bin|svg)$/.test(f) && !publicFiles.includes(f.split('.')[0]) && f!=='server.js');
     const files=['arcade.html','solstice.html','office.html','office/office.css',...games];
     const patterns=bundled.slice(1,-1).split(',');
     for(const file of files) assert.ok(patterns.some(p=>require('node:path').matchesGlob(file,p)),file);
     for (const file of [...files,'arcade','solstice','office/build/office.js','office/assets/textures/city.webp']) {
         assert.ok(match(file)?.dest.startsWith('/api/office?path='),file);
     }
-    for (const publicFile of ['dashboard.js','dashboard.css','editor.js','privacy.html','visitor-messages.js','visit.js']) {
+    for (const publicFile of ['confetti.js','dashboard.js','dashboard.css','editor.js','privacy.html','visitor-messages.js','visit.js']) {
         assert.equal(match(publicFile),undefined,publicFile);
+    }
+    // Server-side and tooling files are refused outright, without their contents.
+    for (const file of ['server.js','package.json','bun.lock','vercel.json','.env','lib/owner-storage.mjs','tests/office.test.cjs']) {
+        const r=match(file); assert.ok(r&&r.status===404&&r.dest&&!r.dest.startsWith('/api'),file);
     }
     const { GET,sign }=await import('../api/office.mjs');
     const password=process.env.LAYOUT_ADMIN_PASSWORD='x'.repeat(40);
