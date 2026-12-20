@@ -4,6 +4,8 @@ import { applyBoxProjection } from '../engine/materials.js';
 import { loadSuite,assemble,furnitureMaterials } from './studio-furniture.js';
 import { suiteMaterials } from './suite.js';
 import { patchBounce } from './studio-lighting.js';
+import { furnishStudio, STUDIO_DECOR } from './decor.js';
+import { clonePatched } from '../engine/patches.js';
 import { workstation } from '../screens/studio.js';
 
 function projection(m,room){
@@ -89,6 +91,20 @@ export async function streamSuite(ctx,disposed){
         s.build(m,hall);
         await next();
         assemble(s,m,models,ctx.furnishings);
+        stats.stage='decor';
+        try{
+            await ctx.decor.load(STUDIO_DECOR,next);
+            m.planter=clonePatched(base.planter);
+            const decor=furnishStudio(ctx.decor,m,ctx.colliders),own=decor.userData.materials;
+            applyBoxProjection(own,{min:new THREE.Vector3(STUDIO.minX,0,STUDIO.minZ),
+                max:new THREE.Vector3(STUDIO.maxX,STUDIO.height,STUDIO.maxZ),probe:studioBox.probe});
+            patchBounce(m,s.lights,own);
+            own.forEach((mat,i)=>{m['decor'+i]=mat;});
+            s.studio.add(decor);
+        }catch(e){
+            if(disposed())throw e;
+            console.warn('office: studio decor unavailable',e);
+        }
         workstation(s,ctx);
         s.lights.attach(s,m,interactions,ctx.sfx);
         s.bind(interactions);

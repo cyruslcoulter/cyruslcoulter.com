@@ -20,6 +20,7 @@ import { InteractionSystem } from './engine/interactions.js';
 import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
 import { addSunBlockers } from './world/sun-blockers.js';
 import { ReflectionWatcher } from './world/reflections.js';
+import { DecorKit, furnishOffice, OFFICE_DECOR } from './world/decor.js';
 import { buildDeskButton } from './world/desk-button.js';
 import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
 import { ScreenMode } from './screens/screen-mode.js';
@@ -576,7 +577,26 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.showMenu(!restored);
     frame();
     assets.manager.onProgress=undefined;
-    streamSuite({assets,renderer,scene,camera,hiddenRoom,interactions,m,office,environment,
+    // Office 1's decor streams in after the room is shown; the shelves and plants
+    // appear once compiled, then the probe is recaptured with them in it.
+    const decor = new DecorKit(assets);
+    const officeDecor = (async () => {
+        const tick = () => new Promise((r) => requestAnimationFrame(r));
+        await decor.load(OFFICE_DECOR, tick);
+        const group = furnishOffice(decor, m, arch.colliders);
+        const engine = new Set(Object.values(m)), own = new Set();
+        group.traverse((o) => { if (o.isMesh && !engine.has(o.material)) own.add(o.material); });
+        applyBoxProjection([...own], {
+            min: new THREE.Vector3(ROOM.minX, 0, ROOM.minZ), max: new THREE.Vector3(ROOM.maxX, ROOM.height + 0.17, ROOM.maxZ),
+            probe: new THREE.Vector3(0, 1.45, -0.2),
+        });
+        if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(group, camera, scene);
+        scene.add(group);
+        reflections.office = null;
+        return group;
+    })().catch((e) => console.warn('office: decor unavailable', e));
+    if (window.__office) window.__office.decorReady = officeDecor;
+    streamSuite({assets,renderer,scene,camera,hiddenRoom,interactions,m,office,environment,decor,colliders:arch.colliders,
         controls,lighting,furnishings,os,displays,ui,screenMode,sfx,browse:browseWall,restoreSuite(){
             if(!restored)return;
             for(const d of [...hiddenRoom.panels,hiddenRoom.wall.display]){

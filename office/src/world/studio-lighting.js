@@ -204,8 +204,9 @@ function buildStrips(s,m){
 }
 
 // Local diffuse estimate avoids lighting the original office through solid walls.
-export function patchBounce(m,lights){
-    for(const a of [m.board,m.floor,m.walnut,m.walnutDesk,m.base,m.rug,m.ceramic,m.plastic,m.tray,m.aluDark,m.rotor,m.brushed,m.powder,m.fins,m.pcb,m.metal,m.rubber]){
+export function patchBounce(m,lights,extra){
+    const list=extra??[m.board,m.floor,m.walnut,m.walnutDesk,m.base,m.rug,m.ceramic,m.plastic,m.tray,m.aluDark,m.rotor,m.brushed,m.powder,m.fins,m.pcb,m.metal,m.rubber];
+    for(const a of list){
         const previous=a.onBeforeCompile;
         // Keep earlier patches' keys (hex-tiling, wear): materials with different
         // shader code must not share a program.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { ASSET_ROOT } from '../config.js';
 
 // Central asset registry: every GPU resource created for the office is tracked here
@@ -86,6 +87,16 @@ export class Assets {
         return set;
     }
 
+    /** One shared Basis transcoder for every KTX2 texture (glTF and standalone). */
+    ktx2() {
+        if (!this.ktx2Loader) {
+            this.ktx2Loader = new KTX2Loader(this.manager).setTranscoderPath('/office/build/')
+                .setWorkerLimit(2).detectSupport(this.renderer);
+            this.gltf.setKTX2Loader(this.ktx2Loader);
+        }
+        return this.ktx2Loader;
+    }
+
     async model(name) {
         const gltf = await this.gltf.loadAsync(ASSET_ROOT + 'models/' + name + '.glb');
         gltf.scene.traverse((o) => {
@@ -107,6 +118,8 @@ export class Assets {
     }
 
     dispose() {
+        this.ktx2Loader?.dispose();
+        this.ktx2Loader = null;
         for (const r of this.owned) r.dispose?.();
         this.owned.clear();
         this.textures.clear();

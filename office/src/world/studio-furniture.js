@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ASSET_ROOT, STUDIO } from '../config.js';
 import { suiteMaterials } from './suite.js';
@@ -7,7 +6,7 @@ import { clonePatched } from '../engine/patches.js';
 import { wear } from '../engine/wear.js';
 
 export async function loadSuite(assets,next) {
-    const ktx=new KTX2Loader().setTranscoderPath('/office/build/').setWorkerLimit(1).detectSupport(assets.renderer);
+    const ktx=assets.ktx2();
     const models={}, maps={};
     MeshoptDecoder.useWorkers(2);
     try {
@@ -33,7 +32,6 @@ export async function loadSuite(assets,next) {
         }
     } finally {
         MeshoptDecoder.useWorkers(0);
-        ktx.dispose();
     }
     return {models,maps};
 }
