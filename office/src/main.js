@@ -18,6 +18,7 @@ import { DISPLAY, ROOM, QUALITY, QUALITY_ORDER } from './config.js';
 import { Sfx } from './engine/sfx.js';
 import { InteractionSystem } from './engine/interactions.js';
 import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
+import { addSunBlockers } from './world/sun-blockers.js';
 import { buildDeskButton } from './world/desk-button.js';
 import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
 import { ScreenMode } from './screens/screen-mode.js';
@@ -112,6 +113,8 @@ export async function startOffice(root, { onLeave } = {}) {
     const sfx = new Sfx(audio);
     // Phase 4: concealed door, vestibule and the lighting keypad.
     const hiddenRoom = new HiddenRoom({ m, arch, colliders: arch.colliders, lighting, sfx, tv: furnishings.tv, displays });
+    // Solid wall mass and roof slab for the sun's shadow map (see sun-blockers.js).
+    addSunBlockers(scene);
     scene.add(hiddenRoom.group);
     hiddenRoom.lights=lighting.studio=new StudioLights(lighting);
     const keypad = buildKeypad(m);

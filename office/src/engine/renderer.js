@@ -8,6 +8,21 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { QUALITY } from '../config.js';
 
 /**
+ * The far city pass draws only the city layer. three.js builds shadow maps inside the
+ * first render that finds a light flagged for update, and only from objects visible to
+ * that render's camera, so letting the city pass go first produced sun and downlight
+ * shadow maps with no office in them (the floor took full sun through the walls by day).
+ * Hold shadow updates during this pass; the interior pass builds them from the office.
+ */
+class CityRenderPass extends RenderPass {
+    render(renderer, ...rest) {
+        const auto = renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate = false;
+        try { super.render(renderer, ...rest); } finally { renderer.shadowMap.autoUpdate = auto; }
+    }
+}
+
+/**
  * WebGL2 renderer with an HDR (half-float, MSAA) post chain:
  *   scene -> GTAO ambient occlusion -> restrained bloom -> ACES filmic + sRGB output.
  */
@@ -62,7 +77,7 @@ export class OfficeRenderer {
         composer.setPixelRatio(pr);
         composer.setSize(w, h);
         if (this.cityCamera) {
-            composer.addPass(new RenderPass(this.scene, this.cityCamera));
+            composer.addPass(new CityRenderPass(this.scene, this.cityCamera));
             this.cityCopy = new CityCopy();
             composer.addPass(this.cityCopy);
             const interior = new RenderPass(this.scene, this.camera);
