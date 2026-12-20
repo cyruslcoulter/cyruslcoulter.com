@@ -36,6 +36,10 @@ export function createCityUniforms() {
         uCityShadowOn: { value: 0 },
         uLightLevel: { value: 1 },            // global dimmer for city lights
         uTraffic: { value: 1 },               // fraction of road vehicles running
+        uClean: { value: 0 },                 // 0..1 evening cleaning shift in office towers
+        uCrownA: { value: new THREE.Color(1, 1, 1) },   // landmark crown colours (by date)
+        uCrownB: { value: new THREE.Color(1, 1, 1) },
+        uCrownC: { value: new THREE.Color(1, 1, 1) },
     };
 }
 
@@ -71,7 +75,8 @@ const COMMON = `
 ${CLOUDS}
 uniform float uDeck, uRain;
 uniform vec2 uWind;
-uniform float uTime, uNight, uOccOffice, uOccRes, uDayInterior, uWet, uSnow, uSeason, uLightLevel, uTraffic;
+uniform float uTime, uNight, uOccOffice, uOccRes, uDayInterior, uWet, uSnow, uSeason, uLightLevel, uTraffic, uClean;
+uniform vec3 uCrownA, uCrownB, uCrownC;
 uniform vec3 uSunDir, uHazeColor, uSunHazeColor;
 uniform float uHazeDensity, uHazeHeight;
 uniform sampler2D uCityShadow;
@@ -80,6 +85,14 @@ uniform float uCityShadowOn;
 varying vec3 vCityPos;
 vec3 gCityN = vec3(0.0, 1.0, 0.0);
 float cityHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Integer hash for lattice ids (floors, zones): fract(k * c) hashes of a row index are
+// quasi-periodic, which lit every few floors of a tower in a regular stripe.
+float latticeHash(vec3 p) {
+    uvec3 q = uvec3(ivec3(floor(p)) + 32768) * uvec3(1597334677u, 3812015801u, 2798796415u);
+    uint n = (q.x ^ q.y ^ q.z) * 1597334677u;
+    n ^= n >> 16u;
+    return float(n) * (1.0 / 4294967295.0);
+}
 float cityNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(cityHash(i), cityHash(i + vec2(1, 0)), f.x), mix(cityHash(i + vec2(0, 1)), cityHash(i + vec2(1, 1)), f.x), f.y);
@@ -240,7 +253,7 @@ Facade facadeShade() {
     // faces keep their texture instead of clipping to flat white.
     {
         float lum = dot(tint, vec3(0.2126, 0.7152, 0.0722));
-        bool glassy = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0;
+        bool glassy = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0 || style == ${STYLE.LANDMARK_CROWN}.0;
         if (lum > 0.42 && !glassy) tint *= (0.42 + (lum - 0.42) * 0.45) / lum;
     }
 
@@ -353,7 +366,7 @@ Facade facadeShade() {
     float mech = 0.0;
     float spandGlass = 0.0;    // opaque wall that is really glass (curtain-wall spandrels)
     float winW = 0.5, winY0 = 0.0, winY1 = 1.0;   // vision opening in cell units (half width)
-    bool isGlassFacade = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0;
+    bool isGlassFacade = style == ${STYLE.CURTAIN}.0 || style == ${STYLE.GLASS}.0 || style == ${STYLE.LOBBY}.0 || style == ${STYLE.CROWN}.0 || style == ${STYLE.LANDMARK_CROWN}.0;
 
     // Mechanical floor every ~20-30 floors on towers.
     float mechEvery = 18.0 + floor(cityHash(vec2(bid, 3.0)) * 12.0);
@@ -373,7 +386,7 @@ Facade facadeShade() {
         wallCol = mix(spandrelC, vec3(0.30, 0.31, 0.32), mm);
         wallRough = mix(0.08, 0.35, mm); wallMetal = mix(0.72, 0.85, mm);
         spandGlass = 1.0 - mm;
-    } else if (style == ${STYLE.GLASS}.0 || style == ${STYLE.CROWN}.0) {
+    } else if (style == ${STYLE.GLASS}.0 || style == ${STYLE.CROWN}.0 || style == ${STYLE.LANDMARK_CROWN}.0) {
         float mul = 0.035 / bayW;
         glassFrac = aaStep(mul, f.x, fw.x) * aaStep(f.x, 1.0 - mul, fw.x) * aaStep(0.035, f.y, fw.y);
         avgFrac = (1.0 - 2.0 * mul) * 0.965;
@@ -476,14 +489,37 @@ Facade facadeShade() {
     float occ = profile == 1.0 ? uOccRes : profile == 3.0 ? 0.75 : profile == 2.0 ? 0.0 : uOccOffice;
     float phase = profile == 1.0 ? rnd : floorRnd;
     occ += .07*sin(uTime*(.013+.025*phase) + 570.*phase);
-    float floorsOn = smoothstep(floorRnd-.009,floorRnd+.009,occ*1.1);
+    float bk = floor(bid);
+    // Offices switch in zones (a floor quadrant per switch, 12-24 m of facade) with
+    // floor-level tenants: some floors work late, so lit zones cluster without lining up
+    // as whole floors. After hours cleaning crews sweep a few floors at a time, upward.
+    float zoneW = 12.0 + 12.0 * latticeHash(vec3(bk, 13.0, 0.0));
+    float zone = floor(u / zoneW);
+    float zoneRnd = latticeHash(vec3(zone, id.y, bk + 7.0));
+    float tenant = latticeHash(vec3(id.y, bk, 3.0));
+    float thr = mix(zoneRnd, tenant, 0.5);
+    float zoneOn = smoothstep(thr - .02, thr + .02, occ * 1.08);
+    // The crew works up the building, moving on a floor every two and a half minutes.
+    float crewFloor = mod(floor(uTime / 150.0 + 97.0 * latticeHash(vec3(bk, 41.0, 0.0))), 40.0);
+    float crew = uClean * step(abs(id.y - crewFloor), 1.5) * step(latticeHash(vec3(bk, 43.0, 0.0)), 0.55);
+    zoneOn = max(zoneOn, crew * step(zoneRnd, 0.8));
+    float floorsOn = zoneOn;
     float lit;
     if (profile == 1.0) lit = smoothstep(rnd-.008,rnd+.008,occ);                                // apartments: individual
-    else lit = floorsOn * step(rnd, 0.92);                  // offices: floor by floor
+    else lit = zoneOn * step(rnd, 0.94);
     if (style == ${STYLE.LOBBY}.0) lit = 1.0;
     if (style == ${STYLE.CONSTRUCTION}.0) lit = step(rnd, 0.15);
     if (style == ${STYLE.GARAGE}.0) lit = 1.0;
-    vec3 lightCol = lightTemp(profile == 1.0 ? cityHash(id + bid + 3.1) * 0.5 : 0.45 + 0.5 * cityHash(vec2(floorRnd, bid)));
+    // Fixture colour by building: neutral LED, cool LED, older fluorescent (a green cast)
+    // or warm lamps, drifting a little zone to zone. Homes: mostly warm lamps, some LED.
+    float fx = latticeHash(vec3(bk, 31.0, 0.0)), zv = latticeHash(vec3(zone, id.y, bk + 11.0));
+    vec3 lightCol = fx < 0.42 ? vec3(1.0, 0.95, 0.88) : fx < 0.66 ? vec3(0.88, 0.94, 1.0)
+        : fx < 0.84 ? vec3(0.9, 1.0, 0.86) : lightTemp(0.25);
+    lightCol *= 0.92 + 0.16 * zv;
+    if (profile == 1.0) {
+        float k = cityHash(id + bid + 3.1);
+        lightCol = k < 0.82 ? lightTemp(k * 0.45) : vec3(0.95, 0.96, 1.0);
+    }
     if (style == ${STYLE.GARAGE}.0) lightCol = vec3(1.0, 0.95, 0.85);
 
     // Interior seen through the glass.
@@ -511,12 +547,18 @@ Facade facadeShade() {
     float nightGain = mix(uDayInterior, 3.15 * uLightLevel, uNight);
     // Averaged lighting keeps floor-by-floor structure so distant towers show lit and
     // dark floors rather than a uniform glow.
-    float onAvg = profile == 1.0 ? occ * (0.4 + 1.2 * floorRnd) : floorsOn * 0.92;
-    // Expected value over many floors (offices switch per floor at threshold floorRnd).
-    float onMean = profile == 1.0 ? occ : clamp(occ * 1.1, 0.0, 1.0) * 0.92;
+    float onAvg = profile == 1.0 ? occ * (0.4 + 1.2 * floorRnd) : floorsOn * 0.94;
+    // Expected value over many floors (zones switch at the blended threshold).
+    float onMean = profile == 1.0 ? occ : clamp(occ * 1.08, 0.0, 1.0) * 0.94 + 0.12 * uClean;
     onAvg = mix(onAvg, onMean, floorBlur);
     if (style == ${STYLE.LOBBY}.0) onAvg = 1.0;
     vec3 interior = roomC * ds * mix(uDayInterior, nightGain * lit*(.52+.95*cityHash(id+bid+4.75)), uNight);
+    // A television in some lit living rooms: cool, flickering light on the curtains.
+    if (profile == 1.0 && cityHash(id + bid + 8.3) < 0.07) {
+        float t = uTime * (2.0 + 3.0 * rnd);
+        float tv = 0.55 + 0.45 * cityNoise(vec2(t, rnd * 40.0)) * (0.6 + 0.4 * sin(t * 1.7));
+        interior = mix(interior, vec3(0.55, 0.68, 1.0) * nightGain * 0.45 * tv * lit * ds, 0.75 * uNight * detail);
+    }
     // Distant facades average their windows; lit interiors are a minority of the
     // facade area, so the averaged glow stays well below a single lit window.
     vec3 interiorAvg = vec3(0.3) * mix(uDayInterior, nightGain * onAvg * 0.31, uNight) * mix(vec3(1.0), lightTemp(0.4), uNight);
@@ -603,7 +645,16 @@ Facade facadeShade() {
 
     // Night architecture: crowns washed softly, lobbies glowing.
     // Only some owners light their crowns; warm white, graded upward.
-    if (style == ${STYLE.CROWN}.0 && cityHash(vec2(bid, 21.0)) < 0.35) o.emissive += vec3(1.0, 0.86, 0.68) * 0.22 * uNight * uLightLevel * (0.3 + 0.7 * f.y) * (1.0 - g * 0.5);
+    // Lit crowns. Tower tops: some owners wash them in signature white. Landmarks: always
+    // lit, following the city's lighting calendar (holiday colours in horizontal tiers,
+    // set from today's date, signature white otherwise).
+    if (style == ${STYLE.CROWN}.0 && cityHash(vec2(bid, 21.0)) < 0.4)
+        o.emissive += vec3(0.96, 0.97, 1.0) * 0.22 * uNight * uLightLevel * (0.3 + 0.7 * f.y) * (1.0 - g * 0.5);
+    if (style == ${STYLE.LANDMARK_CROWN}.0) {
+        float band = mod(floor(v / 9.0), 3.0);
+        vec3 col = band < 1.0 ? uCrownA : band < 2.0 ? uCrownB : uCrownC;
+        o.emissive += col * 0.42 * uNight * uLightLevel * (0.45 + 0.55 * f.y) * (1.0 - g * 0.4);
+    }
     // Weather hooks.
     o.albedo *= 1.0 - 0.25 * uWet * (1.0 - g);
     o.rough = mix(o.rough, o.rough * 0.45, uWet);
@@ -820,8 +871,11 @@ Ground groundShade() {
     o.albedo *= 1.0 - 0.3 * uWet;
     o.rough = clamp(o.rough, 0.05, 1.0);
     o.dn = vec3(dn2.x, 0.0, dn2.y) * 0.6 * (1.0 - uSnow) * (1.0 - 0.7 * uWet);
-    // Street lighting at night (warm LED pools).
-    o.emissive = vec3(1.0, 0.78, 0.52) * lightPool * 0.06 * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
+    // Street lighting at night: the city streets are on 3000 K LED (white, brighter than
+    // the old lamps); the riverside expressway still runs high-pressure sodium.
+    vec3 lampCol = kind == ${GROUND.HIGHWAY}.0 ? vec3(1.0, 0.7, 0.4) : vec3(1.0, 0.9, 0.78);
+    float lampGain = kind == ${GROUND.HIGHWAY}.0 ? 0.06 : 0.095;
+    o.emissive = lampCol * lightPool * lampGain * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
     return o;
 }
 `;

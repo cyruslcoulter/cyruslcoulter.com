@@ -87,3 +87,29 @@ geometry that casts its own darkness, and glass that reflects the sky unevenly.*
   instanced where it is visible (graphics.rwth-aachen.de, Eurographics 2013).
 - Esri CityEngine → Unreal workflow: real-time city realism comes from depth and shadow
   elements (window frames, interior walls behind glazing) layered onto simple volumes.
+
+## Night (Calder after dark)
+
+What real skylines do after dark, and how the city follows it:
+
+- **Offices empty in stages, not whole floors at once.** Controls switch a floor quadrant
+  at a time, tenants work late on some floors, and cleaning crews work through the
+  evening (most office lights are off once cleaners finish, around 11 pm). The facade
+  shader lights offices by zone (12-24 m of facade) with a per-floor tenant bias, runs a
+  cleaning crew up through about half the towers (a floor every 2.5 min, `uClean`,
+  7-11 pm), and leaves ~7% lit after midnight (security, stairs, the odd late tenant).
+- **No regular stripes.** Floor and zone randomness uses an integer lattice hash:
+  `fract(k * c)` hashes of a row index are quasi-periodic and lit every few floors.
+- **Fixture colour by building:** neutral LED, cool LED, older fluorescent (green cast) or
+  warm lamps, drifting zone to zone. Homes: mostly warm lamps, some LED, and a TV's
+  cool flicker in a few living rooms.
+- **Street lighting is white LED.** Cities have largely replaced orange sodium with LED
+  (LA settled on 3000 K after complaints about 4000 K). City streets use 3000 K and are a
+  little brighter; the riverside expressway keeps sodium, so the contrast reads.
+- **Landmark crowns follow a lighting calendar**, as the Empire State Building does:
+  signature white by default, holiday colours in horizontal tiers (December red/green,
+  New Year gold, Valentine's, St Patrick's, July 4th, Halloween, Thanksgiving), set from
+  today's date (`crownColors` in `src/city/index.js`). Ordinary tower tops: some owners
+  wash them in signature white.
+- Rejected: festoon string lights over roof gardens (the roofs carry plant, so strings
+  would cross cooling towers, and at the office's distance they are a pixel).

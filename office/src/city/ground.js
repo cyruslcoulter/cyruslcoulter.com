@@ -87,7 +87,7 @@ export function buildGround(plan, gw, dw, out) {
             const ux = (bx - ax) / L, uz = (bz - az) / L, sx = -uz, sz = ux;
             for (let s = 14; s < L - 8; s += 32) for (const side of [-1, 1]) {
                 const o = r.w / 2 - 0.8;
-                out.lights.push([ax + ux * s + sx * o * side, G + 9, az + uz * s + sz * o * side, 0, 0, 0.55, 1, 0.78, 0.55, 0]);
+                out.lights.push([ax + ux * s + sx * o * side, G + 9, az + uz * s + sz * o * side, 0, 0, 0.55, 1, 0.92, 0.8, 0]);   // 3000 K LED heads
             }
             if (r.avenue && d < 2400) {
                 for (let s = 8; s < L - 6; s += 11) for (const side of [-1, 1]) {
@@ -115,7 +115,7 @@ export function buildGround(plan, gw, dw, out) {
                         const t = (k + 0.5) / 4;
                         const x = a1[0] + (b1[0] - a1[0]) * t, z = a1[1] + (b1[1] - a1[1]) * t;
                         if (!isWater(x, z)) out.trees.push(tree(x, G + 0.2, z, 0.9, 1));
-                        out.lights.push([a0[0] + (b0[0] - a0[0]) * t, G + 5, a0[1] + (b0[1] - a0[1]) * t, 0, 0, 0.4, 1, 0.82, 0.62, 0]);
+                        out.lights.push([a0[0] + (b0[0] - a0[0]) * t, G + 5, a0[1] + (b0[1] - a0[1]) * t, 0, 0, 0.4, 1, 0.9, 0.78, 0]);
                     }
                 }
             }

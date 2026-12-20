@@ -252,7 +252,7 @@ export class BuildingGenerator {
         const { tier, x, z } = o;
         const w = this.w;
         const s = w.attr.style, c = w.attr.color;
-        const glassy = s === STYLE.CURTAIN || s === STYLE.GLASS || s === STYLE.CROWN || s === STYLE.LOBBY;
+        const glassy = s === STYLE.CURTAIN || s === STYLE.GLASS || s === STYLE.CROWN || s === STYLE.LANDMARK_CROWN || s === STYLE.LOBBY;
         w.begin(tier, x, z, 'facade').set({ style: STYLE.SOLID, color: glassy ? [0.17, 0.18, 0.19] : c, base: top - G });
         w.parapet(poly, top, 1.1, 0.3, () => w.begin(tier, x, z, 'detail').set({ color: [0.3, 0.3, 0.29], refl: 0.35 }));
         w.begin(tier, x, z, 'facade').set({ style: s, color: c });
@@ -704,7 +704,7 @@ export class BuildingGenerator {
             return p.map(([x, z]) => [l.x + x * c - z * sn, l.z + x * sn + z * c]);
         };
         this.w.set({ seed: r(), color: [0.40, 0.46, 0.50], glass: 5, floorH: 4.4, bayW: 1.6, profile: PROFILE.OFFICE, refl: 0.7 });
-        this.loft(sec, G, G + H, 96, { style: STYLE.GLASS, styleAt: (t) => (t > 0.985 ? STYLE.CROWN : Math.abs((t * 9) % 1 - 0.5) < 0.012 ? STYLE.MECH : STYLE.GLASS) });
+        this.loft(sec, G, G + H, 96, { style: STYLE.GLASS, styleAt: (t) => (t > 0.985 ? STYLE.LANDMARK_CROWN : Math.abs((t * 9) % 1 - 0.5) < 0.012 ? STYLE.MECH : STYLE.GLASS) });
         // Open crown: the outer skin continues as a fin screen above the roof.
         const top = sec(1);
         this.w.begin(tier, l.x, l.z, 'detail').set({ color: [0.55, 0.58, 0.6], refl: 0.6 });
@@ -723,7 +723,7 @@ export class BuildingGenerator {
         this.tower(p0, G, G + 14, { ...base, style: STYLE.LOBBY });
         this.tower(p0, G + 14, G + H, { ...base, style: STYLE.CURTAIN, topPoly: scalePoly(p0, 0.66 + 0.34 * (0), l.x, l.z) });
         if (tier === 0) this.fins(p0, G + 14, G + H * 0.5, 3.0, 0.6, [0.72, 0.72, 0.72], tier, l.x, l.z, scalePoly(p0, 1 - 0.34 * (H * 0.5 - 14) / (H - 14), l.x, l.z));
-        this.tower(p1, G + H, G + H + 46, { ...base, style: STYLE.CROWN, topPoly: scalePoly(p1, 0.12, l.x, l.z) });
+        this.tower(p1, G + H, G + H + 46, { ...base, style: STYLE.LANDMARK_CROWN, topPoly: scalePoly(p1, 0.12, l.x, l.z) });
         this.w.begin(tier, l.x, l.z, 'detail').set({ color: [0.8, 0.8, 0.8], refl: 0.7 });
         this.w.box(l.x, l.z, 0.9, 0.9, G + H + 40, G + l.h);
         this.w.begin(tier, l.x, l.z, 'facade');
@@ -739,7 +739,7 @@ export class BuildingGenerator {
             const base = { tier, seed: r(), color: [0.34, 0.42, 0.48], glass: 0, floorH: 3.6, bayW: 1.5, profile: PROFILE.RESIDENTIAL, refl: 0.6 };
             this.tower(poly, G, G + 10, { ...base, style: STYLE.LOBBY });
             this.tower(poly, G + 10, G + l.h - 28, { ...base, style: STYLE.GLASS });
-            top = this.tower(scalePoly(poly, 0.7, x, z), G + l.h - 28, G + l.h - 6, { ...base, style: STYLE.CROWN, topPoly: scalePoly(poly, 0.35, x, z) });
+            top = this.tower(scalePoly(poly, 0.7, x, z), G + l.h - 28, G + l.h - 6, { ...base, style: STYLE.LANDMARK_CROWN, topPoly: scalePoly(poly, 0.35, x, z) });
             this.w.begin(tier, x, z, 'detail').set({ color: [0.75, 0.75, 0.76], refl: 0.6 });
             this.w.box(x, z, 0.5, 0.5, G + l.h - 6, G + l.h + 10);
             this.w.begin(tier, x, z, 'facade');
@@ -800,7 +800,7 @@ export class BuildingGenerator {
         const base = { tier, seed: r(), color: [0.62, 0.57, 0.48], glass: 4, floorH: 3.9, bayW: 2.2, profile: PROFILE.OFFICE, refl: 0.12 };
         for (const [hw, hd, top] of stages) {
             const poly = shapePoly('chamfer', l.x, l.z, hw, hd, 0, 0.1);
-            this.tower(poly, y, G + top, { ...base, style: top > 220 ? STYLE.CROWN : STYLE.MASONRY });
+            this.tower(poly, y, G + top, { ...base, style: top > 220 ? STYLE.LANDMARK_CROWN : STYLE.MASONRY });
             y = G + top;
         }
         this.w.begin(tier, l.x, l.z, 'detail').set({ color: [0.7, 0.68, 0.6], refl: 0.4 });
@@ -824,7 +824,7 @@ export class BuildingGenerator {
             return pts;
         };
         this.w.set({ seed: r(), color: [0.36, 0.44, 0.47], glass: 2, floorH: 4.2, bayW: 1.5, profile: PROFILE.OFFICE, refl: 0.7 });
-        this.loft(sec, G, G + H, 70, { style: STYLE.GLASS, styleAt: (t) => (t > 0.97 ? STYLE.CROWN : STYLE.GLASS) });
+        this.loft(sec, G, G + H, 70, { style: STYLE.GLASS, styleAt: (t) => (t > 0.97 ? STYLE.LANDMARK_CROWN : STYLE.GLASS) });
         this.out.crowns.push([l.x, G + H, l.z, H]);
     }
 

@@ -5,6 +5,7 @@
 export const STYLE = {
     ROOF: 0, CURTAIN: 1, GLASS: 2, MASONRY: 3, RESIDENTIAL: 4, RIBBON: 5, MECH: 6, SOLID: 7,
     LOBBY: 8, CONSTRUCTION: 9, GREEN_ROOF: 10, GARAGE: 11, CROWN: 12,
+    LANDMARK_CROWN: 13,   // a landmark's lit crown: follows the lighting calendar
 };
 export const PROFILE = { OFFICE: 0, RESIDENTIAL: 1, NONE: 2, HOTEL: 3 };
 

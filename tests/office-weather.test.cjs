@@ -121,3 +121,13 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
         assert.equal(r.status,200,file);
     }
 });
+
+test('landmark crowns follow the lighting calendar', async () => {
+    const { crownColors } = await import('../office/src/city/index.js');
+    const white = 0xf4f6ff;
+    assert.deepEqual(crownColors(new Date(2026, 11, 20)), [0xff2a1e, 0x23d14a, 0xffffff]);   // December: red, green
+    assert.deepEqual(crownColors(new Date(2026, 11, 31)), [0xffd27a, 0xffffff, 0xffd27a]);   // New Year's Eve: gold
+    assert.deepEqual(crownColors(new Date(2027, 6, 4)), [0xff2a2a, 0xffffff, 0x2a52ff]);     // July 4th
+    assert.equal(crownColors(new Date(2026, 10, 26))[0], 0xff8a1a);                          // Thanksgiving 2026
+    assert.deepEqual(crownColors(new Date(2027, 4, 12)), [white, white, white]);             // an ordinary day
+});

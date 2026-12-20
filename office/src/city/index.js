@@ -331,10 +331,33 @@ function mergeSimple(list) {
     return geo;
 }
 
+/**
+ * Landmark crown colours for a date, in the spirit of the Empire State Building's
+ * lighting calendar: signature white unless a holiday is on. Three tiers (top to
+ * bottom in repeating bands).
+ */
+export function crownColors(date) {
+    const m = date.getMonth() + 1, d = date.getDate();
+    const thanksgiving = m === 11 && date.getDay() === 4 && d >= 22 && d <= 28;
+    if ((m === 12 && d === 31) || (m === 1 && d === 1)) return [0xffd27a, 0xffffff, 0xffd27a];   // New Year: gold
+    if (m === 12) return [0xff2a1e, 0x23d14a, 0xffffff];                                         // December: red, green
+    if (m === 2 && d === 14) return [0xff2050, 0xff8fb8, 0xff2050];                              // Valentine's
+    if (m === 3 && d === 17) return [0x24d24a, 0x24d24a, 0xffffff];                              // St Patrick's
+    if (m === 7 && d === 4) return [0xff2a2a, 0xffffff, 0x2a52ff];                               // Independence Day
+    if (m === 10 && d >= 25) return [0xff7a12, 0x8b3dff, 0xff7a12];                              // Halloween
+    if (thanksgiving) return [0xff8a1a, 0xffc04a, 0xc84a12];                                     // Thanksgiving
+    return [0xf4f6ff, 0xf4f6ff, 0xf4f6ff];                                                       // signature white
+}
+
 // One solar clock and one light field for all city materials, the sky and room.
 export class CityEnvironment {
     constructor(city, { lighting, exterior }) {
         Object.assign(this, { city, lighting, exterior });
+        const u = city?.uniforms;
+        if (u?.uCrownA) {
+            const [a, b, c] = crownColors(new Date());
+            u.uCrownA.value.set(a); u.uCrownB.value.set(b); u.uCrownC.value.set(c);
+        }
     }
 
     sunFor(hours, declination = 18) {
@@ -372,7 +395,10 @@ export class CityEnvironment {
         u.uSunHazeColor.value.setRGB(2.2,1.9-.59*low,1.45-.85*low).multiplyScalar(s.energy)
             .lerp(u.uHazeColor.value,1-s.sun);
         const shift = (a,b,c,d) => f(h,a,b)*(1-f(h,c,d));
-        u.uOccOffice.value = .1 + .78*shift(6,9,17,20)+.14*shift(19,20,22,24);
+        // Offices empty through the evening; cleaning crews work about 7-11 pm, and by
+        // midnight only security, stairwells and a few late tenants are lit.
+        u.uOccOffice.value = .07 + .81*shift(6.5,9,17,20.5)+.16*shift(19,20,22.5,24.5);
+        if (u.uClean) u.uClean.value = shift(18.5,19.5,22.5,23.5);
         u.uOccRes.value = .09 + .26*shift(5,7,8,10)+.17*shift(8,10,16,18)+.56*shift(16,19,21.5,24);
         u.uTraffic.value = .22 + .78*shift(4,7,19,24);
         u.uDayInterior.value = .028+.02*(1-s.energy);
