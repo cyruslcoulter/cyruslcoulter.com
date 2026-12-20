@@ -47,8 +47,11 @@ export function furnitureMaterials(base,{stipple,coat,tray,paint},breeze) {
         vein:mat(0x86904a),rotor:mat(0x303136),sleeve:mat(0x555659),chip:mat(0x77726e),
         braid:mat(0x1c1c20,.77),fins:mat(0x979796,.4,.73),pcb:mat(0x282829,1),
         fig0:mat(0x2f632a,.32),fig1:mat(0x446b29,.29),
-        panel:new THREE.MeshPhysicalMaterial({color:0xfefefe,ior:1.52,transmission:.98,roughness:.013,
-            thickness:.004,attenuationColor:new THREE.Color(0xc0c0c0),attenuationDistance:.016,clearcoat:0})
+        // Light-smoke tempered glass. Plain alpha blending, not physical transmission:
+        // transmission re-renders the scene into a low-resolution buffer that some GPUs
+        // only partly fill, which hid most of the build behind the panel.
+        panel:new THREE.MeshStandardMaterial({color:0x0c0d0f,roughness:.035,metalness:0,
+            transparent:true,opacity:.2,depthWrite:false,envMapIntensity:1.2})
     });
     m.aluDark.color.set(0x494b50);
     m.plastic.color.set(0x25272a);m.rotor.color.set(0x393d41);
@@ -103,7 +106,7 @@ export function assemble(s,m,models,furnishings) {
     pc.position.set(-8.56,.74,4.45);
     pc.rotation.y=-Math.PI/2;
     const window=new THREE.Mesh(new THREE.BoxGeometry(.448,.468,.004),m.panel);
-    window.position.set(0,.263,-.113); pc.add(window);
+    window.position.set(0,.263,-.113); window.renderOrder=6; window.name='PC glass'; pc.add(window);
     fig.position.set(STUDIO.plant[0],0,STUDIO.plant[1]);
     // Same Embody as Office 1.
     chair.position.set(STUDIO.chair[0],.008,STUDIO.chair[1]);

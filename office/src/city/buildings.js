@@ -442,10 +442,15 @@ export class BuildingGenerator {
                 p = scalePoly(p, 0.78 + r() * 0.08, cx, cz);
             }
         }
-        // Crown: glass parapet extension that glows softly at night.
-        if (r() < 0.6) this.tower(p, G + h, G + h + floorH * 1.2, { ...base, style: STYLE.CROWN, roofStyle: STYLE.ROOF, minor: true });
+        // Crown: glass parapet extension that glows softly at night. The roof sits on
+        // the crown only when there is one; it used to roll a second, independent
+        // chance, so some roofs (parapet ring, plant, mast) floated a storey above a
+        // crownless shaft. The second draw is kept so the shared stream is unchanged.
+        const crown = r() < 0.6;
+        if (crown) this.tower(p, G + h, G + h + floorH * 1.2, { ...base, style: STYLE.CROWN, roofStyle: STYLE.ROOF, minor: true });
         this.out.crowns.push([x, G + h, z, h]);
-        return this.roof(p, G + h + (r() < 0.6 ? floorH * 1.2 : 0), { tier, x, z, r, tall: true, style: r() < 0.3 ? 'spire' : '' });
+        r();
+        return this.roof(p, G + h + (crown ? floorH * 1.2 : 0), { tier, x, z, r, tall: true, style: r() < 0.3 ? 'spire' : '' });
     }
 
     residentialTower(poly, h, o) {

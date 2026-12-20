@@ -103,8 +103,8 @@ export function buildStudio(m) {
     }
     for(const y of [lo,hi]) trim([x-.09,y-.002,a],[x+.001,y+.002,c]);
     trim([x,.005,z],[x+.011,.105,Z]);
-    for (const k of [-8.1,-5.4]) b.box([k,0,z],[k+.003,.0006,Z],m.reveal,{castShadow:false});
-    b.box([x,0,2.4],[X,.0006,2.403],m.reveal,{castShadow:false});
+    // (No saw-cut floor joints: 3 mm reveals broke into dashes at a distance, and
+    // Office 1 has none either.)
     const [rx,rz,rw,rd]=r.rug;
     b.box([rx-rw/2,.0008,rz-rd/2],[rx+rw/2,.012,rz+rd/2],m.rug,{radius:.004});
     outlet(b,m,-6.8,Z,0); outlet(b,m,x,1.71,1); outlet(b,m,x,-.36,1);
@@ -146,5 +146,12 @@ export function buildHall(m) {
         for (const z of [.037,1.163]) b.box([x-.018,0,z-.01],[x+.018,2.22,z+.01],m.aluDark);
     }
     b.box([-2.85,0,1.19],[-2.84,3,2.4],m.reveal);
+    // Ceilings over the door pockets, which sit outside the passage rectangle:
+    // the first leaf's pocket beside Office 1 and the two side recesses.
+    for (const [x0,z0,x1,z1] of [[-2.85,1.2,-2.7,2.4],[-3.135,-.23,-2.7,0],[-4.5,1.2,-4.075,1.43]])
+        b.box([x0,2.982,z0],[x1,3,z1],m.felt,{castShadow:false});
+    // Structural slab over the whole suite (studio, passage, pockets). Nothing above
+    // the ceiling line may ever open onto the sky, whatever gap a joint leaves.
+    b.box([-9.36,3.0005,-2.46],[-2.7,3.3,4.92],m.felt,{castShadow:false});
     return b.build();
 }

@@ -443,21 +443,126 @@ def build_keyboard(parent):
 
 
 def build_mouse(parent):
+    """Wireless ergonomic mouse, 125 x 64 x 39 mm, front toward +Y (the monitors).
+
+    Lofted shell: plan and side profiles of a real right-handed mouse (palm hump
+    toward the back, low nose), superelliptic cross-sections with near-vertical
+    flanks, subdivided smooth. Split primary buttons with seams, a ridged rubber
+    wheel in its slot, two thumb buttons on the left flank, glide feet underneath.
+    """
     root = empty('Mouse', parent)
+    L = 0.125
+
+    def keys(t, pts):
+        for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+            if t <= t1:
+                k = (t - t0) / (t1 - t0)
+                k = k * k * (3 - 2 * k)
+                return v0 + (v1 - v0) * k
+        return pts[-1][1]
+
+    # t = 0 at the back (palm, -Y), 1 at the nose (+Y).
+    def width(t):
+        return keys(t, [(0, 0.052), (0.28, 0.064), (0.58, 0.058), (0.82, 0.061), (1, 0.056)])
+
+    def height(t):
+        return keys(t, [(0, 0.024), (0.18, 0.034), (0.38, 0.039), (0.62, 0.034), (0.85, 0.026), (1, 0.019)])
+
+    def plan(t):
+        # Rounded ends: the outline closes as a superellipse at both ends.
+        e = abs(2 * t - 1)
+        return max(0.0, 1 - e ** 5) ** (1 / 5)
+
+    def section(t, th):
+        """Point on the shell at station t and angle th (0 = right flank, pi = left)."""
+        k = plan(t)
+        w = width(t) / 2 * k
+        h = height(t) * (0.35 + 0.65 * k ** 0.5)
+        c, s_ = math.cos(th), math.sin(th)
+        x = w * math.copysign(abs(c) ** 0.55, c)
+        z = 0.0025 + (h - 0.0025) * abs(s_) ** 0.75
+        # Right-hand sculpt: thumb side (left, -X) slightly fuller and lower.
+        if x < 0:
+            x *= 1.04
+            z -= 0.002 * abs(c)
+        return Vector((x, -L / 2 + t * L, z))
+
+    def top_z(x, t):
+        """Shell height at lateral x and station t (for seams and the wheel)."""
+        best, bz = 9, 0
+        for i in range(181):
+            th = math.pi * i / 180
+            p = section(t, th)
+            if abs(p.x - x) < best:
+                best, bz = abs(p.x - x), p.z
+        return bz
+
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=40, v_segments=24, radius=0.5)
-    for v in bm.verts:
-        x, y, z = v.co
-        z = max(z, -0.32)
-        # Asymmetric ergonomic hump: higher toward the back, taper at front.
-        bump = 0.85 + 0.25 * (y + 0.5)
-        v.co = Vector((x * 0.064, y * 0.118, (z + 0.32) * 0.050 * bump))
+    nt, nth = 48, 36
+    rings = []
+    for j in range(nt + 1):
+        t = 0.004 + 0.992 * j / nt
+        ring = [bm.verts.new(section(t, math.pi * i / nth)) for i in range(nth + 1)]
+        # Close the ring under the mouse along the flat base.
+        ring_b = [bm.verts.new(Vector((ring[-1].co.x * (1 - f) + ring[0].co.x * f, ring[0].co.y, 0.0012)))
+                  for f in (0.0, 1.0)]
+        rings.append(ring + ring_b)
+    n = len(rings[0])
+    for a_, b_ in zip(rings, rings[1:]):
+        for i in range(n):
+            bm.faces.new((a_[i], a_[(i + 1) % n], b_[(i + 1) % n], b_[i]))
+    for ring, rev in ((rings[0], True), (rings[-1], False)):
+        bm.faces.new(list(reversed(ring)) if rev else ring)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     shell = mesh_obj('mouse_shell', bm, M['plastic'], root)
+    sub = shell.modifiers.new('sub', 'SUBSURF')
+    sub.levels = 2
     box_uv(shell)
-    finish(shell, 0, angle=70)
-    wheel = cyl('wheel', 0.0055, 0.006, (0, -0.032, 0.036), M['rubber'], root, verts=24,
-                rot=('Y', math.radians(90)))
-    split = box('split', (0.0008, 0.05, 0.012), (0, -0.035, 0.034), M['rubber'], root)
+    finish(shell, 0, angle=80)
+
+    # Seams: centre split between the buttons, and the curved line where the
+    # buttons meet the palm shell. Thin dark grooves sunk into the surface.
+    t_wheel, t_seam = 0.74, 0.50
+    split = [(0.0, -L / 2 + t * L, top_z(0.0, t) + 0.0001) for t in [t_seam + (0.985 - t_seam) * i / 10 for i in range(11)]]
+    tube_path('mouse_split', split, 0.00045, M['rubber'], root, sides=4)
+    seam = []
+    for i in range(17):
+        x = -0.026 + 0.052 * i / 16
+        t = t_seam + 0.05 * (x / 0.026) ** 2
+        seam.append((x, -L / 2 + t * L, top_z(x, t) + 0.0001))
+    tube_path('mouse_seam', seam, 0.00045, M['rubber'], root, sides=4)
+
+    # Scroll wheel: ridged rubber tyre on a hub, sitting in a dark slot.
+    yw = -L / 2 + t_wheel * L
+    zw = top_z(0.0, t_wheel) - 0.0062
+    slot = box('wheel_slot', (0.0105, 0.026, 0.004), (0, yw, zw + 0.004), M['rubber'], root, bevel=0.0015, segs=2)
+    bm = bmesh.new()
+    seg = 64
+    bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=1.0)
+    ex = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
+    for v in [e for e in ex['geom'] if isinstance(e, bmesh.types.BMVert)]:
+        v.co.z += 1.0
+    for v in bm.verts:
+        i = round(math.atan2(v.co.y, v.co.x) / (2 * math.pi) * seg)
+        r = 0.0112 if i % 2 == 0 else 0.0104
+        ln = math.hypot(v.co.x, v.co.y)
+        if ln > 1e-6:
+            v.co.x, v.co.y = v.co.x / ln * r, v.co.y / ln * r
+        v.co.z = (v.co.z - 0.5) * 0.0068
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=Vector(), matrix=Matrix.Rotation(math.radians(90), 3, 'Y'))
+    bmesh.ops.translate(bm, vec=Vector((0, yw, zw)), verts=bm.verts)
+    wheel = mesh_obj('wheel', bm, M['rubber'], root)
+    finish(wheel, 0.0006, 2, angle=40)
+
+    # Thumb buttons on the left flank, slightly proud of the shell.
+    for t0 in (0.46, 0.58):
+        ys = -L / 2 + (t0 + 0.05) * L
+        p = section(t0 + 0.05, math.pi * 0.83)
+        btn = box('thumb_button', (0.004, 0.017, 0.007), (p.x - 0.0012, ys, p.z - 0.004), M['plastic'], root,
+                  bevel=0.0018, segs=3)
+    # Glide feet.
+    for y in (-0.045, 0.045):
+        box('mouse_foot', (0.03, 0.008, 0.0008), (0, y, 0.0004), M['rubber'], root, bevel=0.0003)
     return root
 
 
@@ -562,7 +667,8 @@ def build_chair():
         finish(leg, 0.006, 3, angle=30)
         parts.append(leg)
         tip = Vector((math.cos(a), math.sin(a), 0)) * 0.325
-        parts.append(cyl('stem', 0.006, 0.03, (tip.x, tip.y, 0.072), M['chrome'], verts=12))
+        # Caster stem: hidden inside the leg tip (its top stays below the leg's top face).
+        parts.append(cyl('stem', 0.006, 0.016, (tip.x, tip.y, 0.060), M['chrome'], verts=12))
         perp = Vector((-math.sin(a), math.cos(a), 0))
         housing = box('caster_h', (0.05, 0.024, 0.034), (tip.x, tip.y, 0.058), M['plastic'], bevel=0.008, segs=3)
         spin(housing, a + math.pi / 2)
@@ -634,6 +740,13 @@ def build_chair():
                 return w0 + (w1 - w0) * t
         return widths[-1][1]
 
+    def outline_w(v):
+        """Half width of the cushion outline, top corners rounded over the last 16 %."""
+        hw = half_w(v)
+        if v > 0.84:
+            hw *= math.sqrt(max(0.05, 1 - ((v - 0.84) / 0.16) ** 2 * 0.5))
+        return hw
+
     def back_point(x, v):
         """Front surface of the back at lateral x (m) and height fraction v."""
         z = seat_top + 0.035 + back_h * v
@@ -649,10 +762,7 @@ def build_chair():
     rows = []
     for j in range(nz_ + 1):
         v = j / nz_
-        hw = half_w(v)
-        # Round the top corners: the outline closes in over the last 12 %.
-        if v > 0.84:
-            hw *= math.sqrt(max(0.05, 1 - ((v - 0.84) / 0.16) ** 2 * 0.5))
+        hw = outline_w(v)
         row = []
         for i in range(nx_ + 1):
             u = i / nx_ * 2 - 1
@@ -673,15 +783,18 @@ def build_chair():
 
     # Backbone: vertebrae along the centreline behind the cushion, sweeping down and
     # forward under the seat into the tilt mechanism.
+    # The backbone bears directly on the back of the cushion (28 mm thick): its
+    # vertebrae (26 mm deep) sit with their front face on the cushion's rear face.
+    SPINE = 0.028 + 0.013
     spine_pts = []
     for k in range(16):
         v = 0.86 - k * (0.92 / 15)
         if v >= 0:
-            p = back_point(0, v) + Vector((0, 0.055, 0))
+            p = back_point(0, v) + Vector((0, SPINE, 0))
         else:
             # Below the back: curve under the seat to the mechanism.
             t = -v / 0.06
-            p0 = back_point(0, 0) + Vector((0, 0.055, 0))
+            p0 = back_point(0, 0) + Vector((0, SPINE, 0))
             p = p0.lerp(Vector((0, 0.16, seat_top - 0.09)), min(1.0, t))
         spine_pts.append(p)
     spine_pts += [Vector((0, 0.13, seat_top - 0.10)), Vector((0, 0.06, seat_top - 0.10))]
@@ -702,30 +815,40 @@ def build_chair():
         back_parts.append(vert)
 
     # Ribs: thin flexible branches from the backbone to the cushion edge, arching back.
+    # Each rib leaves the backbone, arches out behind the cushion and lands on the
+    # cushion's rear face just inside its edge (subdivision pulls the edge in ~6 %),
+    # following the same rounded outline so no rib tip ever overhangs the back.
     for k in range(12):
         v = 0.07 + k * (0.78 / 11)
-        hw = half_w(v) * 0.94
+        hw = outline_w(v) * 0.84
         for s in (-1, 1):
             pts, radii = [], []
             for i in range(9):
                 t = i / 8
                 x = s * hw * t
-                p = back_point(x, v) + Vector((0, 0.03 + 0.022 * math.sin(math.pi * min(1, t * 1.15)) * (1 - t * 0.6), 0))
-                p.z += 0.018 * t * t           # branches lift slightly toward the edge
-                if i == 0:
-                    p.y = back_point(0, v).y + 0.05
+                depth = SPINE * (1 - t) + 0.022 * t                 # spine -> inside the cushion
+                arch = 0.016 * math.sin(math.pi * t) * (1 - 0.4 * t)
+                p = back_point(x, v) + Vector((0, depth + arch, 0))
+                p.z += 0.012 * t * t           # branches lift slightly toward the edge
                 pts.append(tuple(p))
-                radii.append(1.0 - 0.55 * t)
+                radii.append(1.0 - 0.5 * t)
             back_parts.append(tube_path('rib', pts, 0.0055, M['plastic'], sides=6, rscale=radii))
     join('chair_back', back_parts, root)
 
-    # Arms: slim posts rising from under the seat, small soft pads.
+    # Arms: an L bracket runs out from the tilt mechanism under the seat, turns up
+    # into a height-adjustable post (outer sleeve + inner stem) that carries the pad.
     arms = []
     for s in (-1, 1):
-        x = s * 0.255
-        arms.append(tube_path('arm_post', [(s * 0.12, 0.07, seat_top - 0.085), (x - s * 0.01, 0.07, seat_top - 0.08),
-                                           (x, 0.065, seat_top - 0.04), (x, 0.05, seat_top + 0.17)], 0.013, M['plastic']))
-        pad = box('arm_pad', (0.075, 0.23, 0.024), (x, 0.02, seat_top + 0.185), M['rubber'], bevel=0.011, segs=4)
+        x = s * 0.262
+        yb = 0.055
+        arms.append(box('arm_bracket', (0.30 * 0.5 + 0.02, 0.05, 0.016), (s * (0.11 + 0.075), yb, seat_top - 0.080),
+                        M['plastic'], bevel=0.005, segs=3))
+        arms.append(box('arm_elbow', (0.04, 0.05, 0.05), (x, yb, seat_top - 0.068), M['plastic'], bevel=0.012, segs=4))
+        arms.append(box('arm_sleeve', (0.034, 0.048, 0.15), (x, yb - 0.004, seat_top + 0.0), M['plastic'], bevel=0.010, segs=4))
+        arms.append(box('arm_stem', (0.026, 0.038, 0.10), (x, yb - 0.008, seat_top + 0.11), M['alu'], bevel=0.006, segs=3))
+        arms.append(box('arm_button', (0.006, 0.016, 0.03), (x - s * 0.018, yb - 0.018, seat_top + 0.05), M['rubber'], bevel=0.002))
+        arms.append(box('arm_cap', (0.05, 0.11, 0.012), (x, yb - 0.01, seat_top + 0.162), M['plastic'], bevel=0.004, segs=3))
+        pad = box('arm_pad', (0.075, 0.23, 0.024), (x, 0.02, seat_top + 0.180), M['rubber'], bevel=0.011, segs=4)
         arms.append(pad)
     # Seat-depth and tilt knobs at the front corners of the mechanism.
     for s in (-1, 1):
