@@ -62,11 +62,7 @@ export class HiddenRoom {
         this.hall.add(second);
         this.second=new Plug(second,-4.47,-1,colliders,sfx);
         this.plug=this.first.plug;
-        // Flush return at the strike. This remains touchable from Office 1
-        // after the original walnut face has disappeared into its pocket.
-        this.returnPad=new THREE.Mesh(new THREE.BoxGeometry(.004,.38,.09),m.walnut);
-        this.returnPad.position.set(-2.679,1.26,-.009);
-        this.returnPad.visible=false;arch.group.add(this.returnPad);
+        // (No return pad at the strike: the desk button opens and closes the door.)
         // Keep the existing games host and interaction on the side return.
         this.tv=tv.clone(true);
         this.tv.scale.setScalar(.46); this.tv.rotation.set(0,0,0);
@@ -117,7 +113,6 @@ export class HiddenRoom {
     update(dt,p) {
         this.sfx?.space?.(p,this.first.p,this.second.p);
         this.first.update(dt,p); this.second.update(dt,p);
-        this.returnPad.visible=this.ready&&this.first.p>.2;
         const inHall=p.x<-2.68 && p.x>-4.53, inStudio=p.x<=-4.5;
         // With a single door, the suite (passage and studio) is drawn only once that
         // door is moving or open, or the visitor is already through it.

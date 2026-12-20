@@ -750,12 +750,28 @@ def build_chair():
     def back_point(x, v):
         """Front surface of the back at lateral x (m) and height fraction v."""
         z = seat_top + 0.035 + back_h * v
-        y = 0.175 + 0.13 * v ** 1.25                       # ~13 degree recline
+        y = 0.175 + 0.13 * max(0.0, v) ** 1.25              # ~13 degree recline
         y -= 0.022 * math.exp(-((v - 0.24) / 0.13) ** 2)   # lumbar
         y -= 0.012 * max(0.0, (v - 0.86) / 0.14) ** 2      # top edge rolls forward
         hw = half_w(v)
         y -= 0.055 * (x / 0.23) ** 2                        # wraps around the sitter
         return Vector((x, y, z))
+
+    CUSHION = 0.028
+
+    def rear_frame(x, v):
+        """Point on the cushion's rear face and its outward (backward) normal.
+
+        The solidify modifier offsets along the surface normal, so the rear face is
+        front + n * thickness, with n tilting sideways where the back wraps."""
+        e = 1e-3
+        p = back_point(x, v)
+        du = back_point(x + e, v) - back_point(x - e, v)
+        dv = back_point(x, v + e) - back_point(x, v - e)
+        n = dv.cross(du).normalized()
+        if n.y < 0:
+            n = -n
+        return p + n * CUSHION, n
 
     bm = bmesh.new()
     nx_, nz_ = 20, 26
@@ -774,38 +790,50 @@ def build_chair():
     back = mesh_obj('back_cushion', bm, M['fabric'])
     sol = back.modifiers.new('sol', 'SOLIDIFY')
     sol.thickness = 0.028
-    sol.offset = 1          # grows toward +Y (behind the front surface)
+    # The faces are wound so their normals point forward (-Y, toward the sitter);
+    # offset -1 grows the thickness against the normal, i.e. behind the sampled
+    # front surface. (It was +1, which pushed the cushion 28 mm forward and left the
+    # backbone and ribs floating that far behind it.)
+    sol.offset = -1
     sub = back.modifiers.new('sub', 'SUBSURF')
     sub.levels = 1
     box_uv(back)
     finish(back, 0, angle=80)
     back_parts = [back]
 
-    # Backbone: vertebrae along the centreline behind the cushion, sweeping down and
-    # forward under the seat into the tilt mechanism.
-    # The backbone bears directly on the back of the cushion (28 mm thick): its
-    # vertebrae (26 mm deep) sit with their front face on the cushion's rear face.
-    SPINE = 0.028 + 0.013
+    # Backbone: vertebrae pressed against the cushion's rear face on the centreline,
+    # sweeping down and forward under the seat into the tilt mechanism.
+    VERT_D = 0.026
     spine_pts = []
     for k in range(16):
         v = 0.86 - k * (0.92 / 15)
         if v >= 0:
-            p = back_point(0, v) + Vector((0, SPINE, 0))
+            q, n = rear_frame(0, v)
+            p = q + n * (VERT_D / 2)
         else:
             # Below the back: curve under the seat to the mechanism.
             t = -v / 0.06
-            p0 = back_point(0, 0) + Vector((0, SPINE, 0))
+            q, n = rear_frame(0, 0)
+            p0 = q + n * (VERT_D / 2)
             p = p0.lerp(Vector((0, 0.16, seat_top - 0.09)), min(1.0, t))
         spine_pts.append(p)
     spine_pts += [Vector((0, 0.13, seat_top - 0.10)), Vector((0, 0.06, seat_top - 0.10))]
     back_parts.append(tube_path('spine_core', [tuple(p) for p in spine_pts], 0.011, M['plastic']))
+    # Rounded head where the backbone ends at the top of the back.
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=1.0)
+    bmesh.ops.scale(bm, vec=Vector((0.026, VERT_D / 2, 0.022)), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=spine_pts[0] + Vector((0, 0, 0.006)), verts=bm.verts)
+    head = mesh_obj('spine_head', bm, M['plastic'])
+    finish(head, 0, angle=80)
+    back_parts.append(head)
     for k in range(len(spine_pts) - 3):
         a_, b_ = spine_pts[k], spine_pts[k + 1]
         mid = (a_ + b_) / 2
         d = (b_ - a_).normalized()
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=1.0)
-        bmesh.ops.scale(bm, vec=Vector((0.05 - 0.0015 * k, 0.026, (b_ - a_).length * 0.72)), verts=bm.verts)
+        bmesh.ops.scale(bm, vec=Vector((0.05 - 0.0015 * k, VERT_D, (b_ - a_).length * 0.72)), verts=bm.verts)
         rot = Vector((0, 0, 1)).rotation_difference(d).to_matrix()
         bmesh.ops.rotate(bm, verts=bm.verts, cent=Vector(), matrix=rot)
         bmesh.ops.translate(bm, vec=mid, verts=bm.verts)
@@ -814,25 +842,25 @@ def build_chair():
         finish(vert, 0.008, 3, angle=30)
         back_parts.append(vert)
 
-    # Ribs: thin flexible branches from the backbone to the cushion edge, arching back.
-    # Each rib leaves the backbone, arches out behind the cushion and lands on the
-    # cushion's rear face just inside its edge (subdivision pulls the edge in ~6 %),
-    # following the same rounded outline so no rib tip ever overhangs the back.
+    # Ribs: flexible branches moulded onto the cushion's rear face. Each runs from the
+    # backbone out toward the edge along the surface itself (following the lumbar
+    # curve and the wrap), sweeping slightly upward, half sunk into the back so it
+    # reads as one part with it from every angle. Tips stop inside the outline.
+    RIB_R = 0.0048
     for k in range(12):
-        v = 0.07 + k * (0.78 / 11)
-        hw = outline_w(v) * 0.84
+        v0 = 0.07 + k * (0.76 / 11)
         for s in (-1, 1):
             pts, radii = [], []
-            for i in range(9):
-                t = i / 8
-                x = s * hw * t
-                depth = SPINE * (1 - t) + 0.022 * t                 # spine -> inside the cushion
-                arch = 0.016 * math.sin(math.pi * t) * (1 - 0.4 * t)
-                p = back_point(x, v) + Vector((0, depth + arch, 0))
-                p.z += 0.012 * t * t           # branches lift slightly toward the edge
-                pts.append(tuple(p))
-                radii.append(1.0 - 0.5 * t)
-            back_parts.append(tube_path('rib', pts, 0.0055, M['plastic'], sides=6, rscale=radii))
+            for i in range(11):
+                t = i / 10
+                v = min(0.9, v0 + 0.035 * t * t)
+                x = s * outline_w(v) * 0.85 * t
+                q, n = rear_frame(x, v)
+                # Start buried in the vertebra, end half sunk into the cushion.
+                lift = (VERT_D * 0.45) * (1 - t) ** 2 + RIB_R * 0.35
+                pts.append(tuple(q + n * lift))
+                radii.append(1.0 - 0.45 * t)
+            back_parts.append(tube_path('rib', pts, RIB_R, M['plastic'], sides=8, rscale=radii))
     join('chair_back', back_parts, root)
 
     # Arms: an L bracket runs out from the tilt mechanism under the seat, turns up

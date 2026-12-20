@@ -206,7 +206,7 @@ export async function startOffice(root, { onLeave } = {}) {
     // Concealed door: opened from the office only by the black button on the desk.
     // From the far side the door panel itself still opens and closes it.
     const door = interactions.add({
-        id: 'concealed-door', objects: [arch.concealedDoor,hiddenRoom.returnPad], distance: 1.7,
+        id: 'concealed-door', objects: [arch.concealedDoor], distance: 1.7,
         prompt: () => {
             const inside = controls.position.x < VESTIBULE.wallInner;
             if (!inside) return null;
