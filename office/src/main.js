@@ -19,6 +19,7 @@ import { Sfx } from './engine/sfx.js';
 import { InteractionSystem } from './engine/interactions.js';
 import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
 import { addSunBlockers } from './world/sun-blockers.js';
+import { ReflectionWatcher } from './world/reflections.js';
 import { buildDeskButton } from './world/desk-button.js';
 import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
 import { ScreenMode } from './screens/screen-mode.js';
@@ -365,6 +366,7 @@ export async function startOffice(root, { onLeave } = {}) {
     if (restored) restore(restored);
 
     // --------------------------------------------------------- frame loop
+    const reflections = new ReflectionWatcher({ lighting, hiddenRoom, environment, displays });
     const clock = new THREE.Timer();
     let raf = 0, disposed = false, frames = 0, acc = 0, idle = 0;
     let measuring = { until: 0, samples: [] };
@@ -373,7 +375,7 @@ export async function startOffice(root, { onLeave } = {}) {
     if (stats) ui.stats.hidden = false;
     const state = { fps: 0, frameMs: 0 };
     window.__office = {
-        metrics,state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
+        reflections, metrics,state, scene, camera, cityCamera, renderer, controls, lighting, displays, arch, city, environment,
         interactions, screenMode, hiddenRoom, computer, games, wallHost, os, keypad, ui,
         useComputer: () => useComputer(), deskButton, snapshot: () => snapshot(), browseWall: (...a) => browseWall(...a), web,
         setTime: (name) => environment.setTime(name),
@@ -423,6 +425,7 @@ export async function startOffice(root, { onLeave } = {}) {
         if(hiddenRoom.first.speed||hiddenRoom.second.speed)lighting.sun.shadow.needsUpdate=true;
         displays.update(dt);
         focusDisplays();
+        reflections.update(dt);
         if (spill && wall) {
             const show = wall.texture ? wall.level * (0.25 + 0.75 * wall.brightness) * wall.gain : 0;
             spill.intensity = wall.nits / 200 * 0.5 * show;

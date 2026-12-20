@@ -86,6 +86,18 @@ export class Environment {
     /** Target time of day (the end of an in-progress transition). */
     targetHours() { return this.hourTween ? ((this.hourTween.to % 24) + 24) % 24 : this.model.hours; }
 
+    /** Hidden while capturing the interior probe (see EnvironmentProbes.build). */
+    probeHidden() { return [this.water.mesh, ...[...this.lighting.circuits.values()].flatMap(c=>c.emissives)]; }
+
+    /** Refresh the office probe for a change inside the room; a full bake supersedes it. */
+    async refreshInterior(next, extra = {}) {
+        if (!this.baked) return false;
+        const env = await this.probes.refreshRoom({ next, size:this.office.quality.probeSize,
+            outdoor:[this.city.group,this.exterior.group], hide:this.probeHidden(), ...extra });
+        if (env) this.glass.envMap = env;
+        return !!env;
+    }
+
     bake(s) {
         const {city, lighting, exterior, scene, office} = this;
         // Start each probe pair with the same sky contribution, independent
@@ -103,7 +115,7 @@ export class Environment {
         // Keep the old probe alive through the new capture.
         this.probes.build({ size:office.quality.probeSize, bounces:2, outdoor:[city.group,exterior.group], city,
             cityProbeAt:new THREE.Vector3(650,-170,-900),
-            hide:[this.water.mesh, ...[...lighting.circuits.values()].flatMap(c=>c.emissives)] });
+            hide:this.probeHidden() });
         this.glass.envMap = this.probes.roomEnv;
         this.baked = { energy:s.energy, night:s.night, time:this.elapsed, sun:sun.clone() };
         this.due = null;

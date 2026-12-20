@@ -13,15 +13,16 @@ function projection(m,room){
     return {m,probe};
 }
 
-async function capture({m,probe},ctx,next,size){
+async function capture(box,ctx,next,size){
+    const {m,probe}=box;
     const {renderer:r,scene,assets,hiddenRoom:s}=ctx;
-    const target=assets.track(new THREE.WebGLCubeRenderTarget(size,{type:THREE.HalfFloatType}));
+    const target=new THREE.WebGLCubeRenderTarget(size,{type:THREE.HalfFloatType});
     const cube=new THREE.CubeCamera(.04,16,target);
     cube.coordinateSystem=r.coordinateSystem;cube.updateCoordinateSystem();
     cube.position.copy(probe);cube.updateMatrixWorld(true);
     const sky=new THREE.Color(0xaec4d7).multiplyScalar(.1+ctx.environment.state.energy);
     for(let face=0;face<6;face++){
-        await next();
+        try{await next();}catch(e){target.dispose();throw e;}
         const original=[r.getRenderTarget(),scene.background,s.group.visible,s.studio.visible,r.shadowMap.autoUpdate];
         try{
             r.shadowMap.autoUpdate=false;
@@ -43,6 +44,9 @@ async function capture({m,probe},ctx,next,size){
         mat.envMap=filtered.texture;
         mat.envMapIntensity=.58;
     }
+    // Recaptures replace the probe; the old one is released once nothing samples it.
+    box.filtered?.dispose();
+    box.filtered=filtered;
 }
 
 export async function streamSuite(ctx,disposed){
@@ -133,13 +137,19 @@ export async function streamSuite(ctx,disposed){
         await precompile();
         stats.materials=unique.size;
         stats.stage='probes';
-        const size=office.quality.probeSize;
-        await capture(studioBox,ctx,next,size);
-        for(const d of [...s.panels,s.wall.display]){
-            d.material.envMap=m.glass.envMap;
-            d.material.envMapIntensity=.38;
-        }
-        await capture(hallBox,ctx,next,Math.max(64,size/2));
+        const probes=async(passes)=>{
+            const size=office.quality.probeSize;
+            // Each pass is lit by the previous probe: a second pass adds a light bounce.
+            for(let i=0;i<passes;i++)await capture(studioBox,ctx,next,size);
+            for(const d of [...s.panels,s.wall.display]){
+                d.material.envMap=m.glass.envMap;
+                d.material.envMapIntensity=.38;
+            }
+            await capture(hallBox,ctx,next,Math.max(64,size/2));
+        };
+        await probes(1);
+        // Reflections follow the room: recaptured after lights, doors or daylight change.
+        s.refreshProbes=()=>probes(2);
         await next();
         await precompile();
         await next();
