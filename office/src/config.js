@@ -78,10 +78,10 @@ export const LIGHT_KELVIN = 2850;
 
 // Quality tiers. "ultra" targets the RTX 4070 Ti Super class reference system at 1440p.
 export const QUALITY = Object.freeze({
-    ultra: { pixelRatio: 1.5, msaa: 4, shadowMap: 4096, ao: true, aoSamples: 16, bloom: true, probeSize: 256, anisotropy: 16 },
-    high: { pixelRatio: 1.0, msaa: 4, shadowMap: 4096, ao: true, aoSamples: 12, bloom: true, probeSize: 256, anisotropy: 16 },
-    medium: { pixelRatio: 1.0, msaa: 2, shadowMap: 2048, ao: true, aoSamples: 8, bloom: false, probeSize: 128, anisotropy: 8 },
-    low: { pixelRatio: 0.75, msaa: 0, shadowMap: 1024, ao: false, aoSamples: 0, bloom: false, probeSize: 64, anisotropy: 4 },
+    ultra: { pixelRatio: 1.5, msaa: 4, shadowMap: 4096, ao: true, aoSamples: 16, bloom: true, probeSize: 256, anisotropy: 16, clouds: { scale: 0.5, steps: 48 } },
+    high: { pixelRatio: 1.0, msaa: 4, shadowMap: 4096, ao: true, aoSamples: 12, bloom: true, probeSize: 256, anisotropy: 16, clouds: { scale: 0.5, steps: 40 } },
+    medium: { pixelRatio: 1.0, msaa: 2, shadowMap: 2048, ao: true, aoSamples: 8, bloom: false, probeSize: 128, anisotropy: 8, clouds: { scale: 0.34, steps: 28 } },
+    low: { pixelRatio: 0.75, msaa: 0, shadowMap: 1024, ao: false, aoSamples: 0, bloom: false, probeSize: 64, anisotropy: 4, clouds: null },
 });
 export const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
 

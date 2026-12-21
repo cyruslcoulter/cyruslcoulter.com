@@ -648,8 +648,8 @@ Facade facadeShade() {
     // Lit crowns. Tower tops: some owners wash them in signature white. Landmarks: always
     // lit, following the city's lighting calendar (holiday colours in horizontal tiers,
     // set from today's date, signature white otherwise).
-    if (style == ${STYLE.CROWN}.0 && cityHash(vec2(bid, 21.0)) < 0.4)
-        o.emissive += vec3(0.96, 0.97, 1.0) * 0.22 * uNight * uLightLevel * (0.3 + 0.7 * f.y) * (1.0 - g * 0.5);
+    if (style == ${STYLE.CROWN}.0 && cityHash(vec2(bid, 21.0)) < 0.25)
+        o.emissive += vec3(0.96, 0.97, 1.0) * o.albedo * 0.9 * uNight * uLightLevel * (0.55 + 0.45 * f.y) * (1.0 - g * 0.5);
     if (style == ${STYLE.LANDMARK_CROWN}.0) {
         float band = mod(floor(v / 9.0), 3.0);
         vec3 col = band < 1.0 ? uCrownA : band < 2.0 ? uCrownB : uCrownC;
@@ -809,7 +809,10 @@ Ground groundShade() {
         o.albedo = c;
         o.rough = mix(asphaltR * (1.0 - 0.15 * clamp(paint + yellow, 0.0, 1.0)), 0.25, uWet);
         dn2 = asphaltN * (1.0 - clamp(paint + yellow, 0.0, 1.0) * 0.6);
-        lightPool = smoothstep(0.55, 0.0, abs(fract(v / 32.0) - 0.5)) * smoothstep(half_ * 0.2, half_, abs(u));
+        // Heads every 32 m from 14 m into each block (ground.js), 9 m up: each throws a
+        // soft pool ~10 m across the carriageway, and neighbours overlap between them.
+        float dv = abs(fract((v - 14.0) / 32.0 + 0.5) - 0.5) * 32.0;
+        lightPool = 0.32 + 0.68 * exp(-dv * dv / 70.0) * (0.65 + 0.35 * smoothstep(0.0, half_, au));
     } else if (kind == ${GROUND.CROSSING}.0) {
         float zebra = step(0.5, fract((u + v) / 1.2)) * step(abs(u), w * 0.5) * (1.0 - blur);
         // Bars wear through in the wheel paths and at the aggregate.
@@ -818,7 +821,7 @@ Ground groundShade() {
         o.albedo = mix(asphalt, vec3(0.55), zebra * step(w * 0.5 - 3.5, max(abs(u), abs(v))));
         o.rough = mix(asphaltR, 0.25, uWet);
         dn2 = asphaltN * (1.0 - 0.6 * zebra);
-        lightPool = 0.6;
+        lightPool = 0.85;
     } else if (kind == ${GROUND.GRASS}.0) {
         vec3 g1 = vec3(0.045, 0.075, 0.025), g2 = vec3(0.08, 0.10, 0.04);
         vec3 c = mix(g1, g2, n);
@@ -865,7 +868,7 @@ Ground groundShade() {
         o.albedo = c * (1.0 - 0.35 * joint);
         o.rough = 0.86 + 0.6 * d.r;
         dn2 = d.n * 0.6 * detFade(px, 0.08);
-        lightPool = 0.25;
+        lightPool = 0.3;
     }
     o.albedo = mix(o.albedo, vec3(0.8), smoothstep(0.,.8,uSnow*(.66+n)) * (kind == ${GROUND.ROAD}.0 || kind == ${GROUND.HIGHWAY}.0 ? 0.3 : 0.9));
     o.albedo *= 1.0 - 0.3 * uWet;
@@ -873,9 +876,12 @@ Ground groundShade() {
     o.dn = vec3(dn2.x, 0.0, dn2.y) * 0.6 * (1.0 - uSnow) * (1.0 - 0.7 * uWet);
     // Street lighting at night: the city streets are on 3000 K LED (white, brighter than
     // the old lamps); the riverside expressway still runs high-pressure sodium.
+    // The lamps light the surface, so the light scales with what it lands on: dark
+    // asphalt stays dark, paint, paving and crossings show (a flat glow read as grey
+    // tiles from above).
     vec3 lampCol = kind == ${GROUND.HIGHWAY}.0 ? vec3(1.0, 0.7, 0.4) : vec3(1.0, 0.9, 0.78);
-    float lampGain = kind == ${GROUND.HIGHWAY}.0 ? 0.06 : 0.095;
-    o.emissive = lampCol * lightPool * lampGain * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
+    float lampGain = kind == ${GROUND.HIGHWAY}.0 ? 0.32 : 0.42;
+    o.emissive = lampCol * o.albedo * lightPool * lampGain * uNight * uLightLevel * (1.0 + uWet * (1.1 + 2.1*n));
     return o;
 }
 `;

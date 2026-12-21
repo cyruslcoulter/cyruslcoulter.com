@@ -36,6 +36,7 @@ const atmosphere = `
     float veil = smoothstep(.03,.67,noise((ray*(h+2400.)-uDrift*1.6)*vec2(.00041,.0013)));
     float alpha = (1.-exp(-max(0.,depth)*8.))*smoothstep(.1,.34,uCloud);
     alpha = max(alpha, .95*smoothstep(.77,1.,uCloud));
+    alpha *= 1.-uCloudOn;            // the volumetric pass draws the clouds instead
     float edge = 4.*alpha*(1.-alpha);
     float shade = clamp(1.14-depth*.69+.16*detail+.17*noise(p/185.)-.37*occlusion,.25,1.1);
     vec3 rim = mix(vec3(1.2,1.27,1.38),vec3(1.95,.92,.43),twilight);
@@ -43,6 +44,10 @@ const atmosphere = `
     vapour += rim*edge*toward*.33*uEnergy;
     vapour += vec3(.45,.62,1.) * uFlash * (.08 + .72*pow(max(0.,dot(direction,uStrike)),8.));
     sky = mix(sky,vapour,max(alpha,veil*.33*uCloud));
+    if (uCloudOn > .5) {
+        vec4 vc = texture2D(uCloudTex, gl_FragCoord.xy / uCloudRes);
+        sky = sky*(1.-vc.a) + vc.rgb;
+    }
     float fade = smoothstep(.0,.14+uMist*.18,e) * (1.-uMist*.76);
     gl_FragColor = vec4(mix(horizon,sky,fade),1.);
 `;
@@ -63,10 +68,13 @@ export class Exterior {
         u.mieDirectionalG.value = .81;
         u.sunPosition.value.copy(sunDirection);
         Object.assign(u,{ uFlash:{value:0}, uStrike:{value:new THREE.Vector3(0,.2,-1)},
-            uMist:{value:0}, uEnergy:{value:1} });
+            uMist:{value:0}, uEnergy:{value:1},
+            uCloudOn:{value:0}, uCloudTex:{value:null}, uCloudRes:{value:new THREE.Vector2(1,1)} });
         sky.material.fragmentShader = sky.material.fragmentShader
             .replace('void main() {', CLOUDS + `
-                uniform float uNight, uMist, uEnergy, uFlash;
+                uniform float uNight, uMist, uEnergy, uFlash, uCloudOn;
+                uniform sampler2D uCloudTex;
+                uniform vec2 uCloudRes;
                 uniform vec3 uHazeColor, uSunHazeColor, uStrike;
                 void main() {`)
             .replace(/\/\/ Clouds[\s\S]*?gl_FragColor = vec4\( texColor, 1\.0 \);/, atmosphere);

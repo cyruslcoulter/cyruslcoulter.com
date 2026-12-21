@@ -86,14 +86,23 @@ export class Environment {
     /** Target time of day (the end of an in-progress transition). */
     targetHours() { return this.hourTween ? ((this.hourTween.to % 24) + 24) % 24 : this.model.hours; }
 
+    flatClouds(fn) {
+        const sky = this.exterior.sky.material.uniforms.uCloudOn, on = sky.value;
+        sky.value = 0;
+        try { return fn(); } finally { sky.value = on; }
+    }
+
     /** Hidden while capturing the interior probe (see EnvironmentProbes.build). */
     probeHidden() { return [this.water.mesh, ...[...this.lighting.circuits.values()].flatMap(c=>c.emissives)]; }
 
     /** Refresh the office probe for a change inside the room; a full bake supersedes it. */
     async refreshInterior(next, extra = {}) {
         if (!this.baked) return false;
+        const sky = this.exterior.sky.material.uniforms.uCloudOn;
+        let saved = 0;
         const env = await this.probes.refreshRoom({ next, size:this.office.quality.probeSize,
-            outdoor:[this.city.group,this.exterior.group], hide:this.probeHidden(), ...extra });
+            outdoor:[this.city.group,this.exterior.group], hide:this.probeHidden(),
+            before:()=>{ saved = sky.value; sky.value = 0; }, after:()=>{ sky.value = saved; }, ...extra });
         if (env) this.glass.envMap = env;
         return !!env;
     }
@@ -113,9 +122,10 @@ export class Environment {
         city.uniforms.uCityShadowOn.value = Number(s.night<.99 && sun.y>.01 && !!city.shadowTarget);
         // Rebuild only after owner edits settle or a material shift in daylight.
         // Keep the old probe alive through the new capture.
-        this.probes.build({ size:office.quality.probeSize, bounces:2, outdoor:[city.group,exterior.group], city,
+        // Cube captures cannot read the screen-space volumetric result: flat deck there.
+        this.flatClouds(() => this.probes.build({ size:office.quality.probeSize, bounces:2, outdoor:[city.group,exterior.group], city,
             cityProbeAt:new THREE.Vector3(650,-170,-900),
-            hide:this.probeHidden() });
+            hide:this.probeHidden() }));
         this.glass.envMap = this.probes.roomEnv;
         this.baked = { energy:s.energy, night:s.night, time:this.elapsed, sun:sun.clone() };
         this.due = null;
@@ -146,8 +156,12 @@ export class Environment {
         const b = this.baked;
         const changed = b && (Math.abs(s.energy-b.energy)>.13 || Math.abs(s.night-b.night)>.13 ||
             (s.night<.98 && b.sun.distanceToSquared(lighting.sunDirection)>.013));
+        // A large shift (night to day, a storm rolling in) re-bakes at once: the gain
+        // below can only stretch the old probe so far, and stretched night probes put
+        // the moon in a daytime screen.
+        const big = b && (Math.abs(s.energy-b.energy)>.35 || Math.abs(s.night-b.night)>.4);
         if (!b || (this.due!==null && performance.now()>=this.due) ||
-            (this.due===null && changed && this.elapsed-b.time>45)) this.bake(s);
+            (this.due===null && changed && (big || this.elapsed-b.time>45))) this.bake(s);
         else if (this.due===null && s.night<.98 && lighting.sunDirection.y>.01 &&
             this.shadow.distanceToSquared(lighting.sunDirection)>.0004) {
             city.bakeShadows(office.renderer,lighting.sunDirection,office.quality.shadowMap>=4096?4096:2048);

@@ -101,6 +101,11 @@ export async function streamSuite(ctx,disposed){
             patchBounce(m,s.lights,own);
             own.forEach((mat,i)=>{m['decor'+i]=mat;});
             s.studio.add(decor);
+            // Upload textures a few per frame now, not all on the first look into the room.
+            const textures=new Set();
+            decor.traverse(o=>{if(o.isMesh)for(const mat of [o.material].flat())for(const v of Object.values(mat))if(v?.isTexture)textures.add(v);});
+            let k=0;
+            for(const t of textures){renderer.initTexture(t);if(++k%4===0)await next();}
         }catch(e){
             if(disposed())throw e;
             console.warn('office: studio decor unavailable',e);
@@ -159,7 +164,7 @@ export async function streamSuite(ctx,disposed){
             for(let i=0;i<passes;i++)await capture(studioBox,ctx,next,size);
             for(const d of [...s.panels,s.wall.display]){
                 d.material.envMap=m.glass.envMap;
-                d.material.envMapIntensity=.38;
+                d.material.envMapIntensity=.7;
             }
             await capture(hallBox,ctx,next,Math.max(64,size/2));
         };

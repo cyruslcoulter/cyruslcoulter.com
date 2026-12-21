@@ -20,6 +20,7 @@ import { InteractionSystem } from './engine/interactions.js';
 import { HiddenRoom, VESTIBULE } from './world/hidden-room.js';
 import { addSunBlockers } from './world/sun-blockers.js';
 import { ReflectionWatcher } from './world/reflections.js';
+import { CloudPass } from './weather/volumetric.js';
 import { DecorKit, furnishOffice, OFFICE_DECOR } from './world/decor.js';
 import { buildDeskButton } from './world/desk-button.js';
 import { buildKeypad, updateKeypadLeds, KEYS } from './world/keypad.js';
@@ -76,6 +77,10 @@ export async function startOffice(root, { onLeave } = {}) {
 
     const displays = new DisplaySystem();
     const furnishings = await loadFurnishings(assets, m, scene, displays, arch.colliders, arch.anchors);
+    // Decor downloads alongside everything else and is in the room before the first
+    // frame: placed, box-projected, compiled and uploaded during the loading screen.
+    const decor = new DecorKit(assets);
+    const decorLoad = decor.load(OFFICE_DECOR).then(() => true, (e) => { console.warn('office: decor unavailable', e); return false; });
     ui.progress(0.82, 'Preparing displays');
     await displays.loadLandingBackground();
     // Light spill from the wall display, tinted by what it shows.
@@ -93,11 +98,13 @@ export async function startOffice(root, { onLeave } = {}) {
 
     // Wait until every texture has arrived before capturing the probes.
     await Promise.race([assets.whenIdle(), new Promise((r) => setTimeout(r, 20000))]);
+    const decorGroup = await decorLoad ? furnishOffice(decor, m, arch.colliders) : null;
+    if (decorGroup) scene.add(decorGroup);
 
     // Interior reflections use the room box for parallax correction.
     {
         const mats = [];
-        for (const root of [arch.group, furnishings.group]) root.traverse((o) => { if (o.isMesh) mats.push(...[o.material].flat()); });
+        for (const root of [arch.group, furnishings.group, decorGroup].filter(Boolean)) root.traverse((o) => { if (o.isMesh) mats.push(...[o.material].flat()); });
         applyBoxProjection(mats, {
             min: new THREE.Vector3(ROOM.minX, 0, ROOM.minZ), max: new THREE.Vector3(ROOM.maxX, ROOM.height + 0.17, ROOM.maxZ),
             probe: new THREE.Vector3(0, 1.45, -0.2),
@@ -109,6 +116,8 @@ export async function startOffice(root, { onLeave } = {}) {
     await city.build((p, label) => ui.progress(0.84 + p * 0.1, label));
     scene.add(city.group, city.nearGroup);
     ui.progress(0.95, 'Lighting the room');
+    office.cloudPass = new CloudPass(city.uniforms, exterior.sky.material.uniforms);
+    await office.cloudPass.ready.catch((e) => console.warn('office: cloud noise unavailable', e));
     office.setupPipeline(scene, camera, cityCamera);
     office.resize();
     const audio = new Ambience(prefs.volume ?? .5);
@@ -125,6 +134,10 @@ export async function startOffice(root, { onLeave } = {}) {
         glass:m.glass,audio,params,reduced:prefs.reduced ?? true });
     renderer.compile(scene, camera);
     renderer.compile(scene, cityCamera);
+    // Upload the decor's compressed textures now rather than on their first visible frame.
+    decorGroup?.traverse((o) => {
+        if (o.isMesh) for (const mat of [o.material].flat()) for (const v of Object.values(mat)) if (v?.isTexture) renderer.initTexture(v);
+    });
 
     const controls = new FirstPersonController(camera, canvas, arch.colliders);
     controls.sensitivity = 0.0021 * (prefs.sensitivity || 1);
@@ -577,25 +590,7 @@ export async function startOffice(root, { onLeave } = {}) {
     ui.showMenu(!restored);
     frame();
     assets.manager.onProgress=undefined;
-    // Office 1's decor streams in after the room is shown; the shelves and plants
-    // appear once compiled, then the probe is recaptured with them in it.
-    const decor = new DecorKit(assets);
-    const officeDecor = (async () => {
-        const tick = () => new Promise((r) => requestAnimationFrame(r));
-        await decor.load(OFFICE_DECOR, tick);
-        const group = furnishOffice(decor, m, arch.colliders);
-        const engine = new Set(Object.values(m)), own = new Set();
-        group.traverse((o) => { if (o.isMesh && !engine.has(o.material)) own.add(o.material); });
-        applyBoxProjection([...own], {
-            min: new THREE.Vector3(ROOM.minX, 0, ROOM.minZ), max: new THREE.Vector3(ROOM.maxX, ROOM.height + 0.17, ROOM.maxZ),
-            probe: new THREE.Vector3(0, 1.45, -0.2),
-        });
-        if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(group, camera, scene);
-        scene.add(group);
-        reflections.office = null;
-        return group;
-    })().catch((e) => console.warn('office: decor unavailable', e));
-    if (window.__office) window.__office.decorReady = officeDecor;
+    if (window.__office) window.__office.decorReady = Promise.resolve(decorGroup);
     streamSuite({assets,renderer,scene,camera,hiddenRoom,interactions,m,office,environment,decor,colliders:arch.colliders,
         controls,lighting,furnishings,os,displays,ui,screenMode,sfx,browse:browseWall,restoreSuite(){
             if(!restored)return;
@@ -644,6 +639,7 @@ export async function startOffice(root, { onLeave } = {}) {
         disposeTree(scene);
         assets.dispose();
         for (const p of office.composer?.passes || []) p.dispose?.();
+        office.cloudPass?.destroy();
         office.composer?.dispose();
         office.composer = null;
         // Report what is still resident before the context is released (QA).

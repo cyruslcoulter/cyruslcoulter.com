@@ -21,17 +21,11 @@ export function suiteMaterials(base, normal, orm, paint) {
     m.glass.onBeforeCompile = base.glassPatch;
     m.glass.customProgramCacheKey = ()=>'studio-glass';
     // Navy eggshell (ORM roughness ~0.5, scaled to the tuned .625 mean sheen), roller
-    // stipple and the plaster's trowel undulation in the normal. Joint tape under the
-    // paint shows as a faint sheen change every 1.22 m board width.
+    // stipple and the plaster's trowel undulation in the normal. (Taped joints are
+    // skimmed flush: no sheen line, which read as dark creases in low light.)
     m.board = new THREE.MeshStandardMaterial({color:0x1f2b45,roughness:1.25,metalness:0,
         normalMap:paint.normalMap,roughnessMap:paint.roughnessMap,aoMap:paint.aoMap,aoMapIntensity:.5,
         normalScale:new THREE.Vector2(1,1)});
-    m.board.onBeforeCompile = shader => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
-          float tape = abs(fract((vBoxWorld.x+vBoxWorld.z)/1.22+.5)-.5)*1.22;
-          roughnessFactor -= .025*(1.-smoothstep(.0,.075,tape));`);
-    };
     antiTile(m.board, { cell: 0.7, macro: 0.05, macroScale: 0.5 });
     // Skirting: same paint in semi-gloss, as trim is usually painted, flowing out
     // smoother (weaker stipple) and shinier.
@@ -85,17 +79,20 @@ export function buildStudio(m) {
     ceiling(b,m,r);
     const board=(a,c)=>b.box(a,c,m.board);
     const trim=(a,c)=>b.box(a,c,m.base,{radius:.0008});
+    // A wall with an opening is cut on a full grid (every cut runs edge to edge), so
+    // neighbouring panels share whole edges. Panels that met mid-edge left T-junction
+    // cracks the dark behind the wall showed through, as thin lines up from the corners.
+    const gridWall=(x0,x1,zs,ys,open)=>{
+        for(let i=0;i<zs.length-1;i++)for(let j=0;j<ys.length-1;j++)
+            if(!open(i,j))board([x0,ys[j],zs[i]],[x1,ys[j+1],zs[i+1]]);
+    };
     board([x-.016,0,Z],[X+.016,h,Z+.016]);
     trim([x,.005,Z-.011],[X,.105,Z]);
-    for (const [a,c] of [[z,.042],[1.158,Z]]) {
-        board([X,0,a],[X+.016,h,c]);
-        trim([X-.011,.005,a],[X,.105,c]);
-    }
-    board([X,2.216,.042],[X+.016,h,1.158]);
+    for (const [a,c] of [[z,.042],[1.158,Z]]) trim([X-.011,.005,a],[X,.105,c]);
+    gridWall(X,X+.016,[z,.042,1.158,Z],[0,2.216,h],(i,j)=>i===1&&j===0);
     // Recessed OLED, 20 mm shadow reveal and bead on the plaster returns.
     const a=1.85-1.123*DISPLAY.scale, c=1.85+1.123*DISPLAY.scale, lo=1.45-.65*DISPLAY.scale, hi=1.45+.65*DISPLAY.scale;
-    board([x-.016,0,z],[x,h,a]); board([x-.016,0,c],[x,h,Z]);
-    board([x-.016,0,a],[x,lo,c]); board([x-.016,hi,a],[x,h,c]);
+    gridWall(x-.016,x,[z,a,c,Z],[0,lo,hi,h],(i,j)=>i===1&&j===1);
     b.box([x-.094,lo-.01,a-.01],[x-.091,hi+.01,c+.01],m.reveal);
     for(const p of [a,c]) {
         trim([x-.09,lo,p-.002],[x+.001,hi,p+.002]);
@@ -133,17 +130,22 @@ export function buildHall(m) {
     // Recess each end for the latch-side buttons and the first leaf's pocket.
     for(const z of [0,1.2]){
         const side=z===0?-1:1;
-        const start=side===1?-4.075:-4.5, end=side===1?-2.85:-3.135;
+        // Hall walls stop at the back of the studio's 16 mm board (x -4.484): ending on
+        // its face (x -4.5) their end faces z-fought with it as full-height dark lines.
+        const start=side===1?-4.075:-4.484, end=side===1?-2.85:-3.135;
         b.box([start,0,z-.008],[end,3,z+.008],m.board);
         b.box([start,.005,z-.013],[end,.105,z+.013],m.base);
         const x=side===1?start:end;
         b.box([x-.01,0,z+Math.min(0,.22*side)],[x+.01,3,z+Math.max(0,.22*side)],m.board);
-        const A=side===1?-4.5:x,B=side===1?x:-2.7;
+        const A=side===1?-4.484:x,B=side===1?x:-2.7;
         b.box([A,0,z+.22*side-.008],[B,3,z+.22*side+.008],m.board);
     }
     for (const x of [-4.48,-2.73]) {
-        b.box([x-.019,2.218,0],[x+.019,3,1.2],m.board);
-        for (const z of [.037,1.163]) b.box([x-.018,0,z-.01],[x+.018,2.22,z+.01],m.aluDark);
+        // On the studio side the head and jambs start at the back of the studio's 16 mm
+        // board: 1-2 mm behind its face they z-fought through it as lines at the door.
+        const x0=x<-4?-4.484:x-.019;
+        b.box([x0,2.218,0],[x+.019,3,1.2],m.board);
+        for (const z of [.037,1.163]) b.box([Math.max(x0,x-.018),0,z-.01],[x+.018,2.22,z+.01],m.aluDark);
     }
     b.box([-2.85,0,1.19],[-2.84,3,2.4],m.reveal);
     // Ceilings over the door pockets, which sit outside the passage rectangle:

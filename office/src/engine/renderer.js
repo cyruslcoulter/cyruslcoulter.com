@@ -76,6 +76,12 @@ export class OfficeRenderer {
         const composer = new EffectComposer(r, target);
         composer.setPixelRatio(pr);
         composer.setSize(w, h);
+        if (this.cloudPass) {
+            // Volumetric clouds first: the sky in the city pass composites them.
+            this.cloudPass.setQuality(q.clouds ?? null);
+            this.cloudPass.camera = this.cityCamera ?? this.camera;
+            composer.addPass(this.cloudPass);
+        }
         if (this.cityCamera) {
             composer.addPass(new CityRenderPass(this.scene, this.cityCamera));
             this.cityCopy = new CityCopy();

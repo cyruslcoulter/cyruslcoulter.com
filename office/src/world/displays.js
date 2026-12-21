@@ -26,8 +26,10 @@ export class Display {
         this.app = null;           // id of the application currently shown, if any
         this.focus = 1;            // eye adaptation while the screen is being used
         this.material = new THREE.MeshPhysicalMaterial({
+            // Anti-reflection front: ~2% reflectance with a slight haze, so the
+            // room reads in the screen faintly and softly, never as a mirror.
             color: 0x000000, emissive: 0xffffff, emissiveIntensity: 0,
-            roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, specularIntensity: 0.6,
+            roughness: 0.075, metalness: 0, specularIntensity: 0.55,
         });
         this.material.name = 'display:' + id;
         const falloff = panel === 'ips' ? 0.32 : 0;

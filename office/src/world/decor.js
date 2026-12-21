@@ -29,8 +29,8 @@ export class DecorKit {
     /** Both rooms share one kit: a model requested twice is fetched once. */
     async load(names, next) {
         this.assets.ktx2();
+        for (const name of names) if (!this.pending.has(name)) this.pending.set(name, this.fetch(name));
         for (const name of names) {
-            if (!this.pending.has(name)) this.pending.set(name, this.fetch(name));
             await this.pending.get(name);
             await next?.();
         }
