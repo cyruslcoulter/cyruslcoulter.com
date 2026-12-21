@@ -1699,7 +1699,6 @@ function setEditing(editing) {
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
     gamesLink.hidden = !editing;
-    document.getElementById('officeLink').hidden = !editing;
     renderTiles();
 }
 
@@ -1752,6 +1751,13 @@ ownerForm.addEventListener('submit', async event => {
 // The first time the office is opened on a browser, warn that it is heavy to run.
 // "Open office" opens it from the dialog click, so the new tab is still user-initiated.
 const officeLink = document.getElementById('officeLink');
+// The Office pill sits just left of Confetti, whatever width Confetti renders at.
+const confettiPill = document.getElementById('confettiBtn');
+if (confettiPill && 'ResizeObserver' in window) {
+    new ResizeObserver(() => {
+        if (confettiPill.offsetWidth) document.documentElement.style.setProperty('--confetti-w', confettiPill.offsetWidth + 'px');
+    }).observe(confettiPill);
+}
 const officeWarning = document.getElementById('officeWarning');
 const officeWarningKey = 'office-performance-warning-seen';
 officeLink.addEventListener('click', event => {

@@ -473,18 +473,26 @@ test('header fields can be hidden and restored without losing the title or subti
 });
 
 for (const width of [390, 1200]) {
-    test('Games and Office stay hidden until the editor is unlocked at ' + width + 'px', async t => {
+    test('Office is open to everyone on desktop; Games wait for the editor at ' + width + 'px', async t => {
         const { page, officeSessions } = await fixture(t, width);
         assert.equal(await page.locator('#gamesLink').isVisible(), false);
-        assert.equal(await page.locator('#officeLink').isVisible(), false);
+        // The office is desktop only: a pill beside Confetti for every visitor, none on phones.
+        assert.equal(await page.locator('#officeLink').isVisible(), width >= 1024);
+        if (width >= 1024) {
+            const office = await page.locator('#officeLink').boundingBox();
+            const confetti = await page.locator('#confettiBtn').boundingBox();
+            assert.ok(office.x + office.width <= confetti.x && confetti.x - (office.x + office.width) < 16, 'Office sits just left of Confetti');
+            assert.ok(Math.abs(office.y - confetti.y) < 1, 'on the same row');
+        }
         await page.click('#editBtn');
         await page.fill('#ownerPassword', password);
         await page.click('#unlockBtn');
         await page.getByRole('button', { name: 'Finish & Save' }).waitFor();
         assert.equal(await page.locator('#gamesLink').isVisible(), true);
         assert.equal(await page.getAttribute('#gamesLink', 'href'), '/arcade.html');
-        // The office is desktop only, so its entry never appears on phones.
-        assert.equal(await page.locator('#officeLink').isVisible(), width >= 1024);
+        // While editing, the edit toolbar takes the bottom row: Office steps aside like Confetti.
+        assert.equal(await page.locator('#officeLink').isVisible(), false);
+        assert.equal(await page.locator('#confettiBtn').isVisible(), false);
         for (let i = 0; i < 50 && !officeSessions.length; i++) await page.waitForTimeout(20);
         assert.equal(officeSessions.length, 1, 'unlocking requests the office session');
         assert.equal(officeSessions[0], 'Bearer ' + password);

@@ -297,6 +297,7 @@
         }
         body:not(:has(#revertBtn:not([hidden]))) #editBtn,
         #messageLauncher,
+        #officeLink,
         #confettiBtn {
             box-sizing: border-box;
             height: 2.75rem;
@@ -308,6 +309,8 @@
             width: 8rem;
             padding: 0;
         }
+        #officeLink { text-decoration: none; }
+        #officeLink,
         #confettiBtn {
             position: fixed;
             right: calc(var(--launcher-side) + 8.65rem);
@@ -326,13 +329,15 @@
             cursor: pointer;
             transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
         }
-        body:has(#revertBtn:not([hidden])) #confettiBtn { display: none; }
-        #confettiBtn:hover {
+        body:has(#revertBtn:not([hidden])) :is(#confettiBtn, #officeLink) { display: none; }
+        /* Office sits just left of Confetti; --confetti-w is the measured pill width. */
+        #officeLink { right: calc(var(--launcher-side) + 8.65rem + var(--confetti-w, 7.4rem) + .5rem); }
+        :is(#confettiBtn, #officeLink):hover {
             background: rgb(39 39 42 / .86);
             border-color: rgb(167 243 208 / .45);
         }
-        #confettiBtn:active { transform: scale(.96); }
-        #confettiBtn:focus-visible {
+        :is(#confettiBtn, #officeLink):active { transform: scale(.96); }
+        :is(#confettiBtn, #officeLink):focus-visible {
             outline: 2px solid #a5c9ff;
             outline-offset: 2px;
         }
@@ -462,15 +467,21 @@
             <a id="gamesLink" href="/arcade.html" target="_blank" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-3 rounded-full text-white text-sm font-medium" hidden>
                 Games
             </a>
-            <a id="officeLink" href="/office.html" target="_blank" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-3 rounded-full text-white text-sm font-medium" hidden>
-                Office
-            </a>
             <button type="button" id="visitorLogBtn" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-3 rounded-full text-white text-sm font-medium" aria-haspopup="dialog">
                 Visitor Log
             </button>
         </div>
     </div>
 
+    <a id="officeLink" href="/office.html" target="_blank" title="Open the 3D office">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+            <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+            <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+            <path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>
+        </svg>
+        <span>Office</span>
+    </a>
     <button id="confettiBtn" type="button" aria-label="Celebrate with confetti" title="Celebrate with confetti">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5.8 11.3 2 22l10.7-3.79"/>
