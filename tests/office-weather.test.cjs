@@ -94,7 +94,7 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
     const match=p=>routes.find(r=>new RegExp('^'+r.src+'$').test('/'+p));
     const bundled=cfg.functions['api/office.mjs'].includeFiles;
     assert.ok(bundled.length<=256);
-    const publicFiles=['confetti','dashboard','editor','cursors','liquid-glass','tile-contrast','visit','visitor-analytics','visitor-messages'];
+    const publicFiles=['confetti','dashboard','design-nothing','editor','cursors','liquid-glass','tile-contrast','visit','visitor-analytics','visitor-messages'];
     const games=readdirSync('.').filter(f=>/\.(css|js|webp|bin|svg)$/.test(f) && !publicFiles.includes(f.split('.')[0]) && f!=='server.js');
     const files=['arcade.html','solstice.html','office.html','office/office.css',...games];
     const patterns=bundled.slice(1,-1).split(',');
@@ -102,7 +102,7 @@ test('shipped private routes precede the filesystem and cover the runtime allowl
     for (const file of [...files,'arcade','solstice','office/build/office.js','office/assets/textures/city.webp']) {
         assert.ok(match(file)?.dest.startsWith('/api/office?path='),file);
     }
-    for (const publicFile of ['confetti.js','dashboard.js','dashboard.css','editor.js','privacy.html','visitor-messages.js','visit.js']) {
+    for (const publicFile of ['confetti.js','dashboard.js','dashboard.css','design-nothing.css','fonts/nothing/doto.woff2','editor.js','privacy.html','visitor-messages.js','visit.js']) {
         assert.equal(match(publicFile),undefined,publicFile);
     }
     // Server-side and tooling files are refused outright, without their contents.

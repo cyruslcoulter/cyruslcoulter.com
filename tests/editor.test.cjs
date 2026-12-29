@@ -518,3 +518,51 @@ test('the arcade offers nine playable games on mobile', async t => {
     await page.tap('#back');
     await page.waitForSelector('#messageLauncher');
 });
+
+test('Design picker is editor-only, previews, cancels and publishes the Nothing design', async t => {
+    const { page, layout } = await fixture(t, 1200);
+    const design = () => page.evaluate(() => ({ ...document.documentElement.dataset }));
+    const designButton = page.getByRole('button', { name: 'Design', exact: true });
+    // Visitors never see the picker.
+    assert.equal(await designButton.isVisible(), false);
+    assert.equal((await design()).design, undefined);
+
+    await page.click('#editBtn');
+    await page.fill('#ownerPassword', password);
+    await page.click('#unlockBtn');
+    await designButton.click();
+    const dialog = page.locator('#designDialog');
+    // Choosing previews straight away; Cancel puts Classic back.
+    await dialog.getByText('Nothing', { exact: true }).click();
+    assert.equal((await design()).design, 'nothing');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.waitForFunction(() => !document.documentElement.dataset.design);
+
+    await designButton.click();
+    await dialog.getByText('Nothing', { exact: true }).click();
+    await dialog.getByText('Light', { exact: true }).click();
+    await dialog.getByRole('button', { name: 'Apply design' }).click();
+    assert.deepEqual(
+        await page.evaluate(() => [document.documentElement.dataset.design, document.documentElement.dataset.designMode]),
+        ['nothing', 'light'],
+    );
+    // Applying other appearance settings keeps the design.
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'Page', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply appearance', exact: true }).click();
+    assert.equal((await design()).design, 'nothing');
+
+    await page.click('#editBtn');
+    await page.getByRole('button', { name: 'Edit Layout' }).waitFor();
+    assert.equal(await designButton.isVisible(), false);
+    assert.equal(layout.appearance.design, 'nothing');
+    assert.equal(layout.appearance.designMode, 'light');
+    assert.equal(layout.appearance.designBackground, 'dots');
+
+    await page.reload();
+    await page.waitForSelector('#editBtn:enabled');
+    assert.equal((await design()).design, 'nothing');
+    const tile = await page.locator('#grid > .tile').first().evaluate(card => getComputedStyle(card).backgroundColor);
+    assert.equal(tile, 'rgb(255, 255, 255)');
+    assert.equal(await page.locator('#wallpaper').isVisible(), false);
+});

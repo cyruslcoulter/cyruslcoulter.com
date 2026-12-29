@@ -141,16 +141,16 @@ let editor;
 let editorReady;
 function prepareEditor() {
     if (!editorReady) {
-        const sheets = ['/editor.css?v=3', '/visitor-analytics.css?v=2'].map(href => {
+        const sheets = ['/editor.css?v=4', '/visitor-analytics.css?v=2'].map(href => {
             const sheet = document.createElement('link');
             sheet.rel = 'stylesheet';
             sheet.href = href;
             document.head.append(sheet);
             return sheet;
         });
-        editorReady = import('/editor.js?v=3').then(module => {
+        editorReady = import('/editor.js?v=4').then(module => {
             editor = module.mountEditor(ownerPanels, {
-                backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton,
+                backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton, designButton,
             });
         }).catch(() => {
             editorReady = undefined;
@@ -622,6 +622,9 @@ const defaultAppearance = {
     backgroundDimming: 72,
     mooseCursor: true,
     cursorStyle: 'original',
+    design: 'classic',
+    designMode: 'dark',
+    designBackground: 'dots',
 };
 let appearance = { ...defaultAppearance };
 const pageHeader = document.getElementById('pageHeader');
@@ -673,7 +676,14 @@ async function showCursor(enabled, style) {
     }
 }
 
+// Design language: 'classic' is the original look, 'nothing' follows Nothing OS.
+function applyDesign(settings = appearance) {
+    window.applyDesignLanguage?.(settings);
+    grid.dispatchEvent(new Event('dashboardlayoutchange'));
+}
+
 function renderAppearance() {
+    applyDesign();
     showCursor(appearance.mooseCursor, appearance.cursorStyle);
     pageHeading.textContent = appearance.title;
     const showFields = isEditing && appearance.showHeaderFields;
@@ -777,6 +787,7 @@ appearanceForm.addEventListener('submit', event => {
     event.preventDefault();
     const fields = appearanceForm.elements;
     appearance = {
+        ...appearance,
         title: fields.title.value.trim(),
         subtitle: fields.subtitle.value.trim(),
         showHeaderFields: fields.showHeaderFields.checked,
@@ -794,6 +805,7 @@ const appearanceButton = galleryButton(
     () => {
         for (const [field, value] of Object.entries(appearance)) {
             const input = appearanceForm.elements[field];
+            if (!input) continue;
             if (input.type === 'checkbox') input.checked = value;
             else input.value = value;
         }
@@ -889,6 +901,89 @@ const mobileButton = galleryButton('Mobile Layout', 'Mobile Layout', appearanceB
 mobileButton.hidden = true;
 mobileButton.setAttribute('aria-haspopup', 'dialog');
 appearanceButton.after(mobileButton);
+
+// Design picker. Only reachable from the editor; visitors see whatever was published.
+const designDialog = document.createElement('dialog');
+designDialog.id = 'designDialog';
+designDialog.setAttribute('aria-labelledby', 'designTitle');
+designDialog.innerHTML = `
+    <form class="space-y-4">
+        <h2 id="designTitle" class="text-lg font-semibold">Design</h2>
+        <p class="editor-note">Changes the look of the homepage. Your tiles and layout stay the same, and the office and games keep their own look.</p>
+        <div class="design-choices" role="radiogroup" aria-label="Design language">
+            <label class="design-choice">
+                <input type="radio" name="design" value="classic">
+                <span class="design-swatch design-swatch-classic" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="design-name">Classic</span>
+                <span class="design-detail">Your wallpaper, solid or glass tiles</span>
+            </label>
+            <label class="design-choice">
+                <input type="radio" name="design" value="nothing">
+                <span class="design-swatch design-swatch-nothing" aria-hidden="true"><b><em></em>HELLO</b><i></i><i></i><i></i></span>
+                <span class="design-name">Nothing</span>
+                <span class="design-detail">Black and white, dot-matrix type, one red accent</span>
+            </label>
+        </div>
+        <fieldset data-nothing-options class="space-y-3">
+            <div class="design-segment" role="radiogroup" aria-label="Mode">
+                <span>Mode</span>
+                <label><input type="radio" name="designMode" value="dark"> Dark</label>
+                <label><input type="radio" name="designMode" value="light"> Light</label>
+            </div>
+            <div class="design-segment" role="radiogroup" aria-label="Background">
+                <span>Background</span>
+                <label><input type="radio" name="designBackground" value="dots"> Dot grid</label>
+                <label><input type="radio" name="designBackground" value="wallpaper"> Wallpaper</label>
+            </div>
+            <p class="editor-note">Tile colours, fonts and glass settings are set by this design. They come back if you switch to Classic.</p>
+        </fieldset>
+        <p class="editor-note">Visitors see it after you click Finish &amp; Save.</p>
+        <div class="flex justify-end gap-2">
+            <button type="button" class="rounded-lg px-3 py-2 text-zinc-300">Cancel</button>
+            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-white">Apply design</button>
+        </div>
+    </form>
+`;
+ownerPanels.append(designDialog);
+const designForm = designDialog.querySelector('form');
+const nothingOptions = designForm.querySelector('[data-nothing-options]');
+
+function readDesign() {
+    const fields = designForm.elements;
+    return {
+        design: fields.design.value === 'nothing' ? 'nothing' : 'classic',
+        designMode: fields.designMode.value === 'light' ? 'light' : 'dark',
+        designBackground: fields.designBackground.value === 'wallpaper' ? 'wallpaper' : 'dots',
+    };
+}
+
+function previewDesign() {
+    const draft = readDesign();
+    nothingOptions.hidden = draft.design !== 'nothing';
+    applyDesign(draft);
+}
+
+const designButton = galleryButton('Design', 'Design', appearanceButton.className, () => {
+    const fields = designForm.elements;
+    fields.design.value = appearance.design ?? 'classic';
+    fields.designMode.value = appearance.designMode ?? 'dark';
+    fields.designBackground.value = appearance.designBackground ?? 'dots';
+    previewDesign();
+    designDialog.showModal();
+});
+designButton.hidden = true;
+designButton.setAttribute('aria-haspopup', 'dialog');
+appearanceButton.after(designButton);
+
+designForm.addEventListener('change', previewDesign);
+designForm.querySelector('button[type="button"]').addEventListener('click', () => designDialog.close());
+designForm.addEventListener('submit', event => {
+    event.preventDefault();
+    Object.assign(appearance, readDesign());
+    designDialog.close();
+});
+// Cancel, Esc and Apply all land here; the page shows whatever the draft now holds.
+designDialog.addEventListener('close', () => applyDesign());
 
 mobileSelect.addEventListener('change', () => displayMobileDraft(mobileSelect.selectedIndex));
 mobileWidth.addEventListener('change', () => {
@@ -1695,6 +1790,7 @@ function setEditing(editing) {
     addButton.hidden = !editing;
     backgroundButton.hidden = !editing;
     appearanceButton.hidden = !editing;
+    designButton.hidden = !editing;
     searchButton.hidden = !editing;
     importButton.hidden = !editing || legacyTiles === null;
     revertButton.hidden = !editing;
@@ -1793,6 +1889,7 @@ editButton.addEventListener('click', async () => {
     addButton.disabled = true;
     backgroundButton.disabled = true;
     appearanceButton.disabled = true;
+    designButton.disabled = true;
     searchButton.disabled = true;
     mobileButton.disabled = true;
     headerEditor.disabled = true;
@@ -1816,6 +1913,7 @@ editButton.addEventListener('click', async () => {
         addButton.disabled = false;
         backgroundButton.disabled = false;
         appearanceButton.disabled = false;
+        designButton.disabled = false;
         searchButton.disabled = false;
         mobileButton.disabled = false;
         headerEditor.disabled = false;
@@ -1903,6 +2001,13 @@ function mountTileAppearance({ createTileContrastRenderer, sampleBackground } = 
         const material = appearanceDialog.open
             ? { ...readMaterial(), tileOpacity: fields.tileOpacity.valueAsNumber }
             : currentMaterial();
+        const designed = document.documentElement.dataset.design === 'nothing';
+        if (designed) {
+            grid.dataset.tileFinish = 'solid';
+            updateGlass({ enabled: false, image: activeBackgroundImage, preview: false });
+            paintContrast?.(null, immediate);
+            return;
+        }
         const glass = material.tileFinish === 'glass';
         const accessible = glass && opaque.matches;
         const opacity = accessible ? 1 : (glass ? material.glassOpacity : material.tileOpacity) / 100;

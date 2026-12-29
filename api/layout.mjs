@@ -128,6 +128,12 @@ const cursorPattern = /^(?:original|(?:trail|shades|beats|alpine|royal|pixel)-(?
 function normalizeAppearance(appearance) {
     if (!appearance || typeof appearance !== 'object') return null;
     const { title, subtitle, tileOpacity, backgroundDimming, mooseCursor, cursorStyle, showHeaderFields } = appearance;
+    const { design, designMode, designBackground } = appearance;
+    if (
+        (design !== undefined && !['classic', 'nothing'].includes(design)) ||
+        (designMode !== undefined && !['dark', 'light'].includes(designMode)) ||
+        (designBackground !== undefined && !['dots', 'wallpaper'].includes(designBackground))
+    ) return null;
     if (
         typeof title !== 'string' || title.length > 100 ||
         typeof subtitle !== 'string' || subtitle.length > 160 ||
@@ -140,6 +146,9 @@ function normalizeAppearance(appearance) {
     if (mooseCursor !== undefined) normalized.mooseCursor = mooseCursor;
     if (cursorStyle !== undefined) normalized.cursorStyle = cursorStyle;
     if (showHeaderFields !== undefined) normalized.showHeaderFields = showHeaderFields;
+    for (const [name, value] of Object.entries({ design, designMode, designBackground })) {
+        if (value !== undefined) normalized[name] = value;
+    }
     return normalized;
 }
 

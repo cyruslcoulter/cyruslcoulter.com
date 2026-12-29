@@ -32,6 +32,27 @@
             return response.ok ? response.json() : null;
         }
 
+        // Apply the saved design language before first paint, so the page never flashes the other look.
+        function applyDesignLanguage(appearance) {
+            const root = document.documentElement;
+            const nothing = appearance?.design === 'nothing';
+            if (nothing) {
+                root.dataset.design = 'nothing';
+                root.dataset.designMode = appearance.designMode === 'light' ? 'light' : 'dark';
+                root.dataset.designBackground = appearance.designBackground === 'wallpaper' ? 'wallpaper' : 'dots';
+            } else {
+                delete root.dataset.design;
+                delete root.dataset.designMode;
+                delete root.dataset.designBackground;
+            }
+        }
+        try {
+            const snapshot = document.getElementById('layoutSnapshot');
+            if (snapshot) applyDesignLanguage(JSON.parse(snapshot.textContent).appearance);
+        } catch {
+            // The dashboard applies the design again once the layout loads.
+        }
+
         const initialDashboard = readInitialLayout()
             .then(layout => {
                 if (!layout) return null;
@@ -42,6 +63,7 @@
             .catch(() => null);
     </script>
     <link rel="stylesheet" href="/dashboard.css">
+    <link rel="stylesheet" href="/design-nothing.css?v=2">
     <link rel="modulepreload" href="/tile-contrast.js?v=4">
     <link rel="stylesheet" href="/visitor-messages.css?v=2">
     <style>

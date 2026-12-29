@@ -1,0 +1,210 @@
+/* Nothing design language for the landing page.
+   Inspired by Nothing OS: black and white, one red accent, dot-matrix display type,
+   Geist for reading, uppercase mono labels, rounded widget tiles.
+   Fonts are open (SIL OFL): Doto (dot matrix), Geist and Geist Mono. Nothing's own Ndot is not used.
+   Everything here only applies while <html data-design="nothing"> is set, and the fonts only
+   download when this design is on. The office and games pages never load this file. */
+
+@font-face {
+    font-family: 'Nothing Dots';
+    src: url('/fonts/nothing/doto.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Nothing Geist';
+    src: url('/fonts/nothing/geist.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Nothing Geist Mono';
+    src: url('/fonts/nothing/geist-mono.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+html[data-design="nothing"] {
+    --n-bg: #000;
+    --n-dot: rgb(255 255 255 / .14);
+    --n-surface: #111;
+    --n-line: #222;
+    --n-button-line: #3a3a3a;
+    --n-text: #f2f2f2;
+    --n-muted: #8c8c8c;
+    --n-red: #d71920;
+    --n-cta-bg: #fff;
+    --n-cta-fg: #000;
+    --n-wallpaper-wash: rgb(0 0 0 / .62);
+    --n-sans: 'Nothing Geist', 'Inter', system-ui, sans-serif;
+    --n-mono: 'Nothing Geist Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    --n-dots: 'Nothing Dots', var(--n-mono);
+    color-scheme: dark;
+}
+html[data-design="nothing"][data-design-mode="light"] {
+    --n-bg: #ececec;
+    --n-dot: rgb(0 0 0 / .13);
+    --n-surface: #fff;
+    --n-line: #dcdcdc;
+    --n-button-line: #cfcfcf;
+    --n-text: #0b0b0b;
+    --n-muted: #6b6b6b;
+    --n-cta-bg: #000;
+    --n-cta-fg: #fff;
+    --n-wallpaper-wash: rgb(236 236 236 / .72);
+    color-scheme: light;
+}
+
+/* Page and background */
+html[data-design="nothing"] body {
+    background-color: var(--n-bg);
+    background-image: radial-gradient(circle, var(--n-dot) 1.1px, transparent 1.5px);
+    background-size: 14px 14px;
+    color: var(--n-text);
+    font-family: var(--n-sans);
+}
+html[data-design="nothing"]:not([data-design-background="wallpaper"]) #wallpaper { display: none; }
+html[data-design="nothing"][data-design-background="wallpaper"] #wallpaper > img { filter: grayscale(1) contrast(1.05); }
+html[data-design="nothing"][data-design-background="wallpaper"] #wallpaper::after {
+    background:
+        radial-gradient(circle, var(--n-dot) 1.1px, transparent 1.5px) 0 0 / 14px 14px,
+        var(--n-wallpaper-wash);
+}
+
+/* Header: name in dot-matrix, lowercase like Nothing's product names */
+html[data-design="nothing"] #pageHeader h1 {
+    font-family: var(--n-dots);
+    font-weight: 800;
+    font-variation-settings: 'ROND' 100;
+    font-size: clamp(2.6rem, 5vw, 4.4rem);
+    letter-spacing: .02em;
+    line-height: .95;
+    text-transform: lowercase;
+    color: var(--n-text);
+}
+html[data-design="nothing"] #pageHeader p:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin-top: .9rem;
+    font-family: var(--n-mono);
+    font-size: .72rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--n-muted);
+}
+html[data-design="nothing"] #pageHeader p::before {
+    content: '';
+    flex: none;
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--n-red);
+}
+
+/* Tiles: solid widget surfaces, large radius, thin outline */
+html[data-design="nothing"] #grid > .tile {
+    background: var(--n-surface) !important;
+    border-radius: 1.75rem;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    color: var(--n-text);
+}
+html[data-design="nothing"] #grid > .tile:not(.tile-edit-mode) { border: 1px solid var(--n-line); padding: 1.35rem 1.4rem; }
+html[data-design="nothing"] #grid > .tile > h2 {
+    margin-bottom: .85rem;
+    font-family: var(--n-mono) !important;
+    font-size: .7rem;
+    font-weight: 500;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--n-muted) !important;
+}
+html[data-design="nothing"] #grid > .tile > p {
+    font-family: var(--n-sans) !important;
+    font-size: 1rem;
+    line-height: 1.4;
+    color: var(--n-text) !important;
+}
+html[data-design="nothing"] #grid > .tile a {
+    color: var(--n-text) !important;
+    text-decoration: underline;
+    text-decoration-color: var(--n-red);
+    text-underline-offset: .2em;
+}
+/* The one red moment on a tile: a status dot while it is hovered or focused */
+html[data-design="nothing"]:not([data-layout-loading]) #grid > .tile:not(.tile-edit-mode)::after {
+    content: '';
+    position: absolute;
+    top: 1.45rem;
+    right: 1.4rem;
+    width: .42rem;
+    height: .42rem;
+    border-radius: 50%;
+    background: var(--n-red);
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+}
+html[data-design="nothing"]:not([data-layout-loading]) #grid > .tile:not(.tile-edit-mode):is(:hover, :focus-within)::after { opacity: 1; }
+
+/* Loading skeleton follows the design so it doesn't flash dark in light mode */
+html[data-design="nothing"][data-layout-loading] #grid[aria-busy] > .tile {
+    background: var(--n-surface) !important;
+    border-color: var(--n-line);
+}
+html[data-design="nothing"][data-layout-loading] #grid > .tile::after { background: var(--n-line); box-shadow: 0 1.1rem var(--n-line); }
+
+/* Tiles appear one after another on load */
+@media (prefers-reduced-motion: no-preference) {
+    html[data-design="nothing"]:not([data-layout-loading]) #grid:not(.tile-grid-editing) > .tile {
+        animation: nothing-tile-in .5s cubic-bezier(.2, .7, .2, 1) both;
+    }
+    html[data-design="nothing"] #grid > .tile:nth-child(2) { animation-delay: .05s; }
+    html[data-design="nothing"] #grid > .tile:nth-child(3) { animation-delay: .1s; }
+    html[data-design="nothing"] #grid > .tile:nth-child(4) { animation-delay: .15s; }
+    html[data-design="nothing"] #grid > .tile:nth-child(5) { animation-delay: .2s; }
+    html[data-design="nothing"] #grid > .tile:nth-child(n + 6) { animation-delay: .25s; }
+}
+@keyframes nothing-tile-in {
+    from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Footer and the fixed buttons */
+html[data-design="nothing"] footer { color: var(--n-muted); }
+html[data-design="nothing"] footer a {
+    font-family: var(--n-mono);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--n-muted);
+}
+html[data-design="nothing"] :is(#officeLink, #confettiBtn, body:not([data-editing]) #editBtn) {
+    background: var(--n-bg) !important;
+    border: 1px solid var(--n-button-line) !important;
+    color: var(--n-text) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    font-family: var(--n-mono) !important;
+    font-size: .72rem !important;
+    font-weight: 500 !important;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+html[data-design="nothing"] :is(#officeLink, #confettiBtn, body:not([data-editing]) #editBtn):hover {
+    border-color: var(--n-text) !important;
+}
+html[data-design="nothing"] #messageLauncher {
+    background: var(--n-cta-bg) !important;
+    color: var(--n-cta-fg) !important;
+    border: 1px solid var(--n-cta-bg) !important;
+    box-shadow: none !important;
+    font-family: var(--n-mono);
+    font-size: .72rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+/* While editing, keep Classic's text size so the Move/Edit controls and text both fit */
+html[data-design="nothing"] #grid > .tile.tile-edit-mode > p { font-size: .875rem; }

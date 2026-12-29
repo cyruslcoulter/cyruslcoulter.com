@@ -1,5 +1,6 @@
 // These tools are loaded only after opening Edit Layout.
 const icons = {
+    design: 'M4 4h6.5v6.5H4zM13.5 13.5H20V20h-6.5zM17 4.5h.01M20 7h.01M17 9.5h.01M14 7h.01M4.5 17h.01M7 14h.01M9.5 17h.01M7 20h.01',
     style: 'M12 3a9 9 0 0 0 0 18c4 0 0-5 4-5 8 0 6-13-4-13ZM7 11h.1M10 7h.1M15 8h.1M17 12h.1',
     text: 'M4 7V4h16v3M12 4v16M8 20h8',
     link: 'M9 15l6-6M8 10l-3 3a4.25 4.25 0 0 0 6 6l3-3M10 8l3-3a4.25 4.25 0 0 1 6 6l-3 3',
@@ -199,7 +200,7 @@ function groupAppearance(form, trigger) {
     fields.tileColor.closest('[data-color-row]').addEventListener('invalid', () => show(buttons[0].button), true);
 }
 
-export function mountEditor(panels, { backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton }) {
+export function mountEditor(panels, { backgroundButton, appearanceButton, appearanceForm, mobileButton, searchButton, designButton }) {
     groupAppearance(appearanceForm, appearanceButton);
     try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -215,6 +216,7 @@ export function mountEditor(panels, { backgroundButton, appearanceButton, appear
         [document.getElementById('addBtn'), 'add', 'Tile'],
         [backgroundButton, 'photos', 'Background'],
         [appearanceButton, 'edit', 'Appearance'],
+        ...(designButton ? [[designButton, 'design', 'Design']] : []),
         [mobileButton, 'mobile', 'Mobile'],
         [searchButton, 'search', 'Search'],
         [document.getElementById('visitorLogBtn'), 'chart', 'Visitor Log'],
